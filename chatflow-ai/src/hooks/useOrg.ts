@@ -1,0 +1,154 @@
+'use client'
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import api from '@/lib/api'
+import type { ApiKey, AuditLog, Label, Member, MetaPage, Organization, Paginated, Presence, Role, WhatsappAccount, WhatsappSetupInfo } from '@/types/api'
+
+export function useOrg() {
+  return useQuery({ queryKey: ['org'], queryFn: () => api.get<Organization>('/orgs/me').then(r => r.data) })
+}
+
+export type OrgInput = {
+  name?: string
+  website?: string | null
+  logoUrl?: string | null
+  timezone?: string
+  language?: string
+  currency?: string
+  businessHours?: Organization['businessHours']
+  webhookUrl?: string | null
+  webhookSecret?: string | null
+  aiEnabled?: boolean
+}
+
+export function useUpdateOrg() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data: OrgInput) => api.patch<Organization>('/orgs/me', data).then(r => r.data),
+    onSuccess: data => qc.setQueryData(['org'], data),
+  })
+}
+
+export function useMembers() {
+  return useQuery({ queryKey: ['members'], queryFn: () => api.get<Member[]>('/orgs/me/members').then(r => r.data) })
+}
+
+function useMembersMutation<T, R>(fn: (v: T) => Promise<R>) {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: ['members'] }) })
+}
+
+export function useInviteMember() {
+  return useMembersMutation((data: { email: string; role: Role }) => api.post('/orgs/me/members', data).then(r => r.data))
+}
+
+export function useResendInvite() {
+  return useMembersMutation((id: string) => api.post(`/orgs/me/members/${id}/resend-invite`).then(r => r.data))
+}
+
+export function useRemoveMember() {
+  return useMembersMutation((id: string) => api.delete(`/orgs/me/members/${id}`).then(r => r.data))
+}
+
+export function useUpdateMemberRole() {
+  return useMembersMutation(({ id, role }: { id: string; role: Role }) => api.patch(`/orgs/me/members/${id}/role`, { role }).then(r => r.data))
+}
+
+export function useTransferOwnership() {
+  return useMembersMutation((id: string) => api.post(`/orgs/me/members/${id}/transfer-ownership`).then(r => r.data))
+}
+
+export function useUpdatePresence() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (presence: Presence) => api.patch('/orgs/me/presence', { presence }).then(r => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['members'] }),
+  })
+}
+
+export function useAuditLogs(page: number, enabled = true) {
+  return useQuery({
+    queryKey: ['audit-logs', page],
+    queryFn: () => api.get<Paginated<AuditLog>>('/orgs/me/audit-logs', { params: { page, limit: 25 } }).then(r => r.data),
+    enabled,
+  })
+}
+
+export function useApiKeys(enabled = true) {
+  return useQuery({ queryKey: ['api-keys'], queryFn: () => api.get<ApiKey[]>('/api-keys').then(r => r.data), enabled })
+}
+
+export function useCreateApiKey() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data: { name: string; expiresAt?: string }) => api.post<{ id: string; key: string; prefix: string; message: string }>('/api-keys', data).then(r => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['api-keys'] }),
+  })
+}
+
+export function useRevokeApiKey() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.patch(`/api-keys/${id}/revoke`).then(r => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['api-keys'] }),
+  })
+}
+
+export function useDeleteApiKey() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/api-keys/${id}`).then(r => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['api-keys'] }),
+  })
+}
+
+export function useLabels() {
+  return useQuery({ queryKey: ['labels'], queryFn: () => api.get<Label[]>('/labels').then(r => r.data) })
+}
+
+export function useCreateLabel() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data: { name: string; color?: string }) => api.post('/labels', data).then(r => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['labels'] }),
+  })
+}
+
+export function useDeleteLabel() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/labels/${id}`).then(r => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['labels'] }),
+  })
+}
+
+// ── Channels ─────────────────────────────────
+
+export function useWhatsappAccounts() {
+  return useQuery({ queryKey: ['whatsapp-accounts'], queryFn: () => api.get<WhatsappAccount[]>('/whatsapp/accounts').then(r => r.data) })
+}
+
+export function useWhatsappSetupInfo(enabled = true) {
+  return useQuery({ queryKey: ['whatsapp-setup'], queryFn: () => api.get<WhatsappSetupInfo>('/whatsapp/setup-info').then(r => r.data), enabled })
+}
+
+export function useConnectWhatsapp() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data: { phoneNumber?: string; phoneNumberId: string; wabaId: string; accessToken: string; displayName?: string; businessId?: string }) =>
+      api.post('/whatsapp/accounts', data).then(r => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['whatsapp-accounts'] }),
+  })
+}
+
+export function useDisconnectWhatsapp() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/whatsapp/accounts/${id}`).then(r => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['whatsapp-accounts'] }),
+  })
+}
+
+export function useMetaPages() {
+  return useQuery({ queryKey: ['meta-pages'], queryFn: () => api.get<MetaPage[]>('/meta/pages').then(r => r.data) })
+}

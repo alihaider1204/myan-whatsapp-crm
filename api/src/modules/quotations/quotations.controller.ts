@@ -1,0 +1,116 @@
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, Res, ParseUUIDPipe } from '@nestjs/common'
+import { ApiTags, ApiBearerAuth } from '@nestjs/swagger'
+import { Response } from 'express'
+import { QuotationsService, canViewCostAndMargin } from './quotations.service'
+import { OrgId } from '../../common/decorators/org-id.decorator'
+import { CurrentUser } from '../../common/decorators/current-user.decorator'
+import { Roles } from '../../common/decorators/roles.decorator'
+import { agentScopeUserId } from '../../common/utils/agent-scope.util'
+
+@ApiTags('Quotations & Catalog')
+@ApiBearerAuth()
+@Controller('quotations')
+export class QuotationsController {
+  constructor(private quotations: QuotationsService) {}
+
+  // ── Company PDF Template ──────────────────────
+
+  @Get('template')
+  getTemplate(@OrgId() orgId: string) {
+    return this.quotations.getTemplate(orgId)
+  }
+
+  @Patch('template')
+  @Roles('ADMIN')
+  upsertTemplate(@OrgId() orgId: string, @Body() body: any) {
+    return this.quotations.upsertTemplate(orgId, body)
+  }
+
+  // ── Product / Machine Catalog ─────────────────
+
+  @Get('products')
+  listProducts(@OrgId() orgId: string, @Query() q: any, @CurrentUser() user: any) {
+    return this.quotations.listProducts(orgId, q, canViewCostAndMargin(user?.role))
+  }
+
+  @Post('products')
+  @Roles('MANAGER')
+  createProduct(@OrgId() orgId: string, @Body() body: any, @CurrentUser() user: any) {
+    return this.quotations.createProduct(orgId, body, canViewCostAndMargin(user?.role))
+  }
+
+  @Patch('products/:id')
+  @Roles('MANAGER')
+  updateProduct(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @Body() body: any, @CurrentUser() user: any) {
+    return this.quotations.updateProduct(orgId, id, body, canViewCostAndMargin(user?.role))
+  }
+
+  @Delete('products/:id')
+  @Roles('ADMIN')
+  deleteProduct(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.quotations.deleteProduct(orgId, id)
+  }
+
+  // ── Quotations & Revisions ────────────────────
+
+  @Get('approvals')
+  @Roles('OWNER')
+  listApprovals(@OrgId() orgId: string, @Query() q: any, @CurrentUser() user: any) {
+    return this.quotations.listApprovals(orgId, user.id, q)
+  }
+
+  @Get()
+  list(@OrgId() orgId: string, @Query() q: any, @CurrentUser() user: any) {
+    return this.quotations.list(orgId, q, canViewCostAndMargin(user?.role), agentScopeUserId(user))
+  }
+
+  @Get(':id')
+  findOne(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: any) {
+    return this.quotations.findOne(orgId, id, canViewCostAndMargin(user?.role), agentScopeUserId(user))
+  }
+
+  @Post()
+  create(@OrgId() orgId: string, @Body() body: any, @CurrentUser() user: any) {
+    return this.quotations.create(orgId, body, user.id, canViewCostAndMargin(user?.role), agentScopeUserId(user))
+  }
+
+  @Post(':id/revisions')
+  revise(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @Body() body: any, @CurrentUser() user: any) {
+    return this.quotations.revise(orgId, id, body, user.id, canViewCostAndMargin(user?.role), agentScopeUserId(user))
+  }
+
+  @Post(':id/approve')
+  @Roles('OWNER')
+  approve(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @Body() body: any, @CurrentUser() user: any) {
+    return this.quotations.decideApproval(orgId, id, body, user.id)
+  }
+
+  @Get(':id/pdf')
+  async pdf(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('rev') rev: string | undefined,
+    @CurrentUser() user: any,
+    @Res() res: Response,
+  ) {
+    const revNum = rev ? Number(rev) : undefined
+    const { buffer, fileName } = await this.quotations.getPdfBuffer(orgId, id, Number.isFinite(revNum) ? revNum : undefined, agentScopeUserId(user))
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="${fileName}"`,
+      'Cache-Control': 'private, max-age=300',
+    })
+    res.send(buffer)
+  }
+
+  @Post(':id/send-whatsapp')
+  sendWhatsApp(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @Body() body: { conversationId?: string }, @CurrentUser() user: any) {
+    return this.quotations.sendViaWhatsApp(orgId, id, body?.conversationId, user.id, agentScopeUserId(user))
+  }
+
+  @Delete(':id')
+  @Roles('MANAGER')
+  delete(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.quotations.delete(orgId, id)
+  }
+}

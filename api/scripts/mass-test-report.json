@@ -1,0 +1,513 @@
+{
+  "pass": 68,
+  "fail": 0,
+  "skip": 0,
+  "results": [
+    {
+      "area": "Auth",
+      "name": "Login",
+      "status": "PASS",
+      "detail": "token ok"
+    },
+    {
+      "area": "Auth",
+      "name": "Get current user",
+      "status": "PASS",
+      "detail": "admin@chatflow.ai"
+    },
+    {
+      "area": "Auth",
+      "name": "Forgot password endpoint",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Teams/Org",
+      "name": "GET /orgs/me",
+      "status": "PASS",
+      "detail": "Demo Workspace"
+    },
+    {
+      "area": "Teams/Org",
+      "name": "PATCH /orgs/me",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Teams/Org",
+      "name": "GET members",
+      "status": "PASS",
+      "detail": "1 members"
+    },
+    {
+      "area": "Teams/Org",
+      "name": "Invite member",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Teams/Org",
+      "name": "Update member role",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Teams/Org",
+      "name": "Remove member",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Contacts",
+      "name": "List contacts",
+      "status": "PASS",
+      "detail": "total=5"
+    },
+    {
+      "area": "Contacts",
+      "name": "Create contact",
+      "status": "PASS",
+      "detail": "473c4f9d-9835-4e46-9ccf-bb4760c79476"
+    },
+    {
+      "area": "Contacts",
+      "name": "Update contact",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Contacts",
+      "name": "Get contact by id",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Contacts",
+      "name": "Export CSV",
+      "status": "PASS",
+      "detail": "bytes=988"
+    },
+    {
+      "area": "Inbox/WhatsApp",
+      "name": "List WhatsApp accounts",
+      "status": "PASS",
+      "detail": "2 connected / 3 total"
+    },
+    {
+      "area": "Inbox/WhatsApp",
+      "name": "Connected WhatsApp account",
+      "status": "PASS",
+      "detail": "+15552051393"
+    },
+    {
+      "area": "Inbox/WhatsApp",
+      "name": "List conversations",
+      "status": "PASS",
+      "detail": "total=4"
+    },
+    {
+      "area": "Inbox/WhatsApp",
+      "name": "List messages",
+      "status": "PASS",
+      "detail": "count=7"
+    },
+    {
+      "area": "Inbox/WhatsApp",
+      "name": "Mark read",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Inbox/WhatsApp",
+      "name": "Assign conversation",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Inbox/WhatsApp",
+      "name": "Pin conversation",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Inbox/WhatsApp",
+      "name": "Send WhatsApp text",
+      "status": "PASS",
+      "detail": "0a41e1b4-ac31-4814-9d81-ed49e4c6f3ec"
+    },
+    {
+      "area": "Inbox/WhatsApp",
+      "name": "Resolve conversation",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Inbox/WhatsApp",
+      "name": "Reopen conversation",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Labels",
+      "name": "List labels",
+      "status": "PASS",
+      "detail": "count=3"
+    },
+    {
+      "area": "Labels",
+      "name": "Create label",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Labels",
+      "name": "Add label to conversation",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Labels",
+      "name": "Remove label from conversation",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Labels",
+      "name": "Delete label",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Templates",
+      "name": "List templates",
+      "status": "PASS",
+      "detail": "total=0"
+    },
+    {
+      "area": "Templates",
+      "name": "Create template",
+      "status": "PASS",
+      "detail": "42ef7fee-268b-46e8-b846-da69d96d1a4c"
+    },
+    {
+      "area": "Templates",
+      "name": "Submit template",
+      "status": "PASS",
+      "detail": "PENDING"
+    },
+    {
+      "area": "Templates",
+      "name": "Sync template",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Templates",
+      "name": "Delete template",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Campaigns",
+      "name": "List campaigns",
+      "status": "PASS",
+      "detail": "total=0"
+    },
+    {
+      "area": "Campaigns",
+      "name": "Create campaign",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Campaigns",
+      "name": "Add contacts to campaign",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Campaigns",
+      "name": "Send/queue campaign",
+      "status": "PASS",
+      "detail": "Campaign queued for sending"
+    },
+    {
+      "area": "Campaigns",
+      "name": "Pause campaign",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Campaigns",
+      "name": "Cancel campaign",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Campaigns",
+      "name": "Delete campaign",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "CRM",
+      "name": "List leads",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "CRM",
+      "name": "Create lead",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "CRM",
+      "name": "Update lead",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "CRM",
+      "name": "List deals",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "CRM",
+      "name": "Create deal",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "CRM",
+      "name": "Update deal stage",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "CRM",
+      "name": "List tasks",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "CRM",
+      "name": "Create task",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "CRM",
+      "name": "Mark task done",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Chatbot",
+      "name": "List flows",
+      "status": "PASS",
+      "detail": "total=0"
+    },
+    {
+      "area": "Chatbot",
+      "name": "Create flow",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Chatbot",
+      "name": "Publish flow",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Chatbot",
+      "name": "Unpublish flow",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Chatbot",
+      "name": "Delete flow",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Analytics",
+      "name": "Dashboard KPIs",
+      "status": "PASS",
+      "detail": "{\"totalConversations\":4,\"openConversations\":4,\"resolvedToday\":0,\"messagesTotal\":20,\"messagesToday\":7,\"campaignsTotal\":0,"
+    },
+    {
+      "area": "Analytics",
+      "name": "Message stats",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Analytics",
+      "name": "Campaign stats",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Integrations",
+      "name": "List integrations",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Integrations",
+      "name": "Connect integration",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Integrations",
+      "name": "Toggle integration",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Integrations",
+      "name": "Disconnect integration",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Settings/API Keys",
+      "name": "List API keys",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Settings/API Keys",
+      "name": "Create API key",
+      "status": "PASS",
+      "detail": "raw key returned"
+    },
+    {
+      "area": "Notifications",
+      "name": "List notifications",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "Billing",
+      "name": "GET subscription (exists)",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "area": "AI",
+      "name": "suggest-reply",
+      "status": "PASS",
+      "detail": "returned (may be mock without OPENAI_API_KEY)"
+    },
+    {
+      "area": "Webhooks",
+      "name": "Webhook GET verify",
+      "status": "PASS",
+      "detail": ""
+    }
+  ],
+  "byArea": {
+    "Auth": {
+      "PASS": 3,
+      "FAIL": 0,
+      "SKIP": 0,
+      "fails": []
+    },
+    "Teams/Org": {
+      "PASS": 6,
+      "FAIL": 0,
+      "SKIP": 0,
+      "fails": []
+    },
+    "Contacts": {
+      "PASS": 5,
+      "FAIL": 0,
+      "SKIP": 0,
+      "fails": []
+    },
+    "Inbox/WhatsApp": {
+      "PASS": 10,
+      "FAIL": 0,
+      "SKIP": 0,
+      "fails": []
+    },
+    "Labels": {
+      "PASS": 5,
+      "FAIL": 0,
+      "SKIP": 0,
+      "fails": []
+    },
+    "Templates": {
+      "PASS": 5,
+      "FAIL": 0,
+      "SKIP": 0,
+      "fails": []
+    },
+    "Campaigns": {
+      "PASS": 7,
+      "FAIL": 0,
+      "SKIP": 0,
+      "fails": []
+    },
+    "CRM": {
+      "PASS": 9,
+      "FAIL": 0,
+      "SKIP": 0,
+      "fails": []
+    },
+    "Chatbot": {
+      "PASS": 5,
+      "FAIL": 0,
+      "SKIP": 0,
+      "fails": []
+    },
+    "Analytics": {
+      "PASS": 3,
+      "FAIL": 0,
+      "SKIP": 0,
+      "fails": []
+    },
+    "Integrations": {
+      "PASS": 4,
+      "FAIL": 0,
+      "SKIP": 0,
+      "fails": []
+    },
+    "Settings/API Keys": {
+      "PASS": 2,
+      "FAIL": 0,
+      "SKIP": 0,
+      "fails": []
+    },
+    "Notifications": {
+      "PASS": 1,
+      "FAIL": 0,
+      "SKIP": 0,
+      "fails": []
+    },
+    "Billing": {
+      "PASS": 1,
+      "FAIL": 0,
+      "SKIP": 0,
+      "fails": []
+    },
+    "AI": {
+      "PASS": 1,
+      "FAIL": 0,
+      "SKIP": 0,
+      "fails": []
+    },
+    "Webhooks": {
+      "PASS": 1,
+      "FAIL": 0,
+      "SKIP": 0,
+      "fails": []
+    }
+  }
+}

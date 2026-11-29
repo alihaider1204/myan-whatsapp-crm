@@ -1,0 +1,18 @@
+{
+  "name": "ChatFlow AI — MYAN Group CRM",
+  "short_name": "MYAN CRM",
+  "description": "Multi-company WhatsApp Business CRM, Quotations & CEO Approvals.",
+  "start_url": "/inbox",
+  "display": "standalone",
+  "background_color": "#0F172A",
+  "theme_color": "#0F172A",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,728 @@
+'use client'
+
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { FileText, Plus, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X } from 'lucide-react'
+import api, { getErrorMessage } from '@/lib/api'
+import { useContacts } from '@/hooks/useContacts'
+import { useOrg } from '@/hooks/useOrg'
+import { useHasRole } from '@/store/auth.store'
+import { toast } from '@/store/toast.store'
+import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatDate, formatMoney } from '@/components/ui'
+import type { Paginated, ProductItem, ProductSpec, QuotationRecord, QuotationTemplateConfig } from '@/types/api'
+
+const STATUS_COLORS: Record<string, string> = {
+  DRAFT: '#64748B',
+  PENDING_APPROVAL: '#D97706',
+  APPROVED: '#16A34A',
+  REJECTED: '#DC2626',
+  SENT: '#2563EB',
+}
+
+async function openQuotationPdf(quotationId: string, quoteNumber: string, rev?: number) {
+  const res = await api.get<Blob>(`/quotations/${quotationId}/pdf`, {
+    params: rev ? { rev } : undefined,
+    responseType: 'blob',
+  })
+  const url = URL.createObjectURL(res.data)
+  const a = document.createElement('a')
+  a.href = url
+  a.target = '_blank'
+  a.download = `${quoteNumber}${rev ? `-Rev${rev}` : ''}.pdf`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
+export default function Quotations() {
+  const isOwner = useHasRole('OWNER')
+  const isAdmin = useHasRole('ADMIN')
+  const isManager = useHasRole('MANAGER')
+  const { data: org } = useOrg()
+  const currency = org?.currency || 'AED'
+  const [tab, setTab] = useState<'quotes' | 'approvals' | 'products' | 'template'>('quotes')
+
+  return (
+    <div className="page">
+      <PageHeader
+        title="Quotations & Catalog"
+        subtitle="Generate branded multi-page PDF quotations with machine specs, pricing, terms, and revision history."
+      />
+      <div className="tabs-line" role="tablist" style={{ marginBottom: 18 }}>
+        <button type="button" role="tab" aria-selected={tab === 'quotes'} className={`tab-line${tab === 'quotes' ? ' active' : ''}`} onClick={() => setTab('quotes')}>
+          <FileText size={14} /> Quotations
+        </button>
+        {isOwner && (
+          <button type="button" role="tab" aria-selected={tab === 'approvals'} className={`tab-line${tab === 'approvals' ? ' active' : ''}`} onClick={() => setTab('approvals')}>
+            <ShieldCheck size={14} /> CEO Approvals
+          </button>
+        )}
+        <button type="button" role="tab" aria-selected={tab === 'products'} className={`tab-line${tab === 'products' ? ' active' : ''}`} onClick={() => setTab('products')}>
+          <Package size={14} /> Equipment Catalog
+        </button>
+        {isAdmin && (
+          <button type="button" role="tab" aria-selected={tab === 'template'} className={`tab-line${tab === 'template' ? ' active' : ''}`} onClick={() => setTab('template')}>
+            <Palette size={14} /> Company PDF Template
+          </button>
+        )}
+      </div>
+
+      {tab === 'quotes' && <QuotationsTab currency={currency} isAdmin={isAdmin} isManager={isManager} />}
+      {tab === 'approvals' && isOwner && <ApprovalsTab />}
+      {tab === 'products' && <ProductsTab currency={currency} isAdmin={isAdmin} isManager={isManager} />}
+      {tab === 'template' && isAdmin && <TemplateTab />}
+    </div>
+  )
+}
+
+function ApprovalsTab() {
+  const qc = useQueryClient()
+  const { data, isLoading } = useQuery({
+    queryKey: ['quotation-approvals'],
+    queryFn: () => api.get<Paginated<QuotationRecord>>('/quotations/approvals', { params: { scope: 'all', limit: 50 } }).then(r => r.data),
+  })
+  const [reviseTarget, setReviseTarget] = useState<QuotationRecord | null>(null)
+  const [revisedDiscount, setRevisedDiscount] = useState('')
+  const [rejectTarget, setRejectTarget] = useState<QuotationRecord | null>(null)
+  const [note, setNote] = useState('')
+
+  const decide = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Record<string, unknown> }) =>
+      api.post(`/quotations/${id}/approve`, payload).then(r => r.data),
+    onSuccess: (_d, vars) => {
+      toast.success(vars.payload.action === 'APPROVE' ? 'Discount approved' : vars.payload.action === 'REJECT' ? 'Discount rejected' : 'Price revised & approved')
+      setReviseTarget(null)
+      setRejectTarget(null)
+      setNote('')
+      qc.invalidateQueries({ queryKey: ['quotation-approvals'] })
+      qc.invalidateQueries({ queryKey: ['quotations'] })
+    },
+    onError: e => toast.error(e),
+  })
+
+  const rows = data?.data ?? []
+  if (isLoading) return <Loading />
+  if (!rows.length) {
+    return <EmptyState icon={<ShieldCheck size={20} />} title="No pending discount approvals" description="All salesman quotations across your companies are within discount limits." />
+  }
+
+  return (
+    <>
+      <div style={{ display: 'grid', gap: 12 }}>
+        {rows.map(q => (
+          <div key={q.id} className="card" style={{ padding: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+              <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 15, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <span>{q.quoteNumber}</span>
+                  <Badge color="#D97706">Rev {q.currentRevision}</Badge>
+                </div>
+                <div className="text-xs text-secondary" style={{ marginTop: 3 }}>
+                  {q.org?.name || 'Company'} · Salesman: {q.createdBy ? `${q.createdBy.firstName} ${q.createdBy.lastName}` : '—'} · Customer: {q.contact?.name || q.contact?.phone || '—'}
+                </div>
+              </div>
+              <div style={{ textAlign: 'right', flexShrink: 0, marginLeft: 'auto' }}>
+                <div style={{ fontWeight: 700, fontSize: 16 }} className="tabular">{formatMoney(q.total, q.currency)}</div>
+                <div className="text-xs" style={{ color: '#D97706', fontWeight: 600 }}>Requested Discount: {q.discountPercent}% (-{formatMoney(q.discountAmount, q.currency)})</div>
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 10, padding: '8px 12px', borderRadius: 8, background: 'var(--bg-subtle)' }} className="text-xs tabular">
+              <span>Subtotal: <strong>{formatMoney(q.subtotal, q.currency)}</strong></span>
+              <span>Cost: <strong>{q.totalCost != null ? formatMoney(q.totalCost, q.currency) : '—'}</strong></span>
+              <span>Profit Margin: <strong style={{ color: (q.profitMargin ?? 0) >= 0 ? '#16A34A' : '#DC2626' }}>{q.profitMargin != null ? formatMoney(q.profitMargin, q.currency) : '—'}</strong></span>
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+              <Button variant="primary" size="sm" loading={decide.isPending} onClick={() => decide.mutate({ id: q.id, payload: { action: 'APPROVE' } })}>
+                <Check size={14} /> Approve
+              </Button>
+              <Button size="sm" onClick={() => { setReviseTarget(q); setRevisedDiscount(String(q.discountPercent)); setNote('') }}>
+                <Edit size={14} /> Revise Price / Discount
+              </Button>
+              <Button size="sm" variant="danger" loading={decide.isPending} onClick={() => { setRejectTarget(q); setNote('Discount exceeds margin policy') }}>
+                <X size={14} /> Reject
+              </Button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <Modal
+        open={!!reviseTarget}
+        onClose={() => setReviseTarget(null)}
+        title={reviseTarget ? `Revise ${reviseTarget.quoteNumber}` : 'Revise quotation'}
+        footer={
+          <>
+            <Button onClick={() => setReviseTarget(null)}>Cancel</Button>
+            <Button
+              variant="primary"
+              loading={decide.isPending}
+              onClick={() => reviseTarget && decide.mutate({ id: reviseTarget.id, payload: { action: 'REVISE', revisedDiscountPercent: Number(revisedDiscount), note } })}
+            >
+              Approve Revised Price &amp; Regenerate PDF
+            </Button>
+          </>
+        }
+      >
+        {reviseTarget && (
+          <>
+            <Field label="Approved Discount (%)" hint={`Salesman requested ${reviseTarget.discountPercent}% on ${formatMoney(reviseTarget.subtotal, reviseTarget.currency)}`}>
+              <input className="input tabular" type="number" min={0} max={100} step={0.5} value={revisedDiscount} onChange={e => setRevisedDiscount(e.target.value)} />
+            </Field>
+            <Field label="CEO Note to Salesman">
+              <textarea className="input" rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. Approved up to 7% max for cash payment." />
+            </Field>
+          </>
+        )}
+      </Modal>
+
+      <Modal
+        open={!!rejectTarget}
+        onClose={() => setRejectTarget(null)}
+        title={rejectTarget ? `Reject ${rejectTarget.quoteNumber}` : 'Reject discount'}
+        footer={
+          <>
+            <Button onClick={() => setRejectTarget(null)}>Cancel</Button>
+            <Button
+              variant="danger"
+              loading={decide.isPending}
+              onClick={() => rejectTarget && decide.mutate({ id: rejectTarget.id, payload: { action: 'REJECT', note: note.trim() || 'Discount exceeds margin policy' } })}
+            >
+              Confirm Rejection
+            </Button>
+          </>
+        }
+      >
+        {rejectTarget && (
+          <Field label="Rejection Reason (sent to salesman)" hint={`Requested ${rejectTarget.discountPercent}% discount (${formatMoney(rejectTarget.total, rejectTarget.currency)})`}>
+            <textarea className="input" rows={3} value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. Margin too low — resubmit at max 8% discount." autoFocus />
+          </Field>
+        )}
+      </Modal>
+    </>
+  )
+}
+
+function QuotationsTab({ currency, isAdmin, isManager }: { currency: string; isAdmin: boolean; isManager: boolean }) {
+  const qc = useQueryClient()
+  const { data, isLoading } = useQuery({
+    queryKey: ['quotations'],
+    queryFn: () => api.get<Paginated<QuotationRecord>>('/quotations', { params: { limit: 50 } }).then(r => r.data),
+  })
+  const { data: productsRes } = useQuery({
+    queryKey: ['quotation-products'],
+    queryFn: () => api.get<Paginated<ProductItem>>('/quotations/products', { params: { limit: 100 } }).then(r => r.data),
+  })
+  const { data: contactsRes } = useContacts({ limit: 100 })
+
+  const [builder, setBuilder] = useState<{ mode: 'new' } | { mode: 'revise'; quote: QuotationRecord } | null>(null)
+  const [historyId, setHistoryId] = useState<string | null>(null)
+  const [downloadingId, setDownloadingId] = useState<string | null>(null)
+
+  const sendWa = useMutation({
+    mutationFn: (id: string) => api.post(`/quotations/${id}/send-whatsapp`, {}).then(r => r.data),
+    onSuccess: () => {
+      toast.success('Quotation PDF sent via WhatsApp')
+      qc.invalidateQueries({ queryKey: ['quotations'] })
+    },
+    onError: e => toast.error(e),
+  })
+
+  const del = useMutation({
+    mutationFn: (id: string) => api.delete(`/quotations/${id}`).then(r => r.data),
+    onSuccess: () => {
+      toast.success('Quotation deleted')
+      qc.invalidateQueries({ queryKey: ['quotations'] })
+    },
+    onError: e => toast.error(e),
+  })
+
+  const rows = data?.data ?? []
+  const products = productsRes?.data ?? []
+  const contacts = contactsRes?.data ?? []
+
+  const handleDownload = async (q: QuotationRecord, rev?: number) => {
+    setDownloadingId(q.id)
+    try {
+      await openQuotationPdf(q.id, q.quoteNumber, rev)
+    } catch (e) {
+      toast.error(e, 'Could not download PDF')
+    } finally {
+      setDownloadingId(null)
+    }
+  }
+
+  return (
+    <>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+        <div className="text-sm text-secondary">{data?.total ?? 0} quotations</div>
+        <Button variant="primary" onClick={() => setBuilder({ mode: 'new' })}><Plus size={15} /> New quotation</Button>
+      </div>
+      {isLoading ? (
+        <Loading />
+      ) : !rows.length ? (
+        <EmptyState icon={<FileText size={20} />} title="No quotations yet" description="Create a multi-page PDF quotation from your equipment catalog." />
+      ) : (
+        <div className="card">
+          <div className="table-wrap">
+            <table className="table table-compact" style={{ fontSize: 13 }}>
+              <thead>
+                <tr>
+                  <th>Quote #</th>
+                  <th>Customer</th>
+                  <th>Status</th>
+                  <th>Total</th>
+                  {isAdmin && <th>Margin</th>}
+                  <th style={{ textAlign: 'right' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(q => (
+                  <tr key={q.id}>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      <div style={{ fontWeight: 600 }}>{q.quoteNumber}</div>
+                      <div className="text-xs text-secondary">Rev {q.currentRevision} · {formatDate(q.createdAt)}</div>
+                    </td>
+                    <td style={{ maxWidth: 180 }} className="truncate" title={q.contact?.name || q.contact?.phone || '—'}>{q.contact?.name || q.contact?.phone || '—'}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}><Badge color={STATUS_COLORS[q.status] || '#64748B'}>{q.status.replace('_', ' ')}</Badge></td>
+                    <td className="tabular" style={{ whiteSpace: 'nowrap' }}>
+                      <div>{formatMoney(q.total, q.currency)}</div>
+                      {q.discountPercent > 0 && <div className="text-xs text-secondary">-{q.discountPercent}% disc.</div>}
+                    </td>
+                    {isAdmin && (
+                      <td className="tabular text-secondary" style={{ whiteSpace: 'nowrap' }}>
+                        {q.profitMargin != null ? formatMoney(q.profitMargin, q.currency) : '—'}
+                      </td>
+                    )}
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      <div className="table-actions" style={{ justifyContent: 'flex-end', gap: 3 }}>
+                        <Button size="sm" loading={downloadingId === q.id} onClick={() => handleDownload(q)} title="Download PDF">
+                          <Download size={13} /> PDF
+                        </Button>
+                        {q.status !== 'PENDING_APPROVAL' && q.status !== 'REJECTED' && (
+                          <Button size="sm" onClick={() => sendWa.mutate(q.id)} loading={sendWa.isPending} title="Send PDF via WhatsApp">
+                            <Send size={13} />
+                          </Button>
+                        )}
+                        <button type="button" className="icon-btn" title="New revision" aria-label="New revision" onClick={() => setBuilder({ mode: 'revise', quote: q })}>
+                          <RefreshCw size={14} />
+                        </button>
+                        <button type="button" className="icon-btn" title="Revision history" aria-label="Revision history" onClick={() => setHistoryId(q.id)}>
+                          <History size={14} />
+                        </button>
+                        {isManager && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ color: 'var(--danger)' }}
+                            title="Delete"
+                            aria-label="Delete quotation"
+                            onClick={async () => (await confirmDialog({ title: 'Delete quotation?', confirmLabel: 'Delete', danger: true })) && del.mutate(q.id)}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {builder && (
+        <QuotationBuilderModal
+          mode={builder.mode}
+          quote={builder.mode === 'revise' ? builder.quote : undefined}
+          currency={currency}
+          products={products}
+          contacts={contacts}
+          onClose={() => setBuilder(null)}
+        />
+      )}
+
+      {historyId && <RevisionHistoryModal id={historyId} isAdmin={isAdmin} onClose={() => setHistoryId(null)} />}
+    </>
+  )
+}
+
+function QuotationBuilderModal({
+  mode,
+  quote,
+  currency,
+  products,
+  contacts,
+  onClose,
+}: {
+  mode: 'new' | 'revise'
+  quote?: QuotationRecord
+  currency: string
+  products: ProductItem[]
+  contacts: Array<{ id: string; name: string | null; phone: string | null }>
+  onClose: () => void
+}) {
+  const qc = useQueryClient()
+  const [contactId, setContactId] = useState(quote?.contactId || '')
+  const [discountPercent, setDiscountPercent] = useState(String(quote?.discountPercent ?? 0))
+  const [validUntil, setValidUntil] = useState(quote?.validUntil ? quote.validUntil.slice(0, 10) : '')
+  const [notes, setNotes] = useState(quote?.notes || '')
+  const [items, setItems] = useState<Array<{ productId: string; name: string; quantity: number; unitPrice: number }>>(() =>
+    quote?.items?.length
+      ? quote.items.map(i => ({ productId: i.productId || '', name: i.name, quantity: i.quantity, unitPrice: i.unitPrice }))
+      : [{ productId: '', name: '', quantity: 1, unitPrice: 0 }],
+  )
+  const [error, setError] = useState<string | null>(null)
+
+  const save = useMutation({
+    mutationFn: () => {
+      const payload = {
+        contactId: contactId || null,
+        discountPercent: Number(discountPercent || 0),
+        validUntil: validUntil ? new Date(`${validUntil}T23:59:59Z`).toISOString() : undefined,
+        notes: notes || null,
+        items: items.map(i => ({
+          productId: i.productId || undefined,
+          name: i.name,
+          quantity: Number(i.quantity),
+          unitPrice: Number(i.unitPrice),
+        })),
+      }
+      return mode === 'new'
+        ? api.post<QuotationRecord>('/quotations', payload).then(r => r.data)
+        : api.post<QuotationRecord>(`/quotations/${quote!.id}/revisions`, payload).then(r => r.data)
+    },
+    onSuccess: q => {
+      toast.success(mode === 'new' ? `Quotation ${q.quoteNumber} created` : `Saved Rev ${q.currentRevision}`)
+      qc.invalidateQueries({ queryKey: ['quotations'] })
+      onClose()
+    },
+    onError: e => setError(getErrorMessage(e)),
+  })
+
+  const subtotal = items.reduce((s, i) => s + Number(i.quantity || 0) * Number(i.unitPrice || 0), 0)
+  const disc = (subtotal * Number(discountPercent || 0)) / 100
+  const total = Math.max(0, subtotal - disc)
+
+  const pickProduct = (idx: number, productId: string) => {
+    const p = products.find(x => x.id === productId)
+    setItems(prev => prev.map((row, i) => (i === idx ? { ...row, productId, name: p ? p.name : row.name, unitPrice: p ? p.sellingPrice : row.unitPrice } : row)))
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={mode === 'new' ? 'New commercial quotation' : `New revision for ${quote?.quoteNumber}`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>
+            {mode === 'new' ? 'Generate PDF & Save' : 'Create Revision & Regenerate PDF'}
+          </Button>
+        </>
+      }
+    >
+      <ErrorText>{error}</ErrorText>
+      {mode === 'new' && (
+        <Field label="Customer">
+          <select className="input" value={contactId} onChange={e => setContactId(e.target.value)}>
+            <option value="">Select customer…</option>
+            {contacts.map(c => (
+              <option key={c.id} value={c.id}>{c.name || c.phone || c.id}</option>
+            ))}
+          </select>
+        </Field>
+      )}
+      <div style={{ marginBottom: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+          <span className="text-xs" style={{ fontWeight: 600 }}>Equipment / Line Items</span>
+          <Button size="sm" onClick={() => setItems(prev => [...prev, { productId: '', name: '', quantity: 1, unitPrice: 0 }])}>
+            <Plus size={12} /> Add item
+          </Button>
+        </div>
+        {items.map((row, idx) => (
+          <div key={idx} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border)', marginBottom: 8, display: 'grid', gap: 6 }}>
+            <div className="form-row" style={{ gap: 6 }}>
+              <select className="input" value={row.productId} onChange={e => pickProduct(idx, e.target.value)}>
+                <option value="">Custom item…</option>
+                {products.map(p => (
+                  <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>
+                ))}
+              </select>
+              <input className="input" placeholder="Item name" value={row.name} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))} />
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr 32px', gap: 6, alignItems: 'center' }}>
+              <input className="input tabular" type="number" min={1} placeholder="Qty" value={row.quantity} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, quantity: Number(e.target.value) } : x)))} />
+              <input className="input tabular" type="number" min={0} step="0.01" placeholder={`Unit Price (${currency})`} value={row.unitPrice} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, unitPrice: Number(e.target.value) } : x)))} />
+              <button type="button" className="icon-btn" disabled={items.length === 1} onClick={() => setItems(prev => prev.filter((_, i) => i !== idx))}>
+                <Trash2 size={13} />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="form-row">
+        <Field label="Discount (%)">
+          <input className="input tabular" type="number" min={0} max={100} step="0.5" value={discountPercent} onChange={e => setDiscountPercent(e.target.value)} />
+        </Field>
+        <Field label="Valid Until">
+          <input className="input" type="date" value={validUntil} onChange={e => setValidUntil(e.target.value)} />
+        </Field>
+      </div>
+      <Field label="Notes">
+        <textarea className="input" rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Delivery schedule or special remarks…" />
+      </Field>
+      <div className="text-sm" style={{ textAlign: 'right', marginTop: 8 }}>
+        <div>Subtotal: <strong>{formatMoney(subtotal, currency)}</strong></div>
+        {disc > 0 && <div className="text-secondary">Discount: -{formatMoney(disc, currency)}</div>}
+        <div style={{ fontSize: 15, marginTop: 4 }}>Grand Total: <strong>{formatMoney(total, currency)}</strong></div>
+      </div>
+    </Modal>
+  )
+}
+
+function RevisionHistoryModal({ id, isAdmin, onClose }: { id: string; isAdmin: boolean; onClose: () => void }) {
+  const { data, isLoading } = useQuery({
+    queryKey: ['quotation', id],
+    queryFn: () => api.get<QuotationRecord>(`/quotations/${id}`).then(r => r.data),
+  })
+  return (
+    <Modal open onClose={onClose} title={data ? `Revisions — ${data.quoteNumber}` : 'Revision history'} footer={<Button onClick={onClose}>Close</Button>}>
+      {isLoading || !data ? (
+        <Loading />
+      ) : (
+        <div className="card">
+          {(data.revisions || []).map(rev => (
+            <div key={rev.id} className="list-row" style={{ padding: '12px 14px', justifyContent: 'space-between' }}>
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>Revision {rev.revisionNumber}</div>
+                <div className="text-xs text-secondary">
+                  Total: {formatMoney(rev.total, data.currency)}
+                  {rev.discountPercent > 0 ? ` · ${rev.discountPercent}% discount` : ''}
+                  {isAdmin && rev.profitMargin != null ? ` · Margin: ${formatMoney(rev.profitMargin, data.currency)}` : ''}
+                  {' · '}{formatDate(rev.createdAt)}
+                </div>
+              </div>
+              <Button size="sm" onClick={() => openQuotationPdf(data.id, data.quoteNumber, rev.revisionNumber)}>
+                <Download size={13} /> PDF
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+    </Modal>
+  )
+}
+
+function ProductsTab({ currency, isAdmin, isManager }: { currency: string; isAdmin: boolean; isManager: boolean }) {
+  const qc = useQueryClient()
+  const { data, isLoading } = useQuery({
+    queryKey: ['quotation-products'],
+    queryFn: () => api.get<Paginated<ProductItem>>('/quotations/products', { params: { limit: 100 } }).then(r => r.data),
+  })
+  const [editing, setEditing] = useState<ProductItem | 'new' | null>(null)
+  const del = useMutation({
+    mutationFn: (id: string) => api.delete(`/quotations/products/${id}`).then(r => r.data),
+    onSuccess: () => {
+      toast.success('Product deleted')
+      qc.invalidateQueries({ queryKey: ['quotation-products'] })
+    },
+    onError: e => toast.error(e),
+  })
+  const rows = data?.data ?? []
+
+  return (
+    <>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+        <div className="text-sm text-secondary">{rows.length} machines / items in catalog</div>
+        {isManager && <Button variant="primary" onClick={() => setEditing('new')}><Plus size={15} /> Add equipment</Button>}
+      </div>
+      {isLoading ? (
+        <Loading />
+      ) : !rows.length ? (
+        <EmptyState icon={<Package size={20} />} title="No equipment in catalog" description="Add machines with photos and technical specs for your quotations." />
+      ) : (
+        <div className="card">
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>SKU</th>
+                  <th>Equipment</th>
+                  <th>Category</th>
+                  <th>Selling Price</th>
+                  {isAdmin && <th>Purchase Cost</th>}
+                  {isAdmin && <th>Margin</th>}
+                  <th style={{ textAlign: 'right' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(p => (
+                  <tr key={p.id}>
+                    <td className="tabular" style={{ fontWeight: 600 }}>{p.sku}</td>
+                    <td>
+                      <div style={{ fontWeight: 500 }}>{p.name}</div>
+                      <div className="text-xs text-secondary">{(p.specs || []).length} technical specs</div>
+                    </td>
+                    <td className="text-secondary">{p.category || '—'}</td>
+                    <td className="tabular">{formatMoney(p.sellingPrice, p.currency)}</td>
+                    {isAdmin && <td className="tabular text-secondary">{p.purchaseCost != null ? formatMoney(p.purchaseCost, p.currency) : '—'}</td>}
+                    {isAdmin && <td className="tabular">{p.profitMarginPercent != null ? `${p.profitMarginPercent}%` : '—'}</td>}
+                    <td>
+                      <div className="table-actions" style={{ justifyContent: 'flex-end' }}>
+                        {isManager && <button type="button" className="icon-btn" title="Edit" onClick={() => setEditing(p)}><Edit size={14} /></button>}
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ color: 'var(--danger)' }}
+                            title="Delete"
+                            onClick={async () => (await confirmDialog({ title: 'Delete product?', confirmLabel: 'Delete', danger: true })) && del.mutate(p.id)}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+      {editing && <ProductModal product={editing} currency={currency} isAdmin={isAdmin} onClose={() => setEditing(null)} />}
+    </>
+  )
+}
+
+function ProductModal({ product, currency, isAdmin, onClose }: { product: ProductItem | 'new'; currency: string; isAdmin: boolean; onClose: () => void }) {
+  const qc = useQueryClient()
+  const isNew = product === 'new'
+  const [sku, setSku] = useState(isNew ? '' : product.sku)
+  const [name, setName] = useState(isNew ? '' : product.name)
+  const [category, setCategory] = useState(isNew ? '' : product.category || '')
+  const [description, setDescription] = useState(isNew ? '' : product.description || '')
+  const [sellingPrice, setSellingPrice] = useState(isNew ? '' : String(product.sellingPrice))
+  const [purchaseCost, setPurchaseCost] = useState(isNew ? '' : product.purchaseCost != null ? String(product.purchaseCost) : '')
+  const [imageUrl, setImageUrl] = useState(isNew ? '' : product.imageUrls?.[0] || '')
+  const [specs, setSpecs] = useState<ProductSpec[]>(isNew ? [{ label: '', value: '' }] : product.specs?.length ? product.specs : [{ label: '', value: '' }])
+  const [error, setError] = useState<string | null>(null)
+
+  const save = useMutation({
+    mutationFn: () => {
+      const payload: Record<string, unknown> = {
+        sku,
+        name,
+        category: category || null,
+        description: description || null,
+        sellingPrice: Number(sellingPrice),
+        currency,
+        imageUrls: imageUrl.trim() ? [imageUrl.trim()] : [],
+        specs: specs.filter(s => s.label.trim() && s.value.trim()),
+      }
+      if (isAdmin) payload.purchaseCost = purchaseCost === '' ? null : Number(purchaseCost)
+      return isNew
+        ? api.post('/quotations/products', payload).then(r => r.data)
+        : api.patch(`/quotations/products/${product.id}`, payload).then(r => r.data)
+    },
+    onSuccess: () => {
+      toast.success(isNew ? 'Product added' : 'Product updated')
+      qc.invalidateQueries({ queryKey: ['quotation-products'] })
+      onClose()
+    },
+    onError: e => setError(getErrorMessage(e)),
+  })
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={isNew ? 'Add equipment to catalog' : `Edit ${product.sku}`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>Save</Button>
+        </>
+      }
+    >
+      <ErrorText>{error}</ErrorText>
+      <div className="form-row">
+        <Field label="SKU"><input className="input" value={sku} onChange={e => setSku(e.target.value)} placeholder="EXC-210D" /></Field>
+        <Field label="Category"><input className="input" value={category} onChange={e => setCategory(e.target.value)} placeholder="Earthmoving" /></Field>
+      </div>
+      <Field label="Equipment Name"><input className="input" value={name} onChange={e => setName(e.target.value)} placeholder="21-Ton Hydraulic Excavator" /></Field>
+      <div className="form-row">
+        <Field label={`Selling Price (${currency})`}><input className="input tabular" type="number" min={0} step="0.01" value={sellingPrice} onChange={e => setSellingPrice(e.target.value)} /></Field>
+        {isAdmin && (
+          <Field label={`Purchase Cost (${currency})`} hint="Hidden from salesmen">
+            <input className="input tabular" type="number" min={0} step="0.01" value={purchaseCost} onChange={e => setPurchaseCost(e.target.value)} />
+          </Field>
+        )}
+      </div>
+      <Field label="Machine Photograph URL"><input className="input" value={imageUrl} onChange={e => setImageUrl(e.target.value)} placeholder="https://… (PNG or JPG)" /></Field>
+      <Field label="Description"><textarea className="input" rows={2} value={description} onChange={e => setDescription(e.target.value)} /></Field>
+      <div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+          <span className="text-xs" style={{ fontWeight: 600 }}>Technical Specifications</span>
+          <Button size="sm" onClick={() => setSpecs(prev => [...prev, { label: '', value: '' }])}><Plus size={12} /> Spec</Button>
+        </div>
+        {specs.map((s, idx) => (
+          <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 32px', gap: 6, marginBottom: 6 }}>
+            <input className="input" placeholder="e.g. Engine Power" value={s.label} onChange={e => setSpecs(prev => prev.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)))} />
+            <input className="input" placeholder="e.g. 122 kW / 164 HP" value={s.value} onChange={e => setSpecs(prev => prev.map((x, i) => (i === idx ? { ...x, value: e.target.value } : x)))} />
+            <button type="button" className="icon-btn" onClick={() => setSpecs(prev => prev.filter((_, i) => i !== idx))}><Trash2 size={13} /></button>
+          </div>
+        ))}
+      </div>
+    </Modal>
+  )
+}
+
+function TemplateTab() {
+  const qc = useQueryClient()
+  const { data, isLoading } = useQuery({
+    queryKey: ['quotation-template'],
+    queryFn: () => api.get<QuotationTemplateConfig>('/quotations/template').then(r => r.data),
+  })
+  const [draft, setDraft] = useState<QuotationTemplateConfig | null>(null)
+  const form = draft || data
+
+  const save = useMutation({
+    mutationFn: (body: QuotationTemplateConfig) => api.patch<QuotationTemplateConfig>('/quotations/template', body).then(r => r.data),
+    onSuccess: updated => {
+      setDraft(updated)
+      qc.setQueryData(['quotation-template'], updated)
+      toast.success('Company quotation template saved')
+    },
+    onError: e => toast.error(e),
+  })
+
+  if (isLoading || !form) return <Loading />
+
+  return (
+    <div className="card" style={{ padding: 20, maxWidth: 740 }}>
+      <Field label="Company Display Name"><input className="input" value={form.companyDisplayName} onChange={e => setDraft({ ...form, companyDisplayName: e.target.value })} /></Field>
+      <Field label="Tagline"><input className="input" value={form.tagline || ''} onChange={e => setDraft({ ...form, tagline: e.target.value })} /></Field>
+      <div className="form-row">
+        <Field label="Primary Brand Color"><input className="input" type="color" value={form.primaryColor} onChange={e => setDraft({ ...form, primaryColor: e.target.value })} /></Field>
+        <Field label="Accent Color"><input className="input" type="color" value={form.accentColor} onChange={e => setDraft({ ...form, accentColor: e.target.value })} /></Field>
+      </div>
+      <div className="form-row">
+        <Field label="Cover Page Title"><input className="input" value={form.coverTitle} onChange={e => setDraft({ ...form, coverTitle: e.target.value })} /></Field>
+        <Field label="Logo URL (PNG/JPG)"><input className="input" value={form.logoUrl || ''} onChange={e => setDraft({ ...form, logoUrl: e.target.value })} /></Field>
+      </div>
+      <Field label="Terms & Conditions (Page 4)"><textarea className="input" rows={6} value={form.termsAndConditions} onChange={e => setDraft({ ...form, termsAndConditions: e.target.value })} /></Field>
+      <div className="form-row">
+        <Field label="Back Cover Headline"><input className="input" value={form.backCoverTitle} onChange={e => setDraft({ ...form, backCoverTitle: e.target.value })} /></Field>
+        <Field label="Footer Text"><input className="input" value={form.footerText || ''} onChange={e => setDraft({ ...form, footerText: e.target.value })} /></Field>
+      </div>
+      <Field label="Back Cover Contact Details"><textarea className="input" rows={3} value={form.backCoverContact || ''} onChange={e => setDraft({ ...form, backCoverContact: e.target.value })} /></Field>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+        <Button variant="primary" loading={save.isPending} onClick={() => save.mutate(form)}>Save company template</Button>
+      </div>
+    </div>
+  )
+}

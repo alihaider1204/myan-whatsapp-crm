@@ -1,0 +1,12 @@
+production.env
+*.dump
+backups/
+.acceptance/
+node_modules/
+dist/
+.next/
+.env
+.env.local
+uploads/
+debug.log
+.neon

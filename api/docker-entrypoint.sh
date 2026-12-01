@@ -3,7 +3,18 @@ set -e
 
 if [ "${RUN_MIGRATIONS_ON_BOOT:-false}" = "true" ]; then
   echo "[boot] Running Prisma migrations..."
-  DATABASE_URL="${DATABASE_URL_UNPOOLED:-$DATABASE_URL}" npx prisma migrate deploy
+  MIGRATE_URL="${DATABASE_URL_UNPOOLED:-$(printf '%s' "$DATABASE_URL" | sed 's/-pooler\././')}"
+  for attempt in 1 2 3; do
+    if DATABASE_URL="$MIGRATE_URL" npx prisma migrate deploy; then
+      break
+    fi
+    if [ "$attempt" -eq 3 ]; then
+      echo "[boot] Prisma migrations failed after 3 attempts"
+      exit 1
+    fi
+    echo "[boot] Migration attempt $attempt failed, retrying in 3s..."
+    sleep 3
+  done
 fi
 
 if [ "${SEED_MYAN_ON_BOOT:-false}" = "true" ]; then

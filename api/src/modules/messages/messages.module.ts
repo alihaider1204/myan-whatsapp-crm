@@ -17,6 +17,7 @@ import { SequencesModule } from '../sequences/sequences.module'
 import { MediaModule } from '../media/media.module'
 import { MAX_UPLOAD_BYTES } from '../media/media.service'
 import { OutboundWebhookModule } from '../webhooks/outbound-webhook.module'
+import { MailboxModule } from '../mailbox/mailbox.module'
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { OutboundWebhookModule } from '../webhooks/outbound-webhook.module'
     MulterModule.register({ storage: memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } }),
     forwardRef(() => AutomationModule),
     forwardRef(() => SequencesModule),
+    forwardRef(() => MailboxModule),
   ],
   controllers: [MessagesController, MessageMediaController],
   providers: [MessagesService, ChatbotReplyProcessor],

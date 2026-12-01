@@ -216,17 +216,9 @@ function QuotationsTab({ currency, isAdmin, isManager }: { currency: string; isA
   const { data: contactsRes } = useContacts({ limit: 100 })
 
   const [builder, setBuilder] = useState<{ mode: 'new' } | { mode: 'revise'; quote: QuotationRecord } | null>(null)
+  const [sendTarget, setSendTarget] = useState<QuotationRecord | null>(null)
   const [historyId, setHistoryId] = useState<string | null>(null)
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
-
-  const sendWa = useMutation({
-    mutationFn: (id: string) => api.post(`/quotations/${id}/send-whatsapp`, {}).then(r => r.data),
-    onSuccess: () => {
-      toast.success('Quotation PDF sent via WhatsApp')
-      qc.invalidateQueries({ queryKey: ['quotations'] })
-    },
-    onError: e => toast.error(e),
-  })
 
   const del = useMutation({
     mutationFn: (id: string) => api.delete(`/quotations/${id}`).then(r => r.data),
@@ -300,7 +292,7 @@ function QuotationsTab({ currency, isAdmin, isManager }: { currency: string; isA
                           <Download size={13} /> PDF
                         </Button>
                         {q.status !== 'PENDING_APPROVAL' && q.status !== 'REJECTED' && (
-                          <Button size="sm" onClick={() => sendWa.mutate(q.id)} loading={sendWa.isPending} title="Send PDF via WhatsApp">
+                          <Button size="sm" onClick={() => setSendTarget(q)} title="Send PDF via WhatsApp or Email">
                             <Send size={13} />
                           </Button>
                         )}
@@ -344,7 +336,84 @@ function QuotationsTab({ currency, isAdmin, isManager }: { currency: string; isA
       )}
 
       {historyId && <RevisionHistoryModal id={historyId} isAdmin={isAdmin} onClose={() => setHistoryId(null)} />}
+      {sendTarget && <SendQuotationModal quote={sendTarget} onClose={() => setSendTarget(null)} />}
     </>
+  )
+}
+
+function SendQuotationModal({ quote, onClose }: { quote: QuotationRecord; onClose: () => void }) {
+  const qc = useQueryClient()
+  const [channel, setChannel] = useState<'whatsapp' | 'email' | 'both'>('whatsapp')
+  const [email, setEmail] = useState(quote.contact?.email || '')
+  const [error, setError] = useState<string | null>(null)
+
+  const send = useMutation({
+    mutationFn: () =>
+      api.post(`/quotations/${quote.id}/send`, {
+        channel,
+        ...(channel !== 'whatsapp' ? { email: email.trim() } : {}),
+      }).then(r => r.data),
+    onSuccess: () => {
+      toast.success(
+        channel === 'both'
+          ? 'Quotation PDF sent via WhatsApp & Email'
+          : channel === 'email'
+            ? 'Quotation PDF sent via Email'
+            : 'Quotation PDF sent via WhatsApp',
+      )
+      qc.invalidateQueries({ queryKey: ['quotations'] })
+      onClose()
+    },
+    onError: e => setError(getErrorMessage(e)),
+  })
+
+  const needsEmail = channel === 'email' || channel === 'both'
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Send ${quote.quoteNumber}`}
+      description={`Choose how to deliver Rev ${quote.currentRevision} (${formatMoney(quote.total, quote.currency)}) to ${quote.contact?.name || quote.contact?.phone || 'customer'}.`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={send.isPending} disabled={needsEmail && !email.includes('@')} onClick={() => send.mutate()}>
+            <Send size={14} /> Send Quotation
+          </Button>
+        </>
+      }
+    >
+      <ErrorText>{error}</ErrorText>
+      <div style={{ display: 'grid', gap: 8, marginBottom: 14 }}>
+        <label className="radio-card" data-checked={channel === 'whatsapp'}>
+          <input type="radio" name="quote-channel" checked={channel === 'whatsapp'} onChange={() => setChannel('whatsapp')} />
+          <span>
+            <span className="radio-card-title">Send via WhatsApp</span>
+            <span className="radio-card-desc" style={{ display: 'block' }}>Sends the PDF directly to the customer&apos;s WhatsApp chat.</span>
+          </span>
+        </label>
+        <label className="radio-card" data-checked={channel === 'email'}>
+          <input type="radio" name="quote-channel" checked={channel === 'email'} onChange={() => setChannel('email')} />
+          <span>
+            <span className="radio-card-title">Send via Email</span>
+            <span className="radio-card-desc" style={{ display: 'block' }}>Sends from your company mailbox with the PDF attached.</span>
+          </span>
+        </label>
+        <label className="radio-card" data-checked={channel === 'both'}>
+          <input type="radio" name="quote-channel" checked={channel === 'both'} onChange={() => setChannel('both')} />
+          <span>
+            <span className="radio-card-title">Send via Both (WhatsApp + Email)</span>
+            <span className="radio-card-desc" style={{ display: 'block' }}>Delivers simultaneously on WhatsApp and Email.</span>
+          </span>
+        </label>
+      </div>
+      {needsEmail && (
+        <Field label="Recipient Email">
+          <input className="input" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="customer@company.com" />
+        </Field>
+      )}
+    </Modal>
   )
 }
 

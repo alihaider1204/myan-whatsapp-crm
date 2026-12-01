@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import {
   LayoutDashboard, MessageSquare, Users, Megaphone, FileText, Bot, BarChart3, Workflow,
   Puzzle, Receipt, Settings, LogOut, PanelLeftClose, PanelLeftOpen, ChevronsUpDown, HelpCircle,
-  UsersRound, Briefcase, Check, type LucideIcon,
+  UsersRound, Briefcase, Check, Clock, type LucideIcon,
 } from 'lucide-react'
 import api from '@/lib/api'
 import { useAuthStore, authActions, hasRole } from '@/store/auth.store'
@@ -25,6 +25,7 @@ const NAV: Array<{ section?: string; items: NavItem[] }> = [
       { icon: Users, label: 'Contacts', path: '/contacts' },
       { icon: Briefcase, label: 'CRM', path: '/crm' },
       { icon: FileText, label: 'Quotations', path: '/quotations' },
+      { icon: Clock, label: 'HR & Attendance', path: '/hr' },
     ],
   },
   {

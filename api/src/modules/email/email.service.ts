@@ -1,7 +1,26 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import * as nodemailer from 'nodemailer'
 import { escapeHtml } from '../../common/utils/html.util'
+
+export interface SendEmailOptions {
+  to: string
+  subject: string
+  html: string
+  text?: string
+  attachments?: Array<{ filename: string; content: Buffer; contentType?: string }>
+  inReplyTo?: string
+  references?: string
+  smtpOverride?: {
+    host: string
+    port: number
+    secure: boolean
+    user: string
+    pass: string
+    fromEmail: string
+    fromName?: string
+  }
+}
 
 @Injectable()
 export class EmailService {
@@ -47,16 +66,43 @@ export class EmailService {
   }
 
   async send(to: string, subject: string, html: string, devLink?: string) {
-    const from = `${this.config.get('EMAIL_FROM_NAME', 'ChatFlow AI')} <${this.config.get('EMAIL_FROM', 'noreply@example.com')}>`
-    if (!this.transporter) {
+    await this.sendEmail({ to, subject, html }, devLink)
+  }
+
+  async sendEmail(opts: SendEmailOptions, devLink?: string): Promise<{ messageId: string }> {
+    const fromEmail = opts.smtpOverride?.fromEmail || this.config.get('EMAIL_FROM', 'noreply@example.com')
+    const fromName = opts.smtpOverride?.fromName || this.config.get('EMAIL_FROM_NAME', 'ChatFlow AI')
+    const from = `${fromName} <${fromEmail}>`
+
+    const transporter = opts.smtpOverride
+      ? nodemailer.createTransport({
+          host: opts.smtpOverride.host,
+          port: opts.smtpOverride.port,
+          secure: opts.smtpOverride.secure,
+          auth: { user: opts.smtpOverride.user, pass: opts.smtpOverride.pass },
+        })
+      : this.transporter
+
+    if (!transporter) {
       if (this.config.get('NODE_ENV') === 'production') {
-        this.logger.error(`SMTP is not configured; email "${subject}" to ${to} was not sent`)
-      } else {
-        this.logger.log(`[DEV EMAIL] To: ${to} | Subject: ${subject}${devLink ? ` | Link: ${devLink}` : ''}`)
+        this.logger.error(`SMTP is not configured; email "${opts.subject}" to ${opts.to} was not sent`)
+        throw new ServiceUnavailableException('Email SMTP is not configured. Connect a company mailbox under Integrations.')
       }
-      return
+      this.logger.log(`[DEV EMAIL] To: ${opts.to} | Subject: ${opts.subject}${opts.attachments?.length ? ` | Attachments: ${opts.attachments.map(a => a.filename).join(', ')}` : ''}${devLink ? ` | Link: ${devLink}` : ''}`)
+      return { messageId: `<dev-${Date.now()}@chatflow.local>` }
     }
-    await this.transporter.sendMail({ from, to, subject, html })
+
+    const info = await transporter.sendMail({
+      from,
+      to: opts.to,
+      subject: opts.subject,
+      html: opts.html,
+      text: opts.text,
+      attachments: opts.attachments,
+      inReplyTo: opts.inReplyTo,
+      references: opts.references,
+    })
+    return { messageId: info?.messageId || `<sent-${Date.now()}@chatflow.local>` }
   }
 
   async sendVerificationEmail(email: string, firstName: string, token: string) {

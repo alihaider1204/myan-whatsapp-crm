@@ -5,6 +5,7 @@ import { MediaService } from '../media/media.service'
 import { MessagesService } from '../messages/messages.service'
 import { NotificationsService } from '../notifications/notifications.service'
 import { EmailService } from '../email/email.service'
+import { MailboxService } from '../mailbox/mailbox.service'
 import { QuotationPdfService, QuotationPdfItem } from './quotation-pdf.service'
 import { buildPaginatedResult, paginate } from '../../common/utils/pagination.util'
 import { optionalDate, optionalNumber, optionalString, requiredString } from '../../common/utils/pick.util'
@@ -27,6 +28,7 @@ export class QuotationsService {
     @Optional() private messages?: MessagesService,
     @Optional() private notifications?: NotificationsService,
     @Optional() private email?: EmailService,
+    @Optional() private mailbox?: MailboxService,
   ) {}
 
   // ── Visibility sanitizers ────────────────────────────────────────
@@ -788,6 +790,94 @@ export class QuotationsService {
       data: { status: 'SENT', sentAt: new Date(), conversationId: targetConvId },
     })
     return { quotationId: id, conversationId: targetConvId, message }
+  }
+
+  async sendViaEmail(orgId: string, id: string, toEmailOverride: string | undefined, _userId: string, scopedAgentId?: string) {
+    const q = await this.prisma.quotation.findFirst({
+      where: { id, orgId, ...(scopedAgentId ? { createdById: scopedAgentId } : {}) },
+      include: {
+        org: { select: { name: true } },
+        contact: { select: { name: true, email: true } },
+      },
+    })
+    if (!q) throw new NotFoundException('Quotation not found')
+    if (q.status === 'PENDING_APPROVAL') throw new BadRequestException('This quotation requires CEO discount approval before sending')
+    if (q.status === 'REJECTED') throw new BadRequestException('Rejected quotations cannot be sent; create a new revision first')
+
+    const toEmail = String(toEmailOverride || q.contact?.email || '').trim().toLowerCase()
+    if (!toEmail || !toEmail.includes('@')) {
+      throw new BadRequestException('Customer email address is required to send quotation via email')
+    }
+
+    const { buffer, fileName } = await this.getPdfBuffer(orgId, id, undefined, scopedAgentId)
+    const companyName = q.org?.name || 'MYAN Group'
+    const customerName = q.contact?.name || 'Valued Customer'
+    const subject = `Commercial Quotation ${q.quoteNumber} (Rev ${q.currentRevision}) — ${companyName}`
+    const bodyText = [
+      `Dear ${customerName},`,
+      '',
+      `Please find attached our commercial quotation ${q.quoteNumber} (Revision ${q.currentRevision}).`,
+      `Grand Total: ${q.currency} ${q.total.toFixed(2)}`,
+      q.validUntil ? `Valid Until: ${new Date(q.validUntil).toISOString().slice(0, 10)}` : '',
+      '',
+      `Best regards,`,
+      companyName,
+    ].filter(Boolean).join('\n')
+
+    const bodyHtml = `<div style="font-family:Inter,Arial,sans-serif;font-size:14px;line-height:1.6;color:#111827">
+      <p>Dear ${escapeHtml(customerName)},</p>
+      <p>Please find attached our commercial quotation <strong>${escapeHtml(q.quoteNumber)}</strong> (Revision ${q.currentRevision}).</p>
+      <p><strong>Grand Total:</strong> ${escapeHtml(q.currency)} ${q.total.toFixed(2)}</p>
+      <p>Best regards,<br>${escapeHtml(companyName)}</p>
+    </div>`
+
+    let sent: { messageId: string }
+    if (this.mailbox) {
+      sent = await this.mailbox.sendEmailViaOrgMailbox(orgId, {
+        to: toEmail,
+        subject,
+        bodyText,
+        bodyHtml,
+        attachments: [{ filename: fileName, content: buffer, contentType: 'application/pdf' }],
+      })
+    } else if (this.email) {
+      sent = await this.email.sendEmail({
+        to: toEmail,
+        subject,
+        html: bodyHtml,
+        text: bodyText,
+        attachments: [{ filename: fileName, content: buffer, contentType: 'application/pdf' }],
+      })
+    } else {
+      throw new BadRequestException('Email delivery service unavailable')
+    }
+
+    await this.prisma.quotation.update({
+      where: { id },
+      data: { status: 'SENT', sentAt: new Date() },
+    })
+    return { quotationId: id, email: toEmail, messageId: sent.messageId }
+  }
+
+  async sendMultiChannel(
+    orgId: string,
+    id: string,
+    body: { channel?: string; conversationId?: string; email?: string },
+    userId: string,
+    scopedAgentId?: string,
+  ) {
+    const channel = String(body?.channel || 'whatsapp').toLowerCase()
+    if (!['whatsapp', 'email', 'both'].includes(channel)) {
+      throw new BadRequestException('Channel must be whatsapp, email, or both')
+    }
+    const result: Record<string, any> = { quotationId: id, channel }
+    if (channel === 'whatsapp' || channel === 'both') {
+      result.whatsapp = await this.sendViaWhatsApp(orgId, id, body?.conversationId, userId, scopedAgentId)
+    }
+    if (channel === 'email' || channel === 'both') {
+      result.email = await this.sendViaEmail(orgId, id, body?.email, userId, scopedAgentId)
+    }
+    return result
   }
 
   async delete(orgId: string, id: string) {

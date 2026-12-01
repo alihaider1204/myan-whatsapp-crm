@@ -1,10 +1,12 @@
 import {
   Injectable,
+  Inject,
   Logger,
   NotFoundException,
   BadRequestException,
   Optional,
   HttpException,
+  forwardRef,
 } from '@nestjs/common'
 import { Response } from 'express'
 import { InjectQueue } from '@nestjs/bullmq'
@@ -32,6 +34,7 @@ import { isBillingEnabled } from '../billing/plans'
 import { hasSubscriptionAccess } from '../../common/utils/subscription.util'
 import { AutomationSuppressed, OrchestrationService, Owner } from '../orchestration/orchestration.service'
 import { versionDefinition } from '../publishing/definitions'
+import type { MailboxService } from '../mailbox/mailbox.service'
 
 const MESSAGING_WINDOW_MS = 24 * 60 * 60 * 1000
 const CAMPAIGN_REPLY_WINDOW_MS = 72 * 60 * 60 * 1000
@@ -39,7 +42,7 @@ const STATUS_RANK: Record<string, number> = { SENDING: 0, SENT: 1, DELIVERED: 2,
 const OPT_OUT_WORDS = ['STOP', 'UNSUBSCRIBE', 'STOP ALL', 'OPT OUT', 'OPTOUT', 'CANCEL']
 const OPT_IN_WORDS = ['START', 'SUBSCRIBE', 'UNSTOP']
 
-type ChannelKey = 'whatsapp' | 'instagram' | 'messenger'
+type ChannelKey = 'whatsapp' | 'instagram' | 'messenger' | 'email'
 type MediaKind = 'image' | 'video' | 'audio' | 'document'
 
 const SENDER_SELECT = { select: { id: true, firstName: true, lastName: true, avatarUrl: true } } as const
@@ -62,6 +65,7 @@ export class MessagesService {
     @Optional() private sequences?: SequencesService,
     @Optional() @InjectQueue('chatbot-replies') private chatbotQueue?: Queue,
     @Optional() private orchestration?: OrchestrationService,
+    @Optional() @Inject(forwardRef(() => require('../mailbox/mailbox.service').MailboxService)) private mailbox?: MailboxService,
   ) {}
 
   // ─────────────────────────────────────────────
@@ -113,7 +117,7 @@ export class MessagesService {
     conversationId: string,
     body: string,
     senderId: string | null,
-    opts: { automated?: boolean; automation?: Owner; scopedAgentId?: string } = {},
+    opts: { automated?: boolean; automation?: Owner; scopedAgentId?: string; skipWindowCheck?: boolean; systemAutomated?: boolean } = {},
   ) {
     const text = String(body ?? '').trim()
     if (!text) throw new BadRequestException('Message cannot be empty')
@@ -121,7 +125,7 @@ export class MessagesService {
 
     const conv = await this.getConversation(orgId, conversationId, opts.scopedAgentId)
     const channel = this.normalizeChannel(conv.channel)
-    this.assertMessagingWindow(conv, channel)
+    if (!opts.skipWindowCheck) this.assertMessagingWindow(conv, channel)
 
     const result = await this.dispatch(orgId, conv, { type: 'TEXT', body: text, senderId }, async () => {
       if (channel === 'whatsapp') {
@@ -130,6 +134,27 @@ export class MessagesService {
         const { provider, account } = await this.whatsapp.getProviderAndCredentials(orgId, conv.wabaAccount?.phoneNumberId)
         const r = await provider.sendText({ to: phone, body: text, phoneNumberId: account.phoneNumberId, accessToken: account.accessToken })
         return r.waMessageId
+      }
+      if (channel === 'email') {
+        if (!this.mailbox) throw new BadRequestException('Mailbox service unavailable')
+        const emailIdentity = (conv.contact.identities || []).find((i: any) => String(i.channel).toUpperCase() === 'EMAIL')
+        const toEmail = conv.contact.email || emailIdentity?.externalId
+        if (!toEmail) throw new BadRequestException('This contact has no email address')
+        const lastIn = await this.prisma.message.findFirst({
+          where: { conversationId, direction: 'INBOUND' },
+          orderBy: { createdAt: 'desc' },
+          select: { metadata: true },
+        })
+        const meta = (lastIn?.metadata as any) || {}
+        const rawSub = String(meta.subject || 'Your inquiry').trim()
+        const subject = /^re:/i.test(rawSub) ? rawSub : `Re: ${rawSub}`
+        const sent = await this.mailbox.sendEmailViaOrgMailbox(orgId, {
+          to: toEmail,
+          subject,
+          bodyText: text,
+          inReplyTo: meta.messageId || undefined,
+        })
+        return sent.messageId
       }
       const { identity, provider, account } = await this.metaTarget(orgId, conv, channel)
       const r = await provider.sendText({
@@ -140,7 +165,7 @@ export class MessagesService {
         channel: this.metaMessaging.normalizeChannel(channel),
       })
       return r.providerMessageId
-    }, opts.automation)
+    }, opts.automation, Boolean(opts.systemAutomated))
 
     return result
   }
@@ -1087,13 +1112,16 @@ export class MessagesService {
           let contact =
             channel === 'WHATSAPP'
               ? await tx.contact.findUnique({ where: { orgId_phone: { orgId, phone: externalId } } })
-              : null
+              : channel === 'EMAIL'
+                ? await tx.contact.findFirst({ where: { orgId, email: { equals: externalId, mode: 'insensitive' } } })
+                : null
           if (!contact) {
             contact = await tx.contact.create({
               data: {
                 orgId,
                 name: (opts.displayName || opts.username || (channel === 'WHATSAPP' ? null : externalId))?.slice(0, 120) || null,
                 phone: channel === 'WHATSAPP' ? externalId : null,
+                email: channel === 'EMAIL' ? externalId.toLowerCase() : null,
               },
             })
           } else if (opts.displayName && (!contact.name || contact.name === contact.phone)) {
@@ -1130,6 +1158,10 @@ export class MessagesService {
   }
 
   private assertMessagingWindow(conv: any, channel: ChannelKey) {
+    if (channel === 'email') return
+    if (channel === 'whatsapp' && (conv.wabaAccount?.businessId === 'qr' || this.whatsapp.isQrDefault)) {
+      return
+    }
     const lastInbound = conv.lastInboundAt ? new Date(conv.lastInboundAt).getTime() : 0
     if (!lastInbound || Date.now() - lastInbound > MESSAGING_WINDOW_MS) {
       throw new BadRequestException(
@@ -1144,6 +1176,7 @@ export class MessagesService {
     const c = (channel || 'whatsapp').toLowerCase()
     if (c === 'instagram') return 'instagram'
     if (c === 'messenger' || c === 'facebook') return 'messenger'
+    if (c === 'email') return 'email'
     return 'whatsapp'
   }
 

@@ -38,6 +38,9 @@ import { EventsModule } from './modules/events/events.module'
 import { OrchestrationModule } from './modules/orchestration/orchestration.module'
 import { PublishingModule } from './modules/publishing/publishing.module'
 import { QuotationsModule } from './modules/quotations/quotations.module'
+import { LeadSheetsModule } from './modules/lead-sheets/lead-sheets.module'
+import { MailboxModule } from './modules/mailbox/mailbox.module'
+import { HrModule } from './modules/hr/hr.module'
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard'
 import { RolesGuard } from './common/guards/roles.guard'
 import { SubscriptionGuard } from './common/guards/subscription.guard'
@@ -128,6 +131,9 @@ import { AuditInterceptor } from './common/interceptors/audit.interceptor'
     SequencesModule,
     EventsModule,
     QuotationsModule,
+    LeadSheetsModule,
+    MailboxModule,
+    HrModule,
   ],
   providers: [
     // Order matters: rate limit → authenticate → authorise role → check subscription

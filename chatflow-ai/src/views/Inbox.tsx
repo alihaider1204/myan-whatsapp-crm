@@ -41,6 +41,7 @@ function channelMeta(channel?: string) {
   const c = (channel || 'whatsapp').toLowerCase()
   if (c === 'instagram') return { label: 'Instagram', color: '#E1306C' }
   if (c === 'messenger') return { label: 'Messenger', color: '#0084FF' }
+  if (c === 'email') return { label: 'Email', color: '#EA580C' }
   return { label: 'WhatsApp', color: '#25D366' }
 }
 
@@ -58,6 +59,7 @@ function contactSubtitle(conv: Conversation | undefined) {
   const identity = (conv?.contact?.identities || []).find(i => String(i.channel).toLowerCase() === channel)
   if (channel === 'instagram') return identity?.username ? `@${identity.username}` : 'Instagram'
   if (channel === 'messenger') return identity?.displayName || 'Messenger'
+  if (channel === 'email') return conv?.contact?.email || identity?.externalId || 'Email'
   return formatPhone(conv?.contact?.phone)
 }
 
@@ -194,6 +196,7 @@ export default function Inbox() {
             <select className="input input-sm" value={channel} onChange={e => setChannel(e.target.value)} aria-label="Channel">
               <option value="all">All channels</option>
               <option value="whatsapp">WhatsApp</option>
+              <option value="email">Email</option>
               <option value="instagram">Instagram</option>
               <option value="messenger">Messenger</option>
             </select>
@@ -378,7 +381,7 @@ function ChatWindow({
   const ch = channelMeta(channel)
   const now = useNow(30_000)
   const lastInbound = conv?.lastInboundAt ? new Date(conv.lastInboundAt).getTime() : 0
-  const windowOpen = !!lastInbound && now - lastInbound < WINDOW_MS
+  const windowOpen = channel === 'email' || (!!lastInbound && now - lastInbound < WINDOW_MS)
   const windowEndsIn = windowOpen ? Math.max(0, lastInbound + WINDOW_MS - now) : 0
   const teamMembers = (members || []).filter(m => m.status === 'ACTIVE').map(m => m.user)
   const allLabels = labelsData || []

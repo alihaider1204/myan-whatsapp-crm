@@ -88,6 +88,9 @@ async function bootstrap() {
 
   app.setGlobalPrefix('api/v1')
 
+  // Never expose WhatsApp QR credentials over HTTP even if an old directory exists under uploads/
+  app.use('/uploads/wa-qr-auth', (_req: any, res: any) => res.status(403).json({ message: 'Forbidden' }))
+
   // Locally stored uploads (STORAGE_PROVIDER=local). Files are served with a download-safe content type.
   app.useStaticAssets(path.resolve(config.get('LOCAL_UPLOAD_PATH', './uploads')), {
     prefix: '/uploads/',

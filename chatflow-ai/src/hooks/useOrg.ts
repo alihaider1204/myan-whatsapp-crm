@@ -149,6 +149,47 @@ export function useDisconnectWhatsapp() {
   })
 }
 
+export type WhatsappQrStatus = {
+  orgId: string
+  status: 'DISCONNECTED' | 'CONNECTING' | 'QR_READY' | 'CONNECTED'
+  qrDataUrl: string | null
+  phoneNumber: string | null
+  displayName: string | null
+  lastError: string | null
+  updatedAt: string
+}
+
+export function useWhatsappQrStatus(enabled = false, refetchInterval: number | false = false) {
+  return useQuery({
+    queryKey: ['whatsapp-qr-status'],
+    queryFn: () => api.get<WhatsappQrStatus>('/whatsapp/qr/status').then(r => r.data),
+    enabled,
+    refetchInterval,
+  })
+}
+
+export function useStartWhatsappQr() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data?: { displayName?: string }) => api.post<WhatsappQrStatus>('/whatsapp/qr/start', data || {}).then(r => r.data),
+    onSuccess: d => {
+      qc.setQueryData(['whatsapp-qr-status'], d)
+      qc.invalidateQueries({ queryKey: ['whatsapp-accounts'] })
+    },
+  })
+}
+
+export function useDisconnectWhatsappQr() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post('/whatsapp/qr/disconnect').then(r => r.data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['whatsapp-qr-status'] })
+      qc.invalidateQueries({ queryKey: ['whatsapp-accounts'] })
+    },
+  })
+}
+
 export function useMetaPages() {
   return useQuery({ queryKey: ['meta-pages'], queryFn: () => api.get<MetaPage[]>('/meta/pages').then(r => r.data) })
 }

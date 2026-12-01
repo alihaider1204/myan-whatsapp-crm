@@ -10,6 +10,8 @@ import { useWhatsappAccounts, useDisconnectWhatsapp, useMetaPages } from '@/hook
 import { useAuthStore, hasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
 import WhatsAppConnect from '@/components/WhatsAppConnect'
+import LeadSheetsSection from '@/components/LeadSheetsSection'
+import MailboxSection from '@/components/MailboxSection'
 import { Button, Badge, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatPhone } from '@/components/ui'
 import type { Integration } from '@/types/api'
 
@@ -124,18 +126,21 @@ export default function Integrations() {
               <span className="logo-tile" style={{ background: '#25D366' }}><Phone size={18} /></span>
               <div style={{ minWidth: 0 }}>
                 <div className="card-title">WhatsApp Business</div>
-                <div className="text-xs text-secondary">Cloud API numbers</div>
+                <div className="text-xs text-secondary">QR Linked &amp; Cloud API numbers</div>
               </div>
             </div>
             {isAdmin && <Button size="sm" variant="primary" onClick={() => setWaOpen(true)}><Plus size={13} /> Connect</Button>}
           </div>
           {waLoading ? <Loading /> : !activeWa.length ? (
-            <p className="text-sm text-secondary" style={{ padding: 18, lineHeight: 1.55 }}>No number connected yet. Connect your WhatsApp Business number to receive and send messages.</p>
+            <p className="text-sm text-secondary" style={{ padding: 18, lineHeight: 1.55 }}>No number connected yet. Connect your WhatsApp Business number via QR scan or Cloud API to receive and send messages.</p>
           ) : activeWa.map(a => (
             <div key={a.id} className="list-row">
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="truncate" style={{ fontWeight: 500, fontSize: 13.5 }}>{a.displayName || formatPhone(a.phoneNumber)}</div>
-                <div className="text-xs text-secondary tabular">{formatPhone(a.phoneNumber)}{a.qualityRating ? ` · Quality ${a.qualityRating.toLowerCase()}` : ''}</div>
+                <div className="text-xs text-secondary tabular">
+                  {formatPhone(a.phoneNumber)}
+                  {a.qualityRating === 'QR_LINKED' ? ' · QR Linked' : a.qualityRating ? ` · Quality ${a.qualityRating.toLowerCase()}` : ''}
+                </div>
               </div>
               <Badge color={a.status === 'CONNECTED' ? '#16A34A' : '#DC2626'} dot>{a.status.charAt(0) + a.status.slice(1).toLowerCase()}</Badge>
               {isAdmin && (
@@ -215,6 +220,8 @@ export default function Integrations() {
       </div>
 
       <WhatsAppConnect open={waOpen} onClose={() => setWaOpen(false)} />
+      <MailboxSection />
+      <LeadSheetsSection />
       {isAdmin && <div style={{ marginTop: 28 }}><h2 className="section-title">Webhook delivery history</h2><ExecutionHistory kind="deliveries" /></div>}
       {/* Keyed per integration so its form starts fresh, and refetches after saving don't clear the result */}
       {configuring && <IntegrationConfig key={configuring.type} item={configuring} existing={byType.get(configuring.type)} onClose={() => setConfiguring(null)} />}

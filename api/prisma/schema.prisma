@@ -109,6 +109,7 @@ enum ChannelType {
   WHATSAPP
   INSTAGRAM
   MESSENGER
+  EMAIL
 }
 
 enum NotificationType {
@@ -166,6 +167,9 @@ model User {
   notifications     Notification[]
   auditLogs         AuditLog[]
   quotations        Quotation[]     @relation("QuotationCreator")
+  employeeProfiles  EmployeeProfile[]
+  attendanceRecords AttendanceRecord[]
+  leaveRequests     LeaveRequest[]
 
   @@map("users")
 }
@@ -223,6 +227,11 @@ model Organization {
   products          Product[]
   quotations        Quotation[]
   quotationTemplate QuotationTemplate?
+  leadSheetSources  LeadSheetSource[]
+  mailboxes         MailboxAccount[]
+  employeeProfiles  EmployeeProfile[]
+  attendanceRecords AttendanceRecord[]
+  leaveRequests     LeaveRequest[]
 
   @@map("organizations")
 }
@@ -1333,4 +1342,189 @@ model QuotationRevision {
   @@unique([quotationId, revisionNumber])
   @@index([orgId, quotationId])
   @@map("quotation_revisions")
+}
+
+model LeadSheetSource {
+  id                String         @id @default(uuid())
+  orgId             String         @map("org_id")
+  name              String
+  sheetUrl          String         @map("sheet_url")
+  columnMapping     Json           @default("{}") @map("column_mapping")
+  greetingTemplate  String         @map("greeting_template")
+  webhookSecret     String?        @map("webhook_secret")
+  autoStartWhatsapp Boolean        @default(true) @map("auto_start_whatsapp")
+  autoAssign        Boolean        @default(true) @map("auto_assign")
+  isActive          Boolean        @default(true) @map("is_active")
+  lastSyncedAt      DateTime?      @map("last_synced_at")
+  lastSyncError     String?        @map("last_sync_error")
+  totalImported     Int            @default(0) @map("total_imported")
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+
+  org               Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  rows              LeadSheetRow[]
+
+  @@index([orgId, isActive])
+  @@map("lead_sheet_sources")
+}
+
+model LeadSheetRow {
+  id               String          @id @default(uuid())
+  sourceId         String          @map("source_id")
+  orgId            String          @map("org_id")
+  rowHash          String          @map("row_hash")
+  externalRowIndex Int?            @map("external_row_index")
+  name             String?
+  phone            String
+  email            String?
+  interest         String?
+  rawPayload       Json            @map("raw_payload")
+  contactId        String?         @map("contact_id")
+  leadId           String?         @map("lead_id")
+  conversationId   String?         @map("conversation_id")
+  assignedUserId   String?         @map("assigned_user_id")
+  whatsappSent     Boolean         @default(false) @map("whatsapp_sent")
+  whatsappError    String?         @map("whatsapp_error")
+  createdAt        DateTime        @default(now()) @map("created_at")
+
+  source           LeadSheetSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, rowHash])
+  @@index([orgId, createdAt])
+  @@map("lead_sheet_rows")
+}
+
+model MailboxAccount {
+  id           String       @id @default(uuid())
+  orgId        String       @map("org_id")
+  email        String
+  displayName  String?      @map("display_name")
+  imapHost     String       @map("imap_host")
+  imapPort     Int          @default(993) @map("imap_port")
+  imapSecure   Boolean      @default(true) @map("imap_secure")
+  smtpHost     String       @map("smtp_host")
+  smtpPort     Int          @default(465) @map("smtp_port")
+  smtpSecure   Boolean      @default(true) @map("smtp_secure")
+  username     String
+  passwordEnc  String       @map("password_enc")
+  status       String       @default("CONNECTED")
+  lastUid      Int          @default(0) @map("last_uid")
+  lastSyncedAt DateTime?    @map("last_synced_at")
+  lastError    String?      @map("last_error")
+  autoAssign   Boolean      @default(true) @map("auto_assign")
+  isActive     Boolean      @default(true) @map("is_active")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, email])
+  @@index([orgId, isActive])
+  @@map("mailbox_accounts")
+}
+
+enum LeaveType {
+  ANNUAL
+  SICK
+  CASUAL
+  UNPAID
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  HALF_DAY
+  ABSENT
+  ON_LEAVE
+}
+
+model EmployeeProfile {
+  id               String       @id @default(uuid())
+  orgId            String       @map("org_id")
+  userId           String       @map("user_id")
+  employeeCode     String?      @map("employee_code")
+  department       String?
+  designation      String?
+  shiftStart       String       @default("09:00") @map("shift_start")
+  shiftEnd         String       @default("18:00") @map("shift_end")
+  graceMinutes     Int          @default(15) @map("grace_minutes")
+  baseSalary       Float        @default(0) @map("base_salary")
+  currency         String       @default("AED")
+  annualLeaveQuota Int          @default(24) @map("annual_leave_quota")
+  sickLeaveQuota   Int          @default(12) @map("sick_leave_quota")
+  casualLeaveQuota Int          @default(6) @map("casual_leave_quota")
+  officeLat        Float?       @map("office_lat")
+  officeLng        Float?       @map("office_lng")
+  geofenceMeters   Int          @default(500) @map("geofence_meters")
+  createdAt        DateTime     @default(now()) @map("created_at")
+  updatedAt        DateTime     @updatedAt @map("updated_at")
+
+  org              Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId])
+  @@index([orgId])
+  @@map("employee_profiles")
+}
+
+model AttendanceRecord {
+  id               String           @id @default(uuid())
+  orgId            String           @map("org_id")
+  userId           String           @map("user_id")
+  date             String
+  checkInAt        DateTime?        @map("check_in_at")
+  checkInLat       Float?           @map("check_in_lat")
+  checkInLng       Float?           @map("check_in_lng")
+  checkInAddress   String?          @map("check_in_address")
+  checkInNote      String?          @map("check_in_note")
+  checkInDistanceM Int?             @map("check_in_distance_m")
+  isFieldVisit     Boolean          @default(false) @map("is_field_visit")
+  checkOutAt       DateTime?        @map("check_out_at")
+  checkOutLat      Float?           @map("check_out_lat")
+  checkOutLng      Float?           @map("check_out_lng")
+  checkOutAddress  String?          @map("check_out_address")
+  checkOutNote     String?          @map("check_out_note")
+  workMinutes      Int              @default(0) @map("work_minutes")
+  lateMinutes      Int              @default(0) @map("late_minutes")
+  status           AttendanceStatus @default(PRESENT)
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  org              Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId, date])
+  @@index([orgId, date])
+  @@map("attendance_records")
+}
+
+model LeaveRequest {
+  id           String       @id @default(uuid())
+  orgId        String       @map("org_id")
+  userId       String       @map("user_id")
+  type         LeaveType
+  startDate    String       @map("start_date")
+  endDate      String       @map("end_date")
+  days         Int
+  reason       String?
+  status       LeaveStatus  @default(PENDING)
+  reviewedById String?      @map("reviewed_by_id")
+  reviewedAt   DateTime?    @map("reviewed_at")
+  reviewNote   String?      @map("review_note")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, status])
+  @@index([orgId, userId])
+  @@map("leave_requests")
 }

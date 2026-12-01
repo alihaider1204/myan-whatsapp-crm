@@ -108,6 +108,21 @@ export class QuotationsController {
     return this.quotations.sendViaWhatsApp(orgId, id, body?.conversationId, user.id, agentScopeUserId(user))
   }
 
+  @Post(':id/send-email')
+  sendEmail(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @Body() body: { email?: string }, @CurrentUser() user: any) {
+    return this.quotations.sendViaEmail(orgId, id, body?.email, user.id, agentScopeUserId(user))
+  }
+
+  @Post(':id/send')
+  sendMultiChannel(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { channel?: 'whatsapp' | 'email' | 'both'; conversationId?: string; email?: string },
+    @CurrentUser() user: any,
+  ) {
+    return this.quotations.sendMultiChannel(orgId, id, body, user.id, agentScopeUserId(user))
+  }
+
   @Delete(':id')
   @Roles('MANAGER')
   delete(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string) {

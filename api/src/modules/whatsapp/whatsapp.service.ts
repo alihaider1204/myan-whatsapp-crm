@@ -2,6 +2,8 @@ import { Injectable, Inject, NotFoundException, ConflictException, ForbiddenExce
 import { ConfigService } from '@nestjs/config'
 import { PrismaService } from '../../prisma/prisma.service'
 import { IWhatsAppProvider } from './providers/whatsapp.interface'
+import { QrWhatsAppProvider } from './providers/qr.provider'
+import { QrSessionService } from './qr-session.service'
 import { encrypt, decrypt } from '../../common/utils/crypto.util'
 import { normalizePhone } from '../../common/utils/phone.util'
 
@@ -18,10 +20,16 @@ export class WhatsappService {
     private prisma: PrismaService,
     private config: ConfigService,
     @Inject('WHATSAPP_PROVIDER') private provider: IWhatsAppProvider,
+    private qrProvider: QrWhatsAppProvider,
+    private qrSessions: QrSessionService,
   ) {}
 
   get isMock() {
     return this.provider.isMock
+  }
+
+  get isQrDefault() {
+    return this.config.get('WHATSAPP_PROVIDER', 'mock') === 'qr'
   }
 
   getProvider() {
@@ -35,7 +43,7 @@ export class WhatsappService {
   getSetupInfo() {
     const appUrl = (this.config.get<string>('APP_URL') || 'http://localhost:4000').replace(/\/$/, '')
     return {
-      provider: this.provider.isMock ? 'mock' : 'meta',
+      provider: this.config.get('WHATSAPP_PROVIDER', 'mock'),
       webhookUrl: `${appUrl}/api/v1/webhooks/whatsapp`,
       verifyToken: this.config.get('META_VERIFY_TOKEN', ''),
       subscribeFields: ['messages', 'message_template_status_update'],
@@ -91,9 +99,18 @@ export class WhatsappService {
   }
 
   async disconnectAccount(orgId: string, accountId: string) {
-    const result = await this.prisma.wabaAccount.updateMany({ where: { id: accountId, orgId }, data: { status: 'DISCONNECTED' } })
-    if (!result.count) throw new NotFoundException('WhatsApp account not found')
+    const account = await this.prisma.wabaAccount.findFirst({ where: { id: accountId, orgId } })
+    if (!account) throw new NotFoundException('WhatsApp account not found')
+    if (account.businessId === 'qr') {
+      await this.qrSessions.disconnect(orgId)
+      return { message: 'Account disconnected' }
+    }
+    await this.prisma.wabaAccount.updateMany({ where: { id: accountId, orgId }, data: { status: 'DISCONNECTED' } })
     return { message: 'Account disconnected' }
+  }
+
+  private resolveProvider(account: { businessId?: string | null }): IWhatsAppProvider {
+    return account.businessId === 'qr' ? this.qrProvider : this.provider
   }
 
   private resolveAccessToken(accessTokenEnc: string): string {
@@ -108,7 +125,8 @@ export class WhatsappService {
   async refreshAccount(orgId: string, accountId: string) {
     const account = await this.prisma.wabaAccount.findFirst({ where: { id: accountId, orgId } })
     if (!account) throw new NotFoundException('WhatsApp account not found')
-    const info = await this.provider.getPhoneNumber(account.phoneNumberId, this.resolveAccessToken(account.accessTokenEnc))
+    const provider = this.resolveProvider(account)
+    const info = await provider.getPhoneNumber(account.phoneNumberId, this.resolveAccessToken(account.accessTokenEnc))
     return this.prisma.wabaAccount.update({
       where: { id: account.id },
       data: { qualityRating: info.qualityRating || null, messagingLimit: info.messagingLimit || null, status: 'CONNECTED' },
@@ -128,7 +146,7 @@ export class WhatsappService {
       })
     }
     if (!account) throw new NotFoundException('No WhatsApp number is connected. Connect one under Integrations.')
-    return { provider: this.provider, account: { ...account, accessToken: this.resolveAccessToken(account.accessTokenEnc) } }
+    return { provider: this.resolveProvider(account), account: { ...account, accessToken: this.resolveAccessToken(account.accessTokenEnc) } }
   }
 
   async getAccountById(orgId: string, accountId?: string | null) {

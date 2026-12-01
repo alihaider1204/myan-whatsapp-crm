@@ -33,3 +33,11 @@ export class ConnectWhatsappAccountDto {
   @IsOptional()
   displayName?: string
 }
+
+export class StartQrPairingDto {
+  @ApiPropertyOptional({ example: 'MYQ Equipment Sales UAE' })
+  @IsString()
+  @IsOptional()
+  @MaxLength(80)
+  displayName?: string
+}

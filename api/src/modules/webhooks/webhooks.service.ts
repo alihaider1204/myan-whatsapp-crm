@@ -1,5 +1,6 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common'
 import { InjectQueue } from '@nestjs/bullmq'
+import { OnEvent } from '@nestjs/event-emitter'
 import { Queue } from 'bullmq'
 import { randomUUID } from 'crypto'
 import { PrismaService } from '../../prisma/prisma.service'
@@ -14,6 +15,11 @@ export class WebhooksService {
     private prisma: PrismaService,
     @InjectQueue('webhook-ingest') private ingestQueue: Queue,
   ) {}
+
+  @OnEvent('qr.whatsapp.inbound')
+  async handleQrInbound(payload: any) {
+    await this.ingestWhatsApp(payload)
+  }
 
   /** Splits a WhatsApp payload per entry and routes each to the organisation owning the number. */
   async ingestWhatsApp(body: any) {

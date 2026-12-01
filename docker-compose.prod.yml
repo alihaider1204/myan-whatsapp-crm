@@ -1,0 +1,34 @@
+services:
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: myan-crm-api
+    restart: unless-stopped
+    ports:
+      - "${PORT:-4000}:4000"
+    env_file:
+      - ./api/.env
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      TRUST_PROXY: "true"
+      RUN_MIGRATIONS_ON_BOOT: "true"
+      SEED_MYAN_ON_BOOT: "true"
+      STORAGE_PROVIDER: local
+      LOCAL_UPLOAD_PATH: /app/uploads
+      WA_QR_AUTH_DIR: /app/data/wa-qr-auth
+      DISABLE_QR_AUTOCONNECT: "false"
+    volumes:
+      - crm_uploads:/app/uploads
+      - wa_qr_auth:/app/data/wa-qr-auth
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/v1/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  crm_uploads:
+  wa_qr_auth:

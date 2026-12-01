@@ -124,6 +124,10 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server?.to(`org:${orgId}`).emit(event, data)
   }
 
+  emitToManagers(orgId: string, event: string, data: any) {
+    this.server?.to(`org:${orgId}:managers`).emit(event, data)
+  }
+
   /** Emits to workspace managers/admins/owners plus the assigned agent (preventing cross-agent data leakage). */
   emitToConversationMembers(orgId: string, assigneeId: string | null | undefined, event: string, data: any) {
     if (!this.server) return

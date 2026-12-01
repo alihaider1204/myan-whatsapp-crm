@@ -22,6 +22,10 @@ services:
         value: mock
       - key: STORAGE_PROVIDER
         value: local
+      - key: WA_QR_AUTH_DIR
+        value: /app/data/wa-qr-auth
+      - key: DISABLE_QR_AUTOCONNECT
+        value: "false"
       - key: DATABASE_URL
         sync: false
       - key: REDIS_URL

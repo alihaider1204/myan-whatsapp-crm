@@ -8,5 +8,6 @@ dist/
 .env
 .env.local
 uploads/
+api/data/
 debug.log
 .neon

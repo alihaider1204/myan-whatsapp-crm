@@ -22,19 +22,32 @@ export default function RouteChangeListener() {
 
     const { start } = useLoadingStore.getState()
 
+    const getNextPathname = (url: unknown): string | null => {
+      if (!url) return null
+      try {
+        return new URL(String(url), window.location.origin).pathname
+      } catch {
+        return null
+      }
+    }
+
     const originalPush = window.history.pushState.bind(window.history)
     const originalReplace = window.history.replaceState.bind(window.history)
 
     window.history.pushState = function (...args) {
-      start()
+      const nextPath = getNextPathname(args[2])
+      if (nextPath && nextPath !== window.location.pathname) start()
       return originalPush(...args)
     }
     window.history.replaceState = function (...args) {
-      start()
+      const nextPath = getNextPathname(args[2])
+      if (nextPath && nextPath !== window.location.pathname) start()
       return originalReplace(...args)
     }
 
-    const onPopState = () => start()
+    const onPopState = () => {
+      if (window.location.pathname !== prevPathname.current) start()
+    }
     window.addEventListener('popstate', onPopState)
 
     return () => {

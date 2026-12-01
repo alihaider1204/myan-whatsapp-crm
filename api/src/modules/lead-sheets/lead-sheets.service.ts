@@ -163,6 +163,7 @@ export function computeRowHash(sourceId: string, fields: { phone: string; email?
 export class LeadSheetsService {
   private readonly logger = new Logger(LeadSheetsService.name)
   private readonly allowLocalUrls: boolean
+  private readonly syncingSources = new Set<string>()
 
   constructor(
     private prisma: PrismaService,
@@ -253,6 +254,18 @@ export class LeadSheetsService {
   }
 
   async syncSource(orgId: string, sourceId: string) {
+    if (this.syncingSources.has(sourceId)) {
+      return { sourceId, imported: 0, skipped: 0, alreadySyncing: true }
+    }
+    this.syncingSources.add(sourceId)
+    try {
+      return await this.runSyncSource(orgId, sourceId)
+    } finally {
+      this.syncingSources.delete(sourceId)
+    }
+  }
+
+  private async runSyncSource(orgId: string, sourceId: string) {
     const source = await this.prisma.leadSheetSource.findFirst({
       where: { id: sourceId, orgId },
       include: { org: { select: { name: true } } },

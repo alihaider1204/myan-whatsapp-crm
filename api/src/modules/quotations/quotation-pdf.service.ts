@@ -192,6 +192,10 @@ export class QuotationPdfService {
 
           const imgBuf = itemImages[idx]
           if (imgBuf) {
+            if (doc.y > pageH - 200) {
+              doc.addPage()
+              drawHeaderBar('Equipment Photographs & Technical Specifications (cont.)')
+            }
             try {
               const imgY = doc.y + 8
               doc.image(imgBuf, 48, imgY, { fit: [210, 130] })
@@ -202,6 +206,12 @@ export class QuotationPdfService {
           }
 
           if (item.description) {
+            doc.font('Helvetica').fontSize(10)
+            const descHeight = doc.heightOfString(item.description, { width: contentW })
+            if (doc.y + Math.min(descHeight, 120) > pageH - 70) {
+              doc.addPage()
+              drawHeaderBar('Equipment Photographs & Technical Specifications (cont.)')
+            }
             doc.fillColor('#334155').font('Helvetica').fontSize(10).text(item.description, 48, doc.y + 6, { width: contentW })
           }
 
@@ -209,15 +219,22 @@ export class QuotationPdfService {
           if (specs.length) {
             doc.moveDown(0.4)
             for (let sIdx = 0; sIdx < specs.length; sIdx++) {
-              if (doc.y > pageH - 80) {
+              const labelText = String(specs[sIdx].label)
+              const valueText = String(specs[sIdx].value)
+              doc.font('Helvetica-Bold').fontSize(9.5)
+              const labelH = doc.heightOfString(labelText, { width: 180 })
+              doc.font('Helvetica').fontSize(9.5)
+              const valH = doc.heightOfString(valueText, { width: contentW - 204 })
+              const rowH = Math.max(20, Math.ceil(Math.max(labelH, valH)) + 10)
+              if (doc.y + rowH > pageH - 65) {
                 doc.addPage()
                 drawHeaderBar('Technical Specifications (cont.)')
               }
               const rowY = doc.y
-              if (sIdx % 2 === 0) doc.rect(48, rowY, contentW, 20).fill('#F8FAFC')
-              doc.fillColor('#475569').font('Helvetica-Bold').fontSize(9.5).text(String(specs[sIdx].label), 56, rowY + 5, { width: 180 })
-              doc.fillColor('#0F172A').font('Helvetica').fontSize(9.5).text(String(specs[sIdx].value), 244, rowY + 5, { width: contentW - 204 })
-              doc.y = rowY + 20
+              if (sIdx % 2 === 0) doc.rect(48, rowY, contentW, rowH).fill('#F8FAFC')
+              doc.fillColor('#475569').font('Helvetica-Bold').fontSize(9.5).text(labelText, 56, rowY + 5, { width: 180 })
+              doc.fillColor('#0F172A').font('Helvetica').fontSize(9.5).text(valueText, 244, rowY + 5, { width: contentW - 204 })
+              doc.y = rowY + rowH
             }
           }
 
@@ -261,8 +278,14 @@ export class QuotationPdfService {
 
       // Totals block
       y += 14
+      const totalsH = input.discountAmount > 0 ? 86 : 64
+      if (y + totalsH > pageH - 60) {
+        doc.addPage()
+        drawHeaderBar('Commercial Price Schedule (cont.)')
+        y = doc.y + 12
+      }
       const boxX = pageW - 48 - 230
-      doc.roundedRect(boxX, y, 230, input.discountAmount > 0 ? 86 : 64, 6).fillAndStroke('#F8FAFC', '#CBD5E1')
+      doc.roundedRect(boxX, y, 230, totalsH, 6).fillAndStroke('#F8FAFC', '#CBD5E1')
       doc.fillColor('#475569').font('Helvetica').fontSize(10).text('Subtotal', boxX + 14, y + 12)
       doc.fillColor('#0F172A').font('Helvetica-Bold').text(money(input.currency, input.subtotal), boxX + 14, y + 12, { width: 202, align: 'right' })
 

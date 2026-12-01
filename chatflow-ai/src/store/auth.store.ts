@@ -35,6 +35,7 @@ export const useAuthStore = create<AuthState>()(
       setSession: ({ user, accessToken, refreshToken }) => {
         storeTokens(accessToken, refreshToken)
         // Never show cached data from a previous user/workspace
+        queryClient.cancelQueries().catch(() => undefined)
         queryClient.clear()
         set({ user, isAuthenticated: true })
       },

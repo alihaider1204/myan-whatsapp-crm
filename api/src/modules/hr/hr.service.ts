@@ -316,6 +316,14 @@ export class HrService {
     })
     if (!member) throw new NotFoundException('Employee not found in this workspace')
 
+    const previous = await this.prisma.employeeProfile.findUnique({
+      where: { orgId_userId: { orgId, userId: targetUserId } },
+    })
+    // Preserve historical payslips BEFORE mutating baseSalary so past months never change retroactively
+    if (previous && dto.baseSalary !== undefined && dto.baseSalary !== previous.baseSalary) {
+      await this.snapshotPriorMonthsForEmployee(orgId, targetUserId, previous, member.org.currency || 'AED')
+    }
+
     return this.prisma.employeeProfile.upsert({
       where: { orgId_userId: { orgId, userId: targetUserId } },
       create: {
@@ -481,6 +489,84 @@ export class HrService {
     return this.prisma.leaveRequest.update({ where: { id }, data: { status: 'CANCELLED' } })
   }
 
+  private async snapshotPriorMonthsForEmployee(orgId: string, userId: string, prevProfile: any, fallbackCurrency: string) {
+    const currentMonth = todayIsoDate().slice(0, 7)
+    const [attDates, leaveDates, existingSnaps] = await Promise.all([
+      this.prisma.attendanceRecord.findMany({ where: { orgId, userId }, select: { date: true } }),
+      this.prisma.leaveRequest.findMany({ where: { orgId, userId, status: 'APPROVED' }, select: { startDate: true } }),
+      this.prisma.payrollSnapshot.findMany({ where: { orgId, userId }, select: { month: true } }),
+    ])
+    const lockedMonths = new Set(existingSnaps.map(s => s.month))
+    const months = new Set<string>()
+    for (const a of attDates) {
+      const m = a.date.slice(0, 7)
+      if (m < currentMonth && !lockedMonths.has(m)) months.add(m)
+    }
+    for (const l of leaveDates) {
+      const m = l.startDate.slice(0, 7)
+      if (m < currentMonth && !lockedMonths.has(m)) months.add(m)
+    }
+    for (const month of months) {
+      const [att, empLeaves] = await Promise.all([
+        this.prisma.attendanceRecord.findMany({ where: { orgId, userId, date: { startsWith: month } } }),
+        this.prisma.leaveRequest.findMany({ where: { orgId, userId, status: 'APPROVED', startDate: { startsWith: month } } }),
+      ])
+      const presentDays = att.filter(a => a.status === 'PRESENT' || a.status === 'LATE').length
+      const lateDays = att.filter(a => a.status === 'LATE').length
+      const unpaidLeaveDays = empLeaves.filter(l => l.type === 'UNPAID').reduce((s, l) => s + l.days, 0)
+      const paidLeaveDays = empLeaves.filter(l => l.type !== 'UNPAID').reduce((s, l) => s + l.days, 0)
+      const calc = computePayrollLine({
+        baseSalary: prevProfile.baseSalary ?? 0,
+        presentDays,
+        lateDays,
+        paidLeaveDays,
+        unpaidLeaveDays,
+      })
+      await this.prisma.payrollSnapshot.upsert({
+        where: { orgId_userId_month: { orgId, userId, month } },
+        create: {
+          orgId,
+          userId,
+          month,
+          employeeCode: prevProfile.employeeCode || null,
+          designation: prevProfile.designation || null,
+          currency: prevProfile.currency || fallbackCurrency,
+          ...calc,
+        },
+        update: {},
+      })
+    }
+  }
+
+  async lockPayrollMonth(orgId: string, user: any, query: { month?: string; scope?: string }) {
+    const summary = await this.getPayrollSummary(orgId, user, query)
+    for (const line of summary.lines) {
+      await this.prisma.payrollSnapshot.upsert({
+        where: { orgId_userId_month: { orgId: line.orgId, userId: line.userId, month: summary.month } },
+        create: {
+          orgId: line.orgId,
+          userId: line.userId,
+          month: summary.month,
+          employeeCode: line.employeeCode,
+          designation: line.designation,
+          currency: line.currency,
+          baseSalary: line.baseSalary,
+          workingDays: line.workingDays,
+          presentDays: line.presentDays,
+          lateDays: line.lateDays,
+          paidLeaveDays: line.paidLeaveDays,
+          unpaidLeaveDays: line.unpaidLeaveDays,
+          unpaidDeduction: line.unpaidDeduction,
+          lateDeduction: line.lateDeduction,
+          totalDeductions: line.totalDeductions,
+          netPayable: line.netPayable,
+        },
+        update: {},
+      })
+    }
+    return { month: summary.month, lockedCount: summary.lines.length }
+  }
+
   async getPayrollSummary(orgId: string, user: any, query: { month?: string; scope?: string }) {
     const month = query?.month || todayIsoDate().slice(0, 7)
     if (!/^\d{4}-\d{2}$/.test(month)) throw new BadRequestException('Month must be YYYY-MM')
@@ -501,17 +587,46 @@ export class HrService {
       orderBy: { createdAt: 'asc' },
     })
 
-    const [profiles, attendance, leaves] = await Promise.all([
+    const [profiles, attendance, leaves, snapshots] = await Promise.all([
       this.prisma.employeeProfile.findMany({ where: { orgId: { in: orgIds } } }),
       this.prisma.attendanceRecord.findMany({ where: { orgId: { in: orgIds }, date: { startsWith: month } } }),
       this.prisma.leaveRequest.findMany({
         where: { orgId: { in: orgIds }, status: 'APPROVED', startDate: { startsWith: month } },
       }),
+      this.prisma.payrollSnapshot
+        ? this.prisma.payrollSnapshot.findMany({ where: { orgId: { in: orgIds }, month } })
+        : Promise.resolve([]),
     ])
 
     const profileMap = new Map(profiles.map(p => [`${p.orgId}:${p.userId}`, p]))
+    const snapMap = new Map((snapshots as any[]).map(s => [`${s.orgId}:${s.userId}`, s]))
 
     const lines = members.map(m => {
+      const snap = snapMap.get(`${m.orgId}:${m.userId}`)
+      if (snap) {
+        return {
+          orgId: m.orgId,
+          orgName: m.org.name,
+          userId: m.userId,
+          role: m.role,
+          user: m.user,
+          employeeCode: snap.employeeCode || null,
+          designation: snap.designation || null,
+          currency: snap.currency || m.org.currency || 'AED',
+          baseSalary: snap.baseSalary,
+          workingDays: snap.workingDays,
+          presentDays: snap.presentDays,
+          lateDays: snap.lateDays,
+          paidLeaveDays: snap.paidLeaveDays,
+          unpaidLeaveDays: snap.unpaidLeaveDays,
+          unpaidDeduction: snap.unpaidDeduction,
+          lateDeduction: snap.lateDeduction,
+          totalDeductions: snap.totalDeductions,
+          netPayable: snap.netPayable,
+          locked: true,
+        }
+      }
+
       const p = profileMap.get(`${m.orgId}:${m.userId}`)
       const att = attendance.filter(a => a.orgId === m.orgId && a.userId === m.userId)
       const presentDays = att.filter(a => a.status === 'PRESENT' || a.status === 'LATE').length
@@ -538,6 +653,7 @@ export class HrService {
         designation: p?.designation || null,
         currency: p?.currency || m.org.currency || 'AED',
         ...calc,
+        locked: false,
       }
     })
 

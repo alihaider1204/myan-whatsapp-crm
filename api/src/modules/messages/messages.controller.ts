@@ -25,7 +25,10 @@ export class MessagesController {
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @ApiBody({ type: SendTextMessageDto })
   sendText(@OrgId() orgId: string, @Param('conversationId', ParseUUIDPipe) convId: string, @Body() body: SendTextMessageDto, @CurrentUser() user: any) {
-    return this.messages.sendText(orgId, convId, body.body, user.id || null, { scopedAgentId: agentScopeUserId(user) })
+    return this.messages.sendText(orgId, convId, body.body, user.id || null, {
+      scopedAgentId: agentScopeUserId(user),
+      skipWindowCheck: user?.role === 'OWNER',
+    })
   }
 
   @Post('messages/media')
@@ -33,7 +36,10 @@ export class MessagesController {
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @ApiBody({ type: SendMediaMessageDto })
   sendMedia(@OrgId() orgId: string, @Param('conversationId', ParseUUIDPipe) convId: string, @Body() body: SendMediaMessageDto, @CurrentUser() user: any) {
-    return this.messages.sendMedia(orgId, convId, body, user.id || null, { scopedAgentId: agentScopeUserId(user) })
+    return this.messages.sendMedia(orgId, convId, body, user.id || null, {
+      scopedAgentId: agentScopeUserId(user),
+      skipWindowCheck: user?.role === 'OWNER',
+    })
   }
 
   @Post('messages/upload')

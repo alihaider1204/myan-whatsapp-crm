@@ -175,11 +175,11 @@ export class MessagesService {
     conversationId: string,
     opts: { mediaUrl?: string; type?: string; caption?: string; file?: Express.Multer.File },
     senderId: string | null,
-    extra: { scopedAgentId?: string } = {},
+    extra: { scopedAgentId?: string; skipWindowCheck?: boolean } = {},
   ) {
     const conv = await this.getConversation(orgId, conversationId, extra.scopedAgentId)
     const channel = this.normalizeChannel(conv.channel)
-    this.assertMessagingWindow(conv, channel)
+    if (!extra.skipWindowCheck) this.assertMessagingWindow(conv, channel)
 
     let kind: MediaKind
     let mediaUrl: string | undefined

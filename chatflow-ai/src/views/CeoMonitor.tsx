@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Building2, Clock, AlertTriangle, CheckSquare, FileText, Trophy, Mail } from 'lucide-react'
 import api from '@/lib/api'
-import { useHasRole } from '@/store/auth.store'
+import { authActions, useAuthStore, useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
 import { Badge, Button, Loading, PageHeader, Tabs, formatMoney } from '@/components/ui'
 
@@ -72,9 +72,23 @@ const RANGES: Array<{ id: Range; label: string }> = [
 
 export default function CeoMonitor() {
   const router = useRouter()
+  const user = useAuthStore(s => s.user)
   const isOwner = useHasRole('OWNER')
   const isManager = useHasRole('MANAGER')
   const [range, setRange] = useState<Range>('7d')
+
+  const openCompanyRoute = async (orgId: string | undefined, targetPath: string) => {
+    try {
+      if (orgId && isOwner && user?.orgId && orgId !== user.orgId) {
+        await authActions.switchOrg(orgId)
+        window.location.assign(targetPath)
+        return
+      }
+      router.push(targetPath)
+    } catch (err) {
+      toast.error(err)
+    }
+  }
 
   useEffect(() => {
     if (!isManager) router.replace('/dashboard')
@@ -132,9 +146,20 @@ export default function CeoMonitor() {
           {isOwner && consolidated && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 18 }}>
               <StatCard icon={<Clock size={16} />} label="Avg First Reply" value={consolidated.avgFirstResponseMinutes != null ? `${consolidated.avgFirstResponseMinutes}m` : '—'} />
-              <StatCard icon={<AlertTriangle size={16} />} label="Missed Leads (15m SLA)" value={String(consolidated.missedLeads)} tone={consolidated.missedLeads > 0 ? '#DC2626' : undefined} />
+              <StatCard
+                icon={<AlertTriangle size={16} />}
+                label="Missed Leads (15m SLA)"
+                value={String(consolidated.missedLeads)}
+                tone={consolidated.missedLeads > 0 ? '#DC2626' : undefined}
+                onClick={() => openCompanyRoute(companies.find(c => c.metrics.missedLeads > 0)?.orgId, '/inbox')}
+              />
               <StatCard icon={<CheckSquare size={16} />} label="Open Follow-ups" value={`${consolidated.openFollowUps} (${consolidated.overdueFollowUps} overdue)`} />
-              <StatCard icon={<FileText size={16} />} label="Quotations / Approvals" value={`${consolidated.quotationsCount} (${consolidated.pendingApprovals} pending)`} />
+              <StatCard
+                icon={<FileText size={16} />}
+                label="Quotations / Approvals"
+                value={`${consolidated.quotationsCount} (${consolidated.pendingApprovals} pending)`}
+                onClick={() => openCompanyRoute(companies.find(c => c.metrics.pendingApprovals > 0)?.orgId, '/quotations')}
+              />
               <StatCard
                 icon={<Trophy size={16} />}
                 label="Closed Sales"
@@ -173,12 +198,16 @@ export default function CeoMonitor() {
                       <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{c.metrics.newConversations} / {c.metrics.openConversations}</td>
                       <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{c.metrics.avgFirstResponseMinutes != null ? `${c.metrics.avgFirstResponseMinutes}m` : '—'}</td>
                       <td className="tabular" style={{ whiteSpace: 'nowrap' }}>
-                        <Badge color={c.metrics.missedLeads > 0 ? '#DC2626' : '#16A34A'}>{c.metrics.missedLeads}</Badge>
+                        <button type="button" onClick={() => openCompanyRoute(c.orgId, '/inbox')} style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer' }} title="Open missed leads in Inbox">
+                          <Badge color={c.metrics.missedLeads > 0 ? '#DC2626' : '#16A34A'}>{c.metrics.missedLeads}</Badge>
+                        </button>
                       </td>
                       <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{c.metrics.openFollowUps} <span className="text-xs text-secondary">({c.metrics.overdueFollowUps} due)</span></td>
                       <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{c.metrics.quotationsCount} <span className="text-xs text-secondary">({formatMoney(c.metrics.quotationsValue, c.currency)})</span></td>
                       <td className="tabular" style={{ whiteSpace: 'nowrap' }}>
-                        <Badge color={c.metrics.pendingApprovals > 0 ? '#D97706' : '#64748B'}>{c.metrics.pendingApprovals}</Badge>
+                        <button type="button" onClick={() => openCompanyRoute(c.orgId, '/quotations')} style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer' }} title="Open pending approvals">
+                          <Badge color={c.metrics.pendingApprovals > 0 ? '#D97706' : '#64748B'}>{c.metrics.pendingApprovals}</Badge>
+                        </button>
                       </td>
                       <td className="tabular" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                         {c.metrics.closedSalesCount} ({formatMoney(c.metrics.closedSalesValue, c.currency)})
@@ -214,7 +243,11 @@ export default function CeoMonitor() {
                         <tr key={s.userId}>
                           <td style={{ fontWeight: 500 }}>{s.name}</td>
                           <td className="tabular">{s.openChats}</td>
-                          <td className="tabular"><Badge color={s.missedSlas > 0 ? '#DC2626' : '#16A34A'}>{s.missedSlas}</Badge></td>
+                          <td className="tabular">
+                            <button type="button" onClick={() => openCompanyRoute(c.orgId, '/inbox')} style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer' }} title="View leads in Inbox">
+                              <Badge color={s.missedSlas > 0 ? '#DC2626' : '#16A34A'}>{s.missedSlas}</Badge>
+                            </button>
+                          </td>
                           <td className="tabular">{s.quotations}</td>
                           <td className="tabular">{s.closedSalesCount} ({formatMoney(s.closedSalesValue, c.currency)})</td>
                         </tr>
@@ -231,9 +264,16 @@ export default function CeoMonitor() {
   )
 }
 
-function StatCard({ icon, label, value, tone }: { icon: React.ReactNode; label: string; value: string; tone?: string }) {
+function StatCard({ icon, label, value, tone, onClick }: { icon: React.ReactNode; label: string; value: string; tone?: string; onClick?: () => void }) {
   return (
-    <div className="card" style={{ padding: '14px 16px' }}>
+    <div
+      className="card"
+      onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } } : undefined}
+      style={{ padding: '14px 16px', cursor: onClick ? 'pointer' : undefined }}
+    >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: 12, marginBottom: 6 }}>
         {icon} <span>{label}</span>
       </div>

@@ -210,6 +210,10 @@ function MyAttendanceTab({ month }: { month: string }) {
     mutationFn: async () => {
       setLocating(true)
       const coords = await getBrowserCoords().finally(() => setLocating(false))
+      const hasGeofence = me?.profile?.officeLat != null && me?.profile?.officeLng != null
+      if (hasGeofence && !isFieldVisit && !coords) {
+        throw new Error('Location permission is required for GPS check-in. Allow location access in your browser or mark this as a Field Sales Visit.')
+      }
       return api.post<AttendanceRecord>('/hr/attendance/check-in', {
         ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
         note: note.trim() || undefined,

@@ -33,11 +33,18 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       window.location.href = '/login'
     }
     const onPresence = () => qc.invalidateQueries({ queryKey: ['members'] })
+    const onUnreadChange = () => qc.invalidateQueries({ queryKey: ['unread-count'] })
     socket.on('session:revoked', onRevoked)
     socket.on('presence:updated', onPresence)
+    socket.on('message:inbound', onUnreadChange)
+    socket.on('conversation:updated', onUnreadChange)
+    socket.on('conversation:read', onUnreadChange)
     return () => {
       socket.off('session:revoked', onRevoked)
       socket.off('presence:updated', onPresence)
+      socket.off('message:inbound', onUnreadChange)
+      socket.off('conversation:updated', onUnreadChange)
+      socket.off('conversation:read', onUnreadChange)
     }
   }, [socket, qc])
 

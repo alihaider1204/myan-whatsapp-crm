@@ -36,14 +36,23 @@ export default function Auth() {
 
   const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    if (loading) return
     const form = new FormData(e.currentTarget)
     const get = (k: string) => String(form.get(k) || '').trim()
+    const email = get('email')
+    const EMAIL_RULE = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
+    if (!EMAIL_RULE.test(email)) {
+      setError('Please enter a valid email address (e.g. name@company.com).')
+      return
+    }
     setError(null)
     setLoading(true)
+    let navigating = false
     try {
       if (mode === 'login') {
-        await authActions.login(get('email'), String(form.get('password') || ''))
+        await authActions.login(email, String(form.get('password') || ''))
         const next = params.get('next')
+        navigating = true
         router.replace(next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard')
         return
       }
@@ -57,16 +66,16 @@ export default function Auth() {
           setError('Please accept the Terms of Service and Privacy Policy.')
           return
         }
-        await authActions.register({ email: get('email'), password, firstName: get('firstName'), lastName: get('lastName'), orgName: get('company') })
-        setDone(get('email'))
+        await authActions.register({ email, password, firstName: get('firstName'), lastName: get('lastName'), orgName: get('company') })
+        setDone(email)
         return
       }
-      await api.post('/auth/forgot-password', { email: get('email') })
-      setDone(get('email'))
+      await api.post('/auth/forgot-password', { email })
+      setDone(email)
     } catch (err) {
       setError(getErrorMessage(err))
     } finally {
-      setLoading(false)
+      if (!navigating) setLoading(false)
     }
   }
 

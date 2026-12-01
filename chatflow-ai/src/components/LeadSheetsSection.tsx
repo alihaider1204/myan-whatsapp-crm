@@ -289,11 +289,11 @@ function SheetModal({ source, onClose }: { source: LeadSheetSource | 'new'; onCl
       {!isNew && source.webhookSecret && (
         <div className="callout">
           <div style={{ fontWeight: 600, fontSize: 12, marginBottom: 4 }}>Instant Push Webhook (Optional: Apps Script / Zapier / Make)</div>
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <div className="copy-field" style={{ alignItems: 'center' }}>
             <input className="input input-sm" readOnly value={`${apiBase}/lead-sheets/webhook/${source.id}`} />
             <Button size="sm" onClick={() => navigator.clipboard.writeText(`${apiBase}/lead-sheets/webhook/${source.id}`).then(() => toast.success('Copied'))}><Copy size={12} /></Button>
           </div>
-          <div className="text-xs text-secondary" style={{ marginTop: 4 }}>Header: <code>x-sheet-secret: {source.webhookSecret}</code></div>
+          <div className="text-xs text-secondary" style={{ marginTop: 4, wordBreak: 'break-all' }}>Header: <code>x-sheet-secret: {source.webhookSecret}</code></div>
         </div>
       )}
     </Modal>

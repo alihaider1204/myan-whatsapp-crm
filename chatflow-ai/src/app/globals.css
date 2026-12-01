@@ -712,8 +712,9 @@ html.dark .banner-danger { background: rgba(220, 38, 38, 0.12); color: #FCA5A5; 
 .logo-tile { width: 40px; height: 40px; border-radius: var(--radius); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; font-weight: 700; font-size: 13px; color: #fff; }
 
 /* Copyable value */
-.copy-field { display: flex; gap: 6px; }
-.copy-field .input { font-family: var(--font-mono); font-size: 12px; }
+.copy-field { display: flex; gap: 6px; min-width: 0; max-width: 100%; }
+.copy-field .input { font-family: var(--font-mono); font-size: 12px; flex: 1; min-width: 0; }
+.callout { max-width: 100%; overflow: hidden; word-break: break-word; }
 
 /* ─────────────────────────────────────────────
    Responsive

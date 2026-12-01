@@ -148,7 +148,7 @@ export class QuotationsService {
     const existing = await this.prisma.product.findUnique({ where: { orgId_sku: { orgId, sku } } })
     if (existing) throw new ConflictException('A product with this SKU already exists')
     const sellingPrice = optionalNumber(body?.sellingPrice)
-    if (sellingPrice == null || sellingPrice < 0) throw new BadRequestException('Selling price must be 0 or greater')
+    if (sellingPrice == null || sellingPrice <= 0) throw new BadRequestException('Selling price must be greater than 0')
     const purchaseCost = showCost ? optionalNumber(body?.purchaseCost) : undefined
     if (purchaseCost != null && purchaseCost < 0) throw new BadRequestException('Purchase cost cannot be negative')
     const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { currency: true } })
@@ -190,7 +190,7 @@ export class QuotationsService {
     if (body?.imageUrls !== undefined) data.imageUrls = this.parseImages(body.imageUrls)
     if (body?.sellingPrice !== undefined) {
       const p = optionalNumber(body.sellingPrice)
-      if (p == null || p < 0) throw new BadRequestException('Selling price must be 0 or greater')
+      if (p == null || p <= 0) throw new BadRequestException('Selling price must be greater than 0')
       data.sellingPrice = p
     }
     if (showCost && body?.purchaseCost !== undefined) {
@@ -234,7 +234,7 @@ export class QuotationsService {
       const quantity = Number(raw?.quantity ?? 1)
       if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 10000) throw new BadRequestException('Quantity must be between 1 and 10000')
       const unitPrice = raw?.unitPrice !== undefined && raw?.unitPrice !== '' ? Number(raw.unitPrice) : product?.sellingPrice
-      if (unitPrice == null || !Number.isFinite(unitPrice) || unitPrice < 0) throw new BadRequestException('Unit price must be 0 or greater')
+      if (unitPrice == null || !Number.isFinite(unitPrice) || unitPrice <= 0) throw new BadRequestException('Unit price must be greater than 0')
 
       const lineTotal = Number((quantity * unitPrice).toFixed(2))
       subtotal += lineTotal
@@ -279,8 +279,21 @@ export class QuotationsService {
     const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { slug: true } })
     const prefix = (org?.slug || 'QT').replace(/[^a-z0-9]/gi, '').slice(0, 4).toUpperCase() || 'QT'
     const year = new Date().getFullYear()
-    const count = await this.prisma.quotation.count({ where: { orgId } })
-    return `${prefix}-${year}-${String(count + 1).padStart(4, '0')}`
+    const basePrefix = `${prefix}-${year}-`
+    if (typeof this.prisma.quotation.findMany !== 'function') {
+      const count = await this.prisma.quotation.count({ where: { orgId } })
+      return `${basePrefix}${String(count + 1).padStart(4, '0')}`
+    }
+    const existing = await this.prisma.quotation.findMany({
+      where: { orgId, quoteNumber: { startsWith: basePrefix } },
+      select: { quoteNumber: true },
+    })
+    let maxSeq = 0
+    for (const row of existing) {
+      const n = Number(String(row.quoteNumber).slice(basePrefix.length))
+      if (Number.isFinite(n) && n > maxSeq) maxSeq = n
+    }
+    return `${basePrefix}${String(maxSeq + 1).padStart(4, '0')}`
   }
 
   private async generateAndStorePdf(orgId: string, quotation: any, revisionNumber: number, items: QuotationPdfItem[]) {

@@ -4,7 +4,7 @@ import type { NextRequest } from 'next/server'
 const APP_PREFIXES = [
   '/dashboard', '/inbox', '/contacts', '/campaigns', '/templates', '/chatbot', '/automation',
   '/broadcast', '/crm', '/teams', '/analytics', '/reports', '/integrations', '/billing',
-  '/settings', '/help', '/onboarding',
+  '/settings', '/help', '/onboarding', '/ceo', '/quotations', '/hr',
 ]
 
 export function proxy(request: NextRequest) {

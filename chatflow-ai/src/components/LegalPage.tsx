@@ -2,8 +2,8 @@ import Link from 'next/link'
 import { ReactNode } from 'react'
 import { Logo } from './ui'
 
-export const COMPANY = process.env.NEXT_PUBLIC_COMPANY_NAME || 'ChatFlow AI'
-export const SUPPORT_EMAIL = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || 'support@example.com'
+export const COMPANY = process.env.NEXT_PUBLIC_COMPANY_NAME || 'MYAN Group CRM'
+export const SUPPORT_EMAIL = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || 'info@myangroup.com'
 
 export default function LegalPage({ title, updated, children }: { title: string; updated: string; children: ReactNode }) {
   return (

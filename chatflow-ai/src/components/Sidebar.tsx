@@ -93,13 +93,16 @@ export default function Sidebar({ collapsed, onCollapse, mobileOpen, onMobileClo
     if (isMobile) onMobileClose()
   }
 
+  const [switchingOrg, setSwitchingOrg] = useState(false)
   const switchOrg = async (orgId: string) => {
     setWsOpen(false)
-    if (orgId === user?.orgId) return
+    if (orgId === user?.orgId || switchingOrg) return
+    setSwitchingOrg(true)
     try {
       await authActions.switchOrg(orgId)
       window.location.assign(pathname || '/dashboard')
     } catch (err) {
+      setSwitchingOrg(false)
       toast.error(err)
     }
   }

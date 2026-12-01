@@ -2,11 +2,12 @@
 
 import { useState, useEffect, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import api from '@/lib/api'
-import { usePathname } from 'next/navigation'
+import api, { getAccessToken, getRefreshToken } from '@/lib/api'
+import { usePathname, useRouter } from 'next/navigation'
 import { MailWarning } from 'lucide-react'
 import Sidebar from './Sidebar'
 import Navbar from './Navbar'
+import PageLoader from './PageLoader'
 import { useAuthStore, type AuthUser } from '@/store/auth.store'
 import { setPref, usePref } from '@/lib/prefs'
 import { useResendVerification } from '@/hooks/useAuth'
@@ -39,8 +40,19 @@ function Banner({ tone, children }: { tone: 'warning' | 'danger'; children: Reac
 
 export default function Layout({ children }: { children: ReactNode }) {
   const pathname = usePathname()
+  const router = useRouter()
   const isMobile = useIsMobile()
   const user = useAuthStore(s => s.user)
+  const hasCookie = typeof window !== 'undefined' && (Boolean(getAccessToken()) || Boolean(getRefreshToken()))
+
+  useEffect(() => {
+    if (!getAccessToken() && !getRefreshToken()) {
+      useAuthStore.getState().clearAuth()
+      const next = pathname + (typeof window !== 'undefined' ? window.location.search : '')
+      router.replace(`/login?next=${encodeURIComponent(next)}`)
+    }
+  }, [pathname, router])
+
   const collapsed = usePref('chatflow-sidebar') === 'collapsed'
   const darkMode = usePref('chatflow-dark') === '1'
   // The mobile menu closes itself on navigation: it is only open on the page it was opened from
@@ -51,10 +63,14 @@ export default function Layout({ children }: { children: ReactNode }) {
   const updateUser = useAuthStore(s => s.updateUser)
 
   // Keep role / verification status in sync with the server (e.g. after a role change)
-  const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get<AuthUser>('/auth/me').then(r => r.data), staleTime: 60_000, meta: { silent: true } })
+  const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get<AuthUser>('/auth/me').then(r => r.data), enabled: hasCookie, staleTime: 60_000, meta: { silent: true } })
   useEffect(() => {
     if (me) updateUser({ role: me.role, emailVerified: me.emailVerified, firstName: me.firstName, lastName: me.lastName, avatarUrl: me.avatarUrl })
   }, [me, updateUser])
+
+  if (!hasCookie) {
+    return <PageLoader />
+  }
 
   const toggleDark = (v: boolean) => {
     document.documentElement.classList.toggle('dark', v)

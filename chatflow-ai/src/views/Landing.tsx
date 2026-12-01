@@ -101,7 +101,7 @@ const PLANS = [
 ]
 
 const FAQS = [
-  { q: 'What do I need to connect WhatsApp?', a: 'A number on the WhatsApp Business Platform (Cloud API) in Meta Business Suite. You add its phone number ID, WhatsApp Business Account ID and a permanent access token in ChatFlow, and we check them with Meta before saving. The guided setup walks you through each step.' },
+  { q: 'What do I need to connect WhatsApp?', a: 'You can either scan a QR code directly with your company WhatsApp app (no Meta Business approval needed) or connect an official WhatsApp Business Platform (Cloud API) number from Meta Business Suite. The guided setup walks you through both options.' },
   { q: 'Who pays the WhatsApp messaging fees?', a: 'WhatsApp conversation fees are billed by Meta separately from your ChatFlow plan.' },
   { q: 'Can I message customers after 24 hours?', a: 'Once the customer reply window has closed, you can reach out with a WhatsApp message template that Meta has approved. ChatFlow lets you write templates and track their review status.' },
   { q: 'Which plans include Instagram & Messenger?', a: 'Instagram and Messenger are included from the Growth plan. Starter covers WhatsApp only.' },

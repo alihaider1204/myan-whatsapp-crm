@@ -178,9 +178,16 @@ export class OrgsService {
         inviteExpiresAt: new Date(Date.now() + INVITE_TTL_MS),
       },
     })
-    await this.sendInviteEmail(orgId, requester, email, role, token)
+    const emailResult = await this.sendInviteEmail(orgId, requester, email, role, token)
     const { inviteToken, ...safe } = membership
-    return { ...safe, message: `Invitation sent to ${email}` }
+    return {
+      ...safe,
+      emailSent: emailResult.emailSent,
+      ...(emailResult.inviteUrl ? { inviteUrl: emailResult.inviteUrl } : {}),
+      message: emailResult.emailSent
+        ? `Invitation sent to ${email}`
+        : `Invitation created for ${email}. SMTP is not configured yet — copy and share the invite link directly.`,
+    }
   }
 
   async resendInvite(orgId: string, requester: Requester, memberId: string, role?: Role) {
@@ -198,15 +205,28 @@ export class OrgsService {
       },
     })
     const email = membership.inviteEmail || membership.user.email
-    await this.sendInviteEmail(orgId, requester, email, updated.role, token)
+    const emailResult = await this.sendInviteEmail(orgId, requester, email, updated.role, token)
     const { inviteToken, ...safe } = updated
-    return { ...safe, message: `Invitation re-sent to ${email}` }
+    return {
+      ...safe,
+      emailSent: emailResult.emailSent,
+      ...(emailResult.inviteUrl ? { inviteUrl: emailResult.inviteUrl } : {}),
+      message: emailResult.emailSent
+        ? `Invitation re-sent to ${email}`
+        : `New invite link created for ${email}. SMTP is not configured yet — share the invite link directly.`,
+    }
   }
 
-  private async sendInviteEmail(orgId: string, requester: Requester, email: string, role: Role, token: string) {
+  private async sendInviteEmail(orgId: string, requester: Requester, email: string, role: Role, token: string): Promise<{ emailSent: boolean; inviteUrl?: string }> {
     const org = await this.prisma.organization.findUnique({ where: { id: orgId } })
     const inviter = `${requester.firstName || ''} ${requester.lastName || ''}`.trim() || 'A teammate'
-    await this.email.sendInvite(email, org?.name || 'a workspace', inviter, role, token)
+    try {
+      await this.email.sendInvite(email, org?.name || 'a workspace', inviter, role, token)
+      return { emailSent: true }
+    } catch {
+      const base = (process.env.FRONTEND_URL || 'https://myan-whatsapp-crm.vercel.app').replace(/\/$/, '')
+      return { emailSent: false, inviteUrl: `${base}/accept-invite?token=${token}` }
+    }
   }
 
   async removeMember(orgId: string, memberId: string, requester: Requester) {

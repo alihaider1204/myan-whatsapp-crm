@@ -40,6 +40,7 @@ export function getErrorMessage(err: unknown, fallback = 'Something went wrong. 
   const msg = e?.response?.data?.message
   if (Array.isArray(msg)) return msg.join('\n')
   if (typeof msg === 'string' && msg) return msg
+  if (e?.code === 'ECONNABORTED' || e?.code === 'ETIMEDOUT') return 'The server is taking longer than expected (it may be waking up). Please wait a few seconds and try again.'
   if (e?.code === 'ERR_NETWORK') return 'Cannot reach the server. Check your connection and try again.'
   if (e?.response?.status === 429) return 'Too many requests. Please wait a moment and try again.'
   return (err as Error)?.message && !(err as Error).message.startsWith('Request failed') ? (err as Error).message : fallback
@@ -47,7 +48,7 @@ export function getErrorMessage(err: unknown, fallback = 'Something went wrong. 
 
 export const api = axios.create({
   baseURL: API_URL,
-  timeout: 30_000,
+  timeout: 45_000,
   headers: { 'Content-Type': 'application/json' },
 })
 

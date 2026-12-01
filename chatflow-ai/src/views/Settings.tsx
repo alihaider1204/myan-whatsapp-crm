@@ -87,17 +87,56 @@ function OrganizationSection() {
   return <OrganizationForm org={org} />
 }
 
+function validateWebsiteUrl(raw: string): { ok: true; value: string } | { ok: false; error: string } {
+  const trimmed = raw.trim()
+  if (!trimmed) return { ok: true, value: '' }
+  const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
+  try {
+    const parsed = new URL(normalized)
+    if (!['http:', 'https:'].includes(parsed.protocol)) {
+      return { ok: false, error: 'Website URL must start with http:// or https://' }
+    }
+    const host = parsed.hostname
+    if (!host || !host.includes('.') || host.startsWith('.') || host.endsWith('.') || /\s/.test(trimmed)) {
+      return { ok: false, error: 'Enter a valid website URL (e.g. https://myangroup.com)' }
+    }
+    return { ok: true, value: parsed.toString().replace(/\/$/, '') }
+  } catch {
+    return { ok: false, error: 'Enter a valid website URL (e.g. https://myangroup.com)' }
+  }
+}
+
 function OrganizationForm({ org }: { org: Organization }) {
   const update = useUpdateOrg()
   const updateUser = useAuthStore(s => s.updateUser)
   const [form, setForm] = useState(() => ({ name: org.name || '', website: org.website || '', timezone: org.timezone || 'UTC', currency: org.currency || 'USD', language: org.language || 'en' }))
+  const [urlError, setUrlError] = useState('')
   const tzs = useMemo(() => timezones(), [])
+  const handleSave = () => {
+    const checked = validateWebsiteUrl(form.website)
+    if (!checked.ok) {
+      setUrlError(checked.error)
+      return
+    }
+    setUrlError('')
+    const payload = { ...form, website: checked.value }
+    setForm(payload)
+    update.mutate(payload, { onSuccess: d => { toast.success('Organization saved'); updateUser({ orgName: d.name }) } })
+  }
   return (
     <div className="card" style={card}>
       <h2 style={h2}>Organization</h2>
       <p style={sub}>Your workspace details. The timezone is used for business hours and reports.</p>
       <Field label="Workspace name"><input className="input" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} maxLength={120} /></Field>
-      <Field label="Website"><input className="input" value={form.website} onChange={e => setForm({ ...form, website: e.target.value })} placeholder="https://example.com" /></Field>
+      <Field label="Website" error={urlError || undefined}>
+        <input
+          className="input"
+          type="url"
+          value={form.website}
+          onChange={e => { setForm({ ...form, website: e.target.value }); if (urlError) setUrlError('') }}
+          placeholder="https://myangroup.com"
+        />
+      </Field>
       <div className="form-row">
         <Field label="Timezone">
           <select className="input" value={form.timezone} onChange={e => setForm({ ...form, timezone: e.target.value })}>
@@ -114,7 +153,7 @@ function OrganizationForm({ org }: { org: Organization }) {
         variant="primary"
         loading={update.isPending}
         disabled={!form.name.trim()}
-        onClick={() => update.mutate(form, { onSuccess: d => { toast.success('Organization saved'); updateUser({ orgName: d.name }) } })}
+        onClick={handleSave}
       >
         Save changes
       </Button>

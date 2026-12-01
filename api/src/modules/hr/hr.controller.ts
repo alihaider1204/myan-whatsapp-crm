@@ -75,4 +75,10 @@ export class HrController {
   getPayroll(@OrgId() orgId: string, @CurrentUser() user: any, @Query('month') month?: string, @Query('scope') scope?: string) {
     return this.hr.getPayrollSummary(orgId, user, { month, scope })
   }
+
+  @Post('payroll/lock')
+  @Roles('ADMIN')
+  lockPayroll(@OrgId() orgId: string, @CurrentUser() user: any, @Query('month') month?: string, @Query('scope') scope?: string) {
+    return this.hr.lockPayrollMonth(orgId, user, { month, scope })
+  }
 }

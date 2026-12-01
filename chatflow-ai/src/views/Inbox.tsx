@@ -377,11 +377,12 @@ function ChatWindow({
     return items.sort((a, b) => a.at.getTime() - b.at.getTime())
   }, [messages, notes])
 
+  const isOwner = useHasRole('OWNER')
   const channel = (conv?.channel || 'whatsapp').toLowerCase()
   const ch = channelMeta(channel)
   const now = useNow(30_000)
   const lastInbound = conv?.lastInboundAt ? new Date(conv.lastInboundAt).getTime() : 0
-  const windowOpen = channel === 'email' || (!!lastInbound && now - lastInbound < WINDOW_MS)
+  const windowOpen = channel === 'email' || isOwner || (!!lastInbound && now - lastInbound < WINDOW_MS)
   const windowEndsIn = windowOpen ? Math.max(0, lastInbound + WINDOW_MS - now) : 0
   const teamMembers = (members || []).filter(m => m.status === 'ACTIVE').map(m => m.user)
   const allLabels = labelsData || []
@@ -461,6 +462,7 @@ function ChatWindow({
   }
 
   const handleSend = async () => {
+    if (sending) return
     const body = input.trim()
     if (!body) return
     stickToBottom.current = true
@@ -728,13 +730,13 @@ function ChatWindow({
               onKeyDown={e => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault()
-                  if (canReply) handleSend()
+                  if (canReply && !sending) handleSend()
                 }
               }}
               onBlur={() => emitTyping(false)}
               placeholder={mode === 'note' ? (isMobile ? 'Internal note…' : 'Write an internal note — only your team can see it') : canReply ? (isMobile ? 'Type a message…' : 'Type a message… (Shift+Enter for a new line)') : 'Reply window closed'}
               rows={1}
-              disabled={!canReply}
+              disabled={!canReply || sending}
               maxLength={4096}
               aria-label="Message"
             />

@@ -1528,3 +1528,28 @@ model LeaveRequest {
   @@index([orgId, userId])
   @@map("leave_requests")
 }
+
+model PayrollSnapshot {
+  id              String   @id @default(uuid())
+  orgId           String   @map("org_id")
+  userId          String   @map("user_id")
+  month           String
+  employeeCode    String?  @map("employee_code")
+  designation     String?
+  currency        String   @default("AED")
+  baseSalary      Float    @map("base_salary")
+  workingDays     Int      @default(26) @map("working_days")
+  presentDays     Int      @default(0) @map("present_days")
+  lateDays        Int      @default(0) @map("late_days")
+  paidLeaveDays   Int      @default(0) @map("paid_leave_days")
+  unpaidLeaveDays Int      @default(0) @map("unpaid_leave_days")
+  unpaidDeduction Float    @default(0) @map("unpaid_deduction")
+  lateDeduction   Float    @default(0) @map("late_deduction")
+  totalDeductions Float    @default(0) @map("total_deductions")
+  netPayable      Float    @default(0) @map("net_payable")
+  lockedAt        DateTime @default(now()) @map("locked_at")
+
+  @@unique([orgId, userId, month])
+  @@index([orgId, month])
+  @@map("payroll_snapshots")
+}

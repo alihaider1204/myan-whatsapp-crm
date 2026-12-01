@@ -64,7 +64,11 @@ export class QrWhatsAppProvider implements IWhatsAppProvider {
     return this.qrSessions.cacheMedia(buffer, mimeType, filename)
   }
 
-  async downloadMedia(): Promise<MediaDownloadResult> {
+  async downloadMedia(mediaId: string): Promise<MediaDownloadResult> {
+    const cached = this.qrSessions.getCachedMedia(mediaId)
+    if (cached) {
+      return { buffer: cached.buffer, mimeType: cached.mimeType }
+    }
     const png = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mO8+x8AAuMB8Dv0qL0AAAAASUVORK5CYII=',
       'base64',

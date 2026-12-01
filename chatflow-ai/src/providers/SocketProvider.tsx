@@ -15,14 +15,13 @@ export function SocketProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient()
 
   useEffect(() => {
-    if (isAuthenticated) connect()
-    else disconnect()
-  }, [isAuthenticated, orgId, connect, disconnect])
-
-  // Reconnect with the new workspace's token when switching organisations
-  useEffect(() => {
+    if (!isAuthenticated) {
+      disconnect()
+      return
+    }
+    connect()
     return () => disconnect()
-  }, [orgId, disconnect])
+  }, [isAuthenticated, orgId, connect, disconnect])
 
   useEffect(() => {
     if (!socket) return
@@ -33,7 +32,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       window.location.href = '/login'
     }
     const onPresence = () => qc.invalidateQueries({ queryKey: ['members'] })
-    const onUnreadChange = () => qc.invalidateQueries({ queryKey: ['unread-count'] })
+    const onUnreadChange = () => qc.invalidateQueries({ queryKey: ['conversations', 'unread-count'] })
     socket.on('session:revoked', onRevoked)
     socket.on('presence:updated', onPresence)
     socket.on('message:inbound', onUnreadChange)

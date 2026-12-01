@@ -12,6 +12,7 @@ import { Response } from 'express'
 import { InjectQueue } from '@nestjs/bullmq'
 import { Queue } from 'bullmq'
 import { Cron, CronExpression } from '@nestjs/schedule'
+import { OnEvent } from '@nestjs/event-emitter'
 import { ChannelType, Prisma } from '@prisma/client'
 import axios from 'axios'
 import { PrismaService } from '../../prisma/prisma.service'
@@ -383,8 +384,13 @@ export class MessagesService {
       const sub = await this.prisma.subscription.findUnique({ where: { orgId } })
       if (!hasSubscriptionAccess(sub)) throw new HttpException('An active subscription is required to send messages', 402)
     }
-    if (msg.senderId) await this.pauseBotForHuman(conv, msg.senderId)
-    else if (!campaign) await this.orchestration?.authorize(orgId, conv.id, automation)
+    if (msg.senderId) {
+      if (conv.automationMode !== 'HUMAN') {
+        this.pauseBotForHuman(conv, msg.senderId).catch(() => undefined)
+      }
+    } else if (!campaign) {
+      await this.orchestration?.authorize(orgId, conv.id, automation)
+    }
     const channel = this.normalizeChannel(conv.channel)
     let providerMessageId: string | null = null
     let error: any = null
@@ -455,19 +461,23 @@ export class MessagesService {
 
   /** Human replies pause the chatbot so it doesn't talk over the agent. */
   private async pauseBotForHuman(conv: any, actorId?: string) {
-    if (this.orchestration) { await this.orchestration.control(conv.orgId, conv.id, 'HUMAN', actorId); return }
-    if (this.chatbot) {
-      await this.chatbot.cancel(conv.orgId, conv.id)
-      return
+    try {
+      if (this.orchestration) { await this.orchestration.control(conv.orgId, conv.id, 'HUMAN', actorId); return }
+      if (this.chatbot) {
+        await this.chatbot.cancel(conv.orgId, conv.id)
+        return
+      }
+      const meta = (conv.metadata as any) || {}
+      if (meta.botPausedAt) return
+      await this.prisma.conversation
+        .update({
+          where: { id: conv.id },
+          data: { metadata: { ...meta, botPausedAt: new Date().toISOString(), botState: null } },
+        })
+        .catch(() => undefined)
+    } catch (err: any) {
+      this.logger.warn(`Failed to pause bot for human reply on ${conv?.id}: ${err?.message || err}`)
     }
-    const meta = (conv.metadata as any) || {}
-    if (meta.botPausedAt) return
-    await this.prisma.conversation
-      .update({
-        where: { id: conv.id },
-        data: { metadata: { ...meta, botPausedAt: new Date().toISOString(), botState: null } },
-      })
-      .catch(() => undefined)
   }
 
   private async metaTarget(orgId: string, conv: any, channel: ChannelKey) {
@@ -879,6 +889,113 @@ export class MessagesService {
   // Delivery status
   // ─────────────────────────────────────────────
 
+  @OnEvent('qr.whatsapp.status')
+  async handleQrStatus(evt: { orgId?: string; providerMessageId?: string; status?: string }) {
+    if (!evt?.providerMessageId || !evt?.status) return
+    await this.updateStatus(evt.providerMessageId, evt.status).catch(err =>
+      this.logger.warn(`Failed updating QR message status: ${err?.message || err}`),
+    )
+  }
+
+  /** Sync messages sent directly from the company's mobile WhatsApp app into the CRM Inbox. */
+  @OnEvent('qr.whatsapp.outbound_sync')
+  async handleQrOutboundSync(evt: {
+    orgId: string
+    to: string
+    waMessageId: string
+    body: string
+    mediaCaption?: string | null
+    type: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'DOCUMENT'
+    timestamp?: number
+    mediaBuffer?: Buffer
+    mediaMimeType?: string
+    mediaFileName?: string
+  }) {
+    if (!evt?.orgId || !evt?.to || !evt?.waMessageId || !evt?.body) return
+    try {
+      const existing = await this.prisma.message.findFirst({
+        where: { orgId: evt.orgId, OR: [{ waMessageId: evt.waMessageId }, { providerMessageId: evt.waMessageId }] },
+        select: { id: true },
+      })
+      if (existing) return
+
+      const waba = await this.prisma.wabaAccount.findFirst({
+        where: { orgId: evt.orgId, businessId: 'qr', status: 'CONNECTED' },
+        select: { id: true },
+      })
+      const { conv } = await this.findOrCreateConversation(evt.orgId, {
+        channel: 'whatsapp',
+        externalId: evt.to,
+        inbound: false,
+        wabaAccountId: waba?.id,
+      })
+
+      let mediaUrl: string | undefined
+      let storageKey: string | undefined
+      if (evt.mediaBuffer && Buffer.isBuffer(evt.mediaBuffer) && evt.mediaBuffer.length > 0) {
+        const stored = await this.media.store(
+          evt.orgId,
+          evt.mediaBuffer,
+          evt.mediaMimeType || 'application/octet-stream',
+          evt.mediaFileName || `media_${Date.now()}`,
+        )
+        mediaUrl = stored.url
+        storageKey = stored.key
+      }
+
+      const at = evt.timestamp ? new Date(evt.timestamp * 1000) : new Date()
+      const message = await this.prisma.message.create({
+        data: {
+          orgId: evt.orgId,
+          conversationId: conv.id,
+          direction: 'OUTBOUND',
+          type: evt.type,
+          status: 'SENT',
+          body: evt.type === 'TEXT' ? evt.body : evt.mediaCaption || null,
+          mediaUrl,
+          mediaCaption: evt.mediaCaption || null,
+          mediaMimeType: evt.mediaMimeType || null,
+          waMessageId: evt.waMessageId,
+          providerMessageId: evt.waMessageId,
+          metadata: {
+            source: 'whatsapp_mobile',
+            ...(storageKey ? { storageKey } : {}),
+            ...(evt.mediaFileName ? { fileName: evt.mediaFileName } : {}),
+          },
+          sentAt: at,
+        },
+        include: { sender: SENDER_SELECT },
+      })
+
+      const preview = evt.body.slice(0, 100)
+      await this.prisma.conversation.update({
+        where: { id: conv.id },
+        data: {
+          lastMessageAt: at,
+          lastMessageText: preview,
+          lastHumanReplyAt: at,
+          slaDueAt: null,
+          status: 'OPEN',
+          isArchived: false,
+        },
+      })
+
+      if (this.gateway.emitToConversationMembers) {
+        this.gateway.emitToConversationMembers(evt.orgId, conv.assigneeId, 'conversation:updated', {
+          id: conv.id,
+          lastMessageAt: at,
+          lastMessageText: preview,
+        })
+      } else {
+        this.gateway.emitToOrg(evt.orgId, 'conversation:updated', { id: conv.id, lastMessageAt: at, lastMessageText: preview })
+      }
+      this.gateway.emitToConversation(conv.id, 'message:new', { conversationId: conv.id, message })
+      this.gateway.emitToOrg(evt.orgId, 'message:new', { conversationId: conv.id, message })
+    } catch (err: any) {
+      this.logger.warn(`Failed syncing mobile outbound WhatsApp message: ${err?.message || err}`)
+    }
+  }
+
   async updateStatus(providerMessageId: string, statusRaw: string, extra: { timestamp?: string; errors?: any[] } = {}) {
     if (!providerMessageId) return
     const status = String(statusRaw || '').toUpperCase()
@@ -902,12 +1019,14 @@ export class MessagesService {
         data.errorCode = error?.code ? String(error.code) : undefined
       }
       await this.prisma.message.update({ where: { id: msg.id }, data })
-      this.gateway.emitToConversation(msg.conversationId, 'message:status', {
+      const payload = {
         conversationId: msg.conversationId,
         messageId: msg.id,
         status,
         errorMessage,
-      })
+      }
+      this.gateway.emitToConversation(msg.conversationId, 'message:status', payload)
+      this.gateway.emitToOrg(msg.orgId, 'message:status', payload)
     }
 
     await this.updateCampaignStatus(providerMessageId, status, at, error)
@@ -985,6 +1104,18 @@ export class MessagesService {
     if (message.mediaId) {
       const { provider, account } = await this.whatsapp.getProviderAndCredentials(orgId, message.conversation.wabaAccount?.phoneNumberId)
       const { buffer, mimeType } = await provider.downloadMedia(message.mediaId, account.accessToken)
+      // Persist QR-downloaded media permanently so it survives server restarts
+      if (message.mediaId.startsWith('qr_in_') && buffer.length > 100) {
+        this.media
+          .store(orgId, buffer, mimeType || message.mediaMimeType || 'application/octet-stream', meta.fileName || `${message.mediaId}`)
+          .then(stored =>
+            this.prisma.message.update({
+              where: { id: message.id },
+              data: { mediaUrl: stored.url, metadata: { ...meta, storageKey: stored.key } },
+            }),
+          )
+          .catch(() => undefined)
+      }
       return send(buffer, mimeType)
     }
 

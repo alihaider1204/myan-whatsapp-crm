@@ -131,12 +131,16 @@ export class OrchestrationService {
         automationOwnerExpiresAt: null, automationGeneration: { increment: 1 }, automationChangedAt: new Date(), automationUpdatedBy: actorId || null,
         ...(assign && { assigneeId: actorId }),
       } })
-      await tx.chatbotSession.updateMany({ where: { conversationId: id, orgId, status: 'WAITING' }, data: { status: 'CANCELLED' } })
-      await tx.chatbotTurn.updateMany({ where: { conversationId: id, orgId, status: 'PENDING' }, data: { status: 'CANCELLED' } })
-      await tx.automationRun.updateMany({ where: { orgId, conversationId: id, status: { in: ['PENDING', 'FAILED', 'WAITING'] } }, data: { status: 'CANCELLED', nextRunAt: null, error: mode === 'AUTO' ? 'Resumed for future triggers; old work cancelled' : 'Agent stopped conversation automation' } })
-      await tx.automationWait.updateMany({ where: { orgId, run: { conversationId: id }, status: 'WAITING' }, data: { status: 'CANCELLED', outcome: 'CANCELLED', completedAt: new Date() } })
-      if (conv.channel === 'whatsapp') await tx.sequenceEnrollment.updateMany({ where: { orgId, contactId: conv.contactId, status: 'ACTIVE' }, data: { status: 'STOPPED', nextRunAt: null, lastOutcome: 'STOPPED_BY_AGENT' } })
-    })
+      await Promise.all([
+        tx.chatbotSession.updateMany({ where: { conversationId: id, orgId, status: 'WAITING' }, data: { status: 'CANCELLED' } }),
+        tx.chatbotTurn.updateMany({ where: { conversationId: id, orgId, status: 'PENDING' }, data: { status: 'CANCELLED' } }),
+        tx.automationRun.updateMany({ where: { orgId, conversationId: id, status: { in: ['PENDING', 'FAILED', 'WAITING'] } }, data: { status: 'CANCELLED', nextRunAt: null, error: mode === 'AUTO' ? 'Resumed for future triggers; old work cancelled' : 'Agent stopped conversation automation' } }),
+        tx.automationWait.updateMany({ where: { orgId, run: { conversationId: id }, status: 'WAITING' }, data: { status: 'CANCELLED', outcome: 'CANCELLED', completedAt: new Date() } }),
+        ...(conv.channel === 'whatsapp'
+          ? [tx.sequenceEnrollment.updateMany({ where: { orgId, contactId: conv.contactId, status: 'ACTIVE' }, data: { status: 'STOPPED', nextRunAt: null, lastOutcome: 'STOPPED_BY_AGENT' } })]
+          : []),
+      ])
+    }, { maxWait: 10_000, timeout: 20_000 })
     if (this.gateway?.emitToConversationMembers) this.gateway.emitToConversationMembers(orgId, assigneeId, 'conversation:updated', { id })
     else this.gateway?.emitToOrg(orgId, 'conversation:updated', { id })
     return { mode }

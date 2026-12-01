@@ -143,19 +143,52 @@ export default function Inbox() {
       if (timer) return
       timer = setTimeout(() => {
         timer = null
-        qc.invalidateQueries({ queryKey: ['conversations'] })
-      }, 400)
+        qc.invalidateQueries({ queryKey: ['conversations'], refetchType: 'active' })
+      }, 800)
     }
-    const onNew = (data: { conversationId?: string }) => {
+    const onNew = (data: { conversationId?: string; message?: Message }) => {
       refreshList()
-      if (data?.conversationId) qc.invalidateQueries({ queryKey: ['messages', data.conversationId] })
+      if (data?.conversationId && data?.message) {
+        // Optimistically insert the live socket message directly into cache (0ms render, 0 extra GET calls)
+        qc.setQueryData<{ pages: { data: Message[]; hasMore: boolean }[]; pageParams: unknown[] }>(
+          ['messages', data.conversationId],
+          old => {
+            if (!old?.pages?.length) return old
+            const already = old.pages.some(p => p.data.some(m => m.id === data.message!.id))
+            if (already) return old
+            const pages = old.pages.map((p, idx) => (idx === 0 ? { ...p, data: [...p.data, data.message!] } : p))
+            return { ...old, pages }
+          },
+        )
+      } else if (data?.conversationId) {
+        qc.invalidateQueries({ queryKey: ['messages', data.conversationId], refetchType: 'active' })
+      }
     }
-    const onStatus = (data: { conversationId?: string }) => data?.conversationId && qc.invalidateQueries({ queryKey: ['messages', data.conversationId] })
-    const onNote = (note: Pick<Note, 'conversationId'>) => note?.conversationId && qc.invalidateQueries({ queryKey: ['notes', note.conversationId] })
-    const onConvUpdated = (data: { id?: string }) => {
+    const onStatus = (data: { conversationId?: string; messageId?: string; status?: Message['status']; errorMessage?: string }) => {
+      if (!data?.conversationId) return
+      if (data.messageId && data.status) {
+        qc.setQueryData<{ pages: { data: Message[]; hasMore: boolean }[]; pageParams: unknown[] }>(
+          ['messages', data.conversationId],
+          old => {
+            if (!old?.pages?.length) return old
+            const pages = old.pages.map(p => ({
+              ...p,
+              data: p.data.map(m =>
+                m.id === data.messageId
+                  ? { ...m, status: data.status!, ...(data.errorMessage ? { errorMessage: data.errorMessage } : {}) }
+                  : m,
+              ),
+            }))
+            return { ...old, pages }
+          },
+        )
+      } else {
+        qc.invalidateQueries({ queryKey: ['messages', data.conversationId], refetchType: 'active' })
+      }
+    }
+    const onNote = (note: Pick<Note, 'conversationId'>) => note?.conversationId && qc.invalidateQueries({ queryKey: ['notes', note.conversationId], refetchType: 'active' })
+    const onConvUpdated = () => {
       refreshList()
-      if (data?.id) qc.invalidateQueries({ queryKey: ['conversation', data.id] })
-      if (data?.id) qc.invalidateQueries({ queryKey: ['conversation-automation', data.id] })
     }
     socket.on('message:inbound', onNew)
     socket.on('message:new', onNew)
@@ -772,11 +805,11 @@ function ChatWindow({
 }
 
 function StatusIcon({ status }: { status: string }) {
-  if (status === 'READ') return <CheckCheck size={14} color="var(--info)" aria-label="Read" />
-  if (status === 'DELIVERED') return <CheckCheck size={14} aria-label="Delivered" />
+  if (status === 'READ') return <CheckCheck size={14} color="#2563EB" aria-label="Read" />
+  if (status === 'DELIVERED') return <CheckCheck size={14} color="#64748B" aria-label="Delivered" />
   if (status === 'FAILED') return <AlertCircle size={13} color="var(--danger)" aria-label="Failed" />
   if (status === 'SENDING') return <Clock size={12} aria-label="Sending" />
-  return <Check size={14} aria-label="Sent" />
+  return <Check size={14} color="#64748B" aria-label="Sent" />
 }
 
 const metaText = (v: unknown) => (typeof v === 'string' ? v : null)
@@ -785,7 +818,15 @@ function MessageBubble({ msg }: { msg: Message }) {
   const out = msg.direction === 'OUTBOUND'
   const failed = msg.status === 'FAILED'
   const meta = msg.metadata || {}
-  const senderLabel = out ? (msg.sender ? msg.sender.firstName : meta.campaignId ? 'Campaign' : 'Automated') : null
+  const senderLabel = out
+    ? msg.sender
+      ? msg.sender.firstName
+      : meta.campaignId
+        ? 'Campaign'
+        : meta.source === 'whatsapp_mobile'
+          ? 'WhatsApp Phone'
+          : 'Automated'
+    : null
   return (
     <div className={`msg ${out ? 'msg-out' : 'msg-in'}`}>
       <div className={`bubble ${failed ? 'bubble-failed' : ''}`}>

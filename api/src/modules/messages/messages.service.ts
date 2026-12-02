@@ -386,7 +386,7 @@ export class MessagesService {
     }
     if (msg.senderId) {
       if (conv.automationMode !== 'HUMAN') {
-        this.pauseBotForHuman(conv, msg.senderId).catch(() => undefined)
+        await this.pauseBotForHuman(conv, msg.senderId)
       }
     } else if (!campaign) {
       await this.orchestration?.authorize(orgId, conv.id, automation)

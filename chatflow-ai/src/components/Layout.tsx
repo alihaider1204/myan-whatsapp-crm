@@ -53,6 +53,30 @@ export default function Layout({ children }: { children: ReactNode }) {
     }
   }, [pathname, router])
 
+  // Keep auth session synchronized across browser tabs (logout / account switch in another tab)
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== 'chatflow-auth') return
+      try {
+        const parsed = e.newValue ? JSON.parse(e.newValue) : null
+        const nextState = parsed?.state
+        const current = useAuthStore.getState().user
+        if (!nextState?.isAuthenticated || !nextState?.user) {
+          useAuthStore.getState().clearAuth()
+          window.location.replace('/login')
+          return
+        }
+        if (current && (nextState.user.id !== current.id || nextState.user.orgId !== current.orgId)) {
+          window.location.reload()
+        }
+      } catch {
+        window.location.reload()
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
+
   const collapsed = usePref('chatflow-sidebar') === 'collapsed'
   const darkMode = usePref('chatflow-dark') === '1'
   // The mobile menu closes itself on navigation: it is only open on the page it was opened from

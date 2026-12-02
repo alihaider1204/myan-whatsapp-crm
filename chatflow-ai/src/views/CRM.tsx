@@ -83,64 +83,219 @@ export default function CRM() {
 function DealsBoard({ currency, onEdit }: { currency: string; onEdit: (d: Deal | 'new') => void }) {
   const { data, isLoading } = useDeals({ limit: 500 })
   const updateDeal = useUpdateDeal()
-  const deals = data?.data ?? []
+  const [stageFilter, setStageFilter] = useState<string>('')
+  const [search, setSearch] = useState('')
+  const [view, setView] = useState<'board' | 'table'>('board')
+  const [dragDealId, setDragDealId] = useState<string | null>(null)
+  const [dropStage, setDropStage] = useState<string | null>(null)
+
+  const allDeals = data?.data ?? []
+  const deals = allDeals.filter(d => {
+    if (stageFilter && (d.stage || 'new') !== stageFilter) return false
+    if (search.trim()) {
+      const q = search.trim().toLowerCase()
+      return d.title.toLowerCase().includes(q) || (d.lead?.title || '').toLowerCase().includes(q)
+    }
+    return true
+  })
   const totals = new Map((data?.stageTotals || []).map(t => [t.stage, t]))
+  const filters = [{ id: '', label: 'All' }, ...DEAL_STAGES.map(s => ({ id: s, label: cap(s) }))]
+
   if (isLoading) return <Loading />
-  if (!deals.length) {
+  if (!allDeals.length) {
     return <EmptyState icon={<Target size={20} />} title="No deals yet" description="Create deals to track revenue through your pipeline, from first contact to won." action={<Button variant="primary" onClick={() => onEdit('new')}><Plus size={15} /> New deal</Button>} />
   }
   return (
-    <div className="board">
-      {DEAL_STAGES.map(stage => {
-        const col = deals.filter(d => (d.stage || 'new') === stage)
-        const t = totals.get(stage)
-        return (
-          <section key={stage} className="board-col" aria-label={`${cap(stage)} deals`}>
-            <div className="board-col-head">
-              <span className="board-col-title">
-                <span className="channel-dot" style={{ background: STAGE_COLORS[stage] }} />
-                {cap(stage)}
-                <span className="board-col-count">{t?.count ?? col.length}</span>
-              </span>
-              <span className="board-col-total">{formatMoney(t?.value ?? 0, currency)}</span>
-            </div>
-            {col.map(d => (
-              <div key={d.id} className="card deal-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, alignItems: 'flex-start' }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.35, minWidth: 0, wordBreak: 'break-word' }}>{d.title}</div>
-                  <button type="button" className="icon-btn" style={{ width: 26, height: 26, marginTop: -3, marginRight: -4 }} aria-label={`Edit ${d.title}`} onClick={() => onEdit(d)}><Edit size={13} /></button>
+    <>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+        <Tabs value={stageFilter} onChange={setStageFilter} items={filters} ariaLabel="Deal stage" />
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <input
+            className="input input-sm"
+            style={{ width: 200 }}
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search deals…"
+            aria-label="Search deals"
+          />
+          <Tabs
+            value={view}
+            onChange={v => setView(v as 'board' | 'table')}
+            items={[{ id: 'board', label: 'Board' }, { id: 'table', label: 'Table' }]}
+            ariaLabel="Deals view"
+          />
+        </div>
+      </div>
+
+      {view === 'table' ? (
+        <div className="card" style={{ overflow: 'hidden' }}>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Deal</th><th>Linked Lead</th><th style={{ textAlign: 'right' }}>Value</th><th>Stage</th><th style={{ width: 64 }}><span className="sr-only">Actions</span></th></tr></thead>
+              <tbody>
+                {deals.map(d => (
+                  <tr key={d.id}>
+                    <td style={{ fontWeight: 500 }}>{d.title}</td>
+                    <td className="text-secondary">{d.lead?.title || '—'}</td>
+                    <td className="tabular" style={{ textAlign: 'right' }}>{d.value != null ? formatMoney(d.value, currency) : '—'}</td>
+                    <td>
+                      <select
+                        className="input input-sm"
+                        style={{ width: 140, color: STAGE_COLORS[d.stage] || undefined, fontWeight: 500 }}
+                        value={d.stage}
+                        aria-label="Stage"
+                        onChange={e => updateDeal.mutate({ id: d.id, stage: e.target.value })}
+                      >
+                        {DEAL_STAGES.map(s => <option key={s} value={s}>{cap(s)}</option>)}
+                      </select>
+                    </td>
+                    <td>
+                      <div className="table-actions">
+                        <button type="button" className="icon-btn" aria-label={`Edit ${d.title}`} onClick={() => onEdit(d)}><Edit size={14} /></button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <div className="board">
+          {(stageFilter ? [stageFilter] : DEAL_STAGES).map(stage => {
+            const col = deals.filter(d => (d.stage || 'new') === stage)
+            const t = totals.get(stage)
+            const isDropTarget = dropStage === stage
+            return (
+              <section
+                key={stage}
+                className="board-col"
+                aria-label={`${cap(stage)} deals`}
+                style={isDropTarget ? { borderColor: 'var(--primary)', boxShadow: '0 0 0 2px var(--ring)' } : undefined}
+                onDragOver={e => { e.preventDefault(); if (dropStage !== stage) setDropStage(stage) }}
+                onDragLeave={() => { if (dropStage === stage) setDropStage(null) }}
+                onDrop={e => {
+                  e.preventDefault()
+                  const id = e.dataTransfer.getData('text/plain') || dragDealId
+                  setDropStage(null)
+                  setDragDealId(null)
+                  if (id) {
+                    const found = allDeals.find(x => x.id === id)
+                    if (found && found.stage !== stage) updateDeal.mutate({ id, stage })
+                  }
+                }}
+              >
+                <div className="board-col-head">
+                  <span className="board-col-title">
+                    <span className="channel-dot" style={{ background: STAGE_COLORS[stage] }} />
+                    {cap(stage)}
+                    <span className="board-col-count">{search ? col.length : (t?.count ?? col.length)}</span>
+                  </span>
+                  <span className="board-col-total">{formatMoney(t?.value ?? 0, currency)}</span>
                 </div>
-                <div className="tabular" style={{ fontSize: 15, fontWeight: 600 }}>{d.value != null ? formatMoney(d.value, currency) : <span className="text-tertiary text-sm">No value</span>}</div>
-                {d.lead && <div className="text-xs text-secondary truncate">Lead · {d.lead.title}</div>}
-                <select className="input input-sm" value={d.stage} aria-label="Stage" onChange={e => updateDeal.mutate({ id: d.id, stage: e.target.value })}>
-                  {DEAL_STAGES.map(s => <option key={s} value={s}>{cap(s)}</option>)}
-                </select>
-              </div>
-            ))}
-            {!col.length && <div className="board-empty">No deals</div>}
-          </section>
-        )
-      })}
-    </div>
+                {col.map(d => (
+                  <div
+                    key={d.id}
+                    className="card deal-card"
+                    draggable
+                    onDragStart={e => { setDragDealId(d.id); e.dataTransfer.setData('text/plain', d.id) }}
+                    onDragEnd={() => { setDragDealId(null); setDropStage(null) }}
+                    style={{ cursor: 'grab' }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, alignItems: 'flex-start' }}>
+                      <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.35, minWidth: 0, wordBreak: 'break-word' }}>{d.title}</div>
+                      <button type="button" className="icon-btn" style={{ width: 26, height: 26, marginTop: -3, marginRight: -4 }} aria-label={`Edit ${d.title}`} onClick={() => onEdit(d)}><Edit size={13} /></button>
+                    </div>
+                    <div className="tabular" style={{ fontSize: 15, fontWeight: 600 }}>{d.value != null ? formatMoney(d.value, currency) : <span className="text-tertiary text-sm">No value</span>}</div>
+                    {d.lead && <div className="text-xs text-secondary truncate">Lead · {d.lead.title}</div>}
+                    <select className="input input-sm" value={d.stage} aria-label="Stage" onChange={e => updateDeal.mutate({ id: d.id, stage: e.target.value })}>
+                      {DEAL_STAGES.map(s => <option key={s} value={s}>{cap(s)}</option>)}
+                    </select>
+                  </div>
+                ))}
+                {!col.length && <div className="board-empty">No deals</div>}
+              </section>
+            )
+          })}
+        </div>
+      )}
+    </>
   )
 }
 
 function LeadsTable({ currency, onEdit }: { currency: string; onEdit: (l: Lead | 'new') => void }) {
   const isManager = useHasRole('MANAGER')
   const [status, setStatus] = useState<'' | LeadStatus>('')
+  const [search, setSearch] = useState('')
+  const [view, setView] = useState<'table' | 'board'>('table')
   const [page, setPage] = useState(1)
-  const { data, isLoading } = useLeads({ status: status || undefined, page, limit: 25 })
+  const { data, isLoading } = useLeads({ status: status || undefined, page, limit: view === 'board' ? 100 : 25 })
   const updateLead = useUpdateLead()
   const deleteLead = useDeleteLead()
-  const leads = data?.data ?? []
+  const allLeads = data?.data ?? []
+  const leads = search.trim()
+    ? allLeads.filter(l => {
+        const q = search.trim().toLowerCase()
+        return l.title.toLowerCase().includes(q) || (l.contact?.name || '').toLowerCase().includes(q) || (l.contact?.phone || '').includes(q)
+      })
+    : allLeads
   const filters = [{ id: '' as const, label: 'All' }, ...LEAD_STATUSES.map(s => ({ id: s, label: cap(s) }))]
   return (
     <>
-      <Tabs value={status} onChange={s => { setStatus(s); setPage(1) }} items={filters} ariaLabel="Lead status" style={{ marginBottom: 14 }} />
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+        <Tabs value={status} onChange={s => { setStatus(s); setPage(1) }} items={filters} ariaLabel="Lead status" />
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <input
+            className="input input-sm"
+            style={{ width: 200 }}
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search leads…"
+            aria-label="Search leads"
+          />
+          <Tabs
+            value={view}
+            onChange={v => setView(v as 'table' | 'board')}
+            items={[{ id: 'board', label: 'Board' }, { id: 'table', label: 'Table' }]}
+            ariaLabel="Leads view"
+          />
+        </div>
+      </div>
       {isLoading ? (
         <Loading />
       ) : !leads.length ? (
         <EmptyState icon={<Briefcase size={20} />} title={status ? `No ${cap(status).toLowerCase()} leads` : 'No leads yet'} description="Leads track potential customers. Link them to contacts to see them alongside their conversations." action={<Button variant="primary" onClick={() => onEdit('new')}><Plus size={15} /> New lead</Button>} />
+      ) : view === 'board' ? (
+        <div className="board">
+          {(status ? [status] : LEAD_STATUSES).map(st => {
+            const col = leads.filter(l => l.status === st)
+            return (
+              <section key={st} className="board-col" aria-label={`${cap(st)} leads`}>
+                <div className="board-col-head">
+                  <span className="board-col-title">
+                    <span className="channel-dot" style={{ background: LEAD_COLORS[st] }} />
+                    {cap(st)}
+                    <span className="board-col-count">{col.length}</span>
+                  </span>
+                </div>
+                {col.map(l => (
+                  <div key={l.id} className="card deal-card">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, alignItems: 'flex-start' }}>
+                      <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.35, minWidth: 0, wordBreak: 'break-word' }}>{l.title}</div>
+                      <button type="button" className="icon-btn" style={{ width: 26, height: 26, marginTop: -3, marginRight: -4 }} aria-label={`Edit ${l.title}`} onClick={() => onEdit(l)}><Edit size={13} /></button>
+                    </div>
+                    <div className="tabular" style={{ fontSize: 15, fontWeight: 600 }}>{l.value != null ? formatMoney(l.value, currency) : <span className="text-tertiary text-sm">No value</span>}</div>
+                    {l.contact && <div className="text-xs text-secondary truncate">{l.contact.name || formatPhone(l.contact.phone)}</div>}
+                    <select className="input input-sm" value={l.status} aria-label="Lead status" onChange={e => updateLead.mutate({ id: l.id, status: e.target.value as LeadStatus })}>
+                      {LEAD_STATUSES.map(s => <option key={s} value={s}>{cap(s)}</option>)}
+                    </select>
+                  </div>
+                ))}
+                {!col.length && <div className="board-empty">No leads</div>}
+              </section>
+            )
+          })}
+        </div>
       ) : (
         <div className="card" style={{ overflow: 'hidden' }}>
           <div className="table-wrap">

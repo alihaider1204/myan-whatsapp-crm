@@ -1,7 +1,8 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import Link from 'next/link'
+import { Menu, X } from 'lucide-react'
 import { COMPANY, SUPPORT_EMAIL } from '@/components/LegalPage'
 import s from './Landing.module.css'
 
@@ -133,11 +134,12 @@ function SectionHead({ chip, title, accent, lead, dark, small }: { chip: string;
 
 export default function Landing({ fontClassName = '' }: { fontClassName?: string }) {
   const year = new Date().getFullYear()
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
 
   return (
     <div className={`${s.page} ${fontClassName}`}>
-      {/* ================= HERO ================= */}
-      <div id="top" className={s.gridBg}>
+      {/* ================= STICKY NAVBAR (FULL-PAGE) ================= */}
+      <div className={s.headerWrap}>
         <header className={`${s.wrap} ${s.header}`}>
           <Brand />
           <nav className={`${s.nav} ${s.hideSm}`} aria-label="Main">
@@ -149,24 +151,48 @@ export default function Landing({ fontClassName = '' }: { fontClassName?: string
           <div className={s.headerCta}>
             <Link href="/login" className={`${s.login} ${s.hideSm}`}>Log in</Link>
             <Link href="/register" className={s.headerBtn}>Start free trial</Link>
+            <button
+              type="button"
+              className={s.menuBtn}
+              aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileNavOpen}
+              onClick={() => setMobileNavOpen(v => !v)}
+            >
+              {mobileNavOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
           </div>
         </header>
+        {mobileNavOpen && (
+          <nav className={s.mobileNav} aria-label="Mobile navigation">
+            <a href="#platform" onClick={() => setMobileNavOpen(false)}>Product</a>
+            <a href="#how" onClick={() => setMobileNavOpen(false)}>How it works</a>
+            <a href="#pricing" onClick={() => setMobileNavOpen(false)}>Pricing</a>
+            <a href="#faq" onClick={() => setMobileNavOpen(false)}>FAQ</a>
+            <div className={s.mobileNavActions}>
+              <Link href="/login" className={s.mobileNavLogin} onClick={() => setMobileNavOpen(false)}>Log in</Link>
+              <Link href="/register" className={s.headerBtn} onClick={() => setMobileNavOpen(false)}>Start free trial</Link>
+            </div>
+          </nav>
+        )}
+      </div>
 
+      {/* ================= HERO ================= */}
+      <div id="top" className={s.gridBg}>
         <section className={`${s.wrap} ${s.hero}`}>
           <div className={`${s.heroPill} ${s.rise}`}>
-            <span className={s.heroPillChannels}>WhatsApp · Instagram · Messenger</span>
-            <span className={s.heroPillTag}>One inbox for every conversation</span>
+            <span className={s.heroPillChannels}>B2B SaaS Platform · WhatsApp · Email · CRM · HR</span>
+            <span className={s.heroPillTag}>Built for sales &amp; multi-branch teams</span>
           </div>
           <h1 className={`${s.h1} ${s.rise} ${s.d1}`}>Turn customer chats into <span className={s.accentBright}>loyal customers</span></h1>
           <p className={`${s.heroLead} ${s.rise} ${s.d2}`}>
-            ChatFlow brings your team, your messaging channels and your sales pipeline together, with chatbots, campaigns and automations that do the routine work.
+            ChatFlow AI is a multi-tenant SaaS CRM platform for sales, trading, and service businesses — uniting WhatsApp (QR &amp; Official Cloud API), company email, PDF quotations, lead pipelines, and team HR in one workspace.
           </p>
           <div className={`${s.heroCtas} ${s.rise} ${s.d3}`}>
             <Link href="/register" className={s.btnMint}>Start your free trial <Icon d={ICON.arrow} color="#04130D" width={2.4} /></Link>
             <a href="#platform" className={s.btnOutlineDark}>Explore the product</a>
           </div>
           <div className={`${s.heroNotes} ${s.rise} ${s.d3}`}>
-            <span>14-day free trial</span><span>No credit card required</span><span>Official WhatsApp Business Platform</span>
+            <span>14-day free trial</span><span>No credit card required</span><span>QR-Linked WhatsApp &amp; Official Cloud API</span>
           </div>
 
           {/* App preview (sample data) */}
@@ -314,8 +340,8 @@ export default function Landing({ fontClassName = '' }: { fontClassName?: string
           </article>
 
           <article id="automation" className={`${s.card} ${s.cardNarrow} ${s.cardAmber} ${s.reveal}`}>
-            <span className={s.cardChip} style={{ background: '#fff', color: '#8A5200' }}>Chatbots &amp; automation</span>
-            <h3 className={s.cardTitle}>Answer instantly, even when your team is offline</h3>
+            <span className={s.cardChip} style={{ background: '#fff', color: '#8A5200' }}>ChatFlow Automation</span>
+            <h3 className={s.cardTitle}>Automate conversations and lead routing, even when your team is offline</h3>
             <p className={s.cardText} style={{ color: '#5B4A2A' }}>Build menus, keyword branches and handovers without code, then let automations tag, assign and follow up based on what customers do.</p>
             <div style={{ color: '#2B2112' }}>
               <Checks dotBg="#fff" color="#8A5200" items={['Visual chatbot builder with a built-in test chat', 'Triggers for keywords, new chats, tags, orders and pipeline changes', 'Timed follow-up sequences that stop when the contact replies']} />
@@ -423,7 +449,11 @@ export default function Landing({ fontClassName = '' }: { fontClassName?: string
               </div>
               <p className={s.planDesc}>{p.desc}</p>
               <div className={s.price}><span className={s.amount}>${p.price}</span><span className={s.per}>/ month</span></div>
-              <Link href="/register" className={`${s.planBtn} ${p.featured ? s.planBtnMint : ''}`}>Start free trial</Link>
+              {p.name === 'Enterprise' ? (
+                <a href={salesMail} className={s.planBtn}>Contact sales</a>
+              ) : (
+                <Link href="/register" className={`${s.planBtn} ${p.featured ? s.planBtnMint : ''}`}>Start free trial</Link>
+              )}
               <ul className={s.planList}>
                 {p.features.map(f => (
                   <li key={f}><Icon d={ICON.check} color={p.featured ? '#1ED08A' : '#12B87A'} width={3} />{f}</li>
@@ -476,12 +506,12 @@ export default function Landing({ fontClassName = '' }: { fontClassName?: string
           <div className={s.footerTop}>
             <div className={s.footerBrand}>
               <Brand />
-              <p>Shared inbox, chatbots, campaigns and CRM for WhatsApp, Instagram and Messenger.</p>
+              <p>Multi-tenant B2B SaaS platform for WhatsApp, company email, PDF quotations, CRM pipelines, and field HR attendance — built for growing businesses and multi-branch teams.</p>
             </div>
             <div className={s.footerCols}>
               <div className={s.footerCol}>
                 <span>Product</span>
-                <a href="#platform">Features</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a>
+                <a href="#platform">Features</a><a href="#how">How it works</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a>
               </div>
               <div className={s.footerCol}>
                 <span>Account</span>

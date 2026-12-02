@@ -93,7 +93,9 @@ export default function MailboxSection() {
               <div style={{ flex: '1 1 260px', minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span style={{ fontWeight: 600, fontSize: 13.5 }}>{b.displayName ? `${b.displayName} (${b.email})` : b.email}</span>
-                  <Badge color={b.status === 'CONNECTED' ? '#16A34A' : '#DC2626'} dot>{b.status}</Badge>
+                  <Badge color={b.status === 'CONNECTED' ? '#16A34A' : b.status === 'UNVERIFIED' ? '#D97706' : '#DC2626'} dot>
+                    {b.status === 'UNVERIFIED' ? 'UNVERIFIED (SMTP NOT CHECKED)' : b.status}
+                  </Badge>
                   {b.autoAssign && <Badge color="#2563EB">Alternating Assign</Badge>}
                 </div>
                 <div className="text-xs text-secondary" style={{ marginTop: 3 }}>

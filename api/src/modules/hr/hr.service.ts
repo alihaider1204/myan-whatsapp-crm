@@ -284,7 +284,8 @@ export class HrService {
 
     return members.map(m => {
       const p = byKey.get(`${m.orgId}:${m.userId}`)
-      const showSalary = canViewAllSalaries || m.userId === user.id
+      const isOwnerMember = m.role === 'OWNER'
+      const showSalary = !isOwnerMember && (canViewAllSalaries || m.userId === user.id)
       return {
         orgId: m.orgId,
         orgName: m.org.name,
@@ -578,6 +579,8 @@ export class HrService {
       where: {
         orgId: { in: orgIds },
         status: 'ACTIVE',
+        // CEO / Owner is not a salaried employee on staff payroll
+        role: { not: 'OWNER' },
         ...(!canViewAllPayroll ? { userId: user.id } : {}),
       },
       include: {

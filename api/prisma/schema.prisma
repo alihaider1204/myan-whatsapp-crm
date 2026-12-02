@@ -715,6 +715,7 @@ model Task {
   orgId       String
   leadId      String?
   assigneeId  String?
+  createdById String?
   title       String
   dueAt       DateTime?
   isDone      Boolean  @default(false)

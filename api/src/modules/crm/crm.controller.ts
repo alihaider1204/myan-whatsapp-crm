@@ -26,6 +26,6 @@ export class CrmController {
 
   @Get('tasks') listTasks(@OrgId() o: string, @Query() q: any, @CurrentUser() u: any) { return this.crm.listTasks(o, q, u.id, agentScopeUserId(u)) }
   @Post('tasks') createTask(@OrgId() o: string, @Body() b: any, @CurrentUser() u: any) { return this.crm.createTask(o, b, u.id || undefined, agentScopeUserId(u)) }
-  @Patch('tasks/:id') updateTask(@OrgId() o: string, @Param('id', ParseUUIDPipe) id: string, @Body() b: any, @CurrentUser() u: any) { return this.crm.updateTask(o, id, b, agentScopeUserId(u)) }
+  @Patch('tasks/:id') updateTask(@OrgId() o: string, @Param('id', ParseUUIDPipe) id: string, @Body() b: any, @CurrentUser() u: any) { return this.crm.updateTask(o, id, b, agentScopeUserId(u), u.id || undefined) }
   @Delete('tasks/:id') @Roles('MANAGER') deleteTask(@OrgId() o: string, @Param('id', ParseUUIDPipe) id: string) { return this.crm.deleteTask(o, id) }
 }

@@ -641,6 +641,14 @@ function ProductsTab({ currency, isAdmin, isManager }: { currency: string; isAdm
                     {isAdmin && <td className="tabular">{p.profitMarginPercent != null ? `${p.profitMarginPercent}%` : '—'}</td>}
                     <td>
                       <div className="table-actions" style={{ justifyContent: 'flex-end' }}>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          title="View equipment specifications"
+                          onClick={() => toast.info(`${p.name} (${p.sku}) — ${formatMoney(p.sellingPrice, p.currency)}${(p.specs || []).length ? ` · ${(p.specs || []).map(s => `${s.label}: ${s.value}`).join(', ')}` : ''}`)}
+                        >
+                          Specs
+                        </Button>
                         {isManager && <button type="button" className="icon-btn" title="Edit" onClick={() => setEditing(p)}><Edit size={14} /></button>}
                         {isAdmin && (
                           <button

@@ -463,6 +463,9 @@ function LeavesTab({ isManager, scopeAll }: { isManager: boolean; scopeAll: bool
                             Cancel
                           </Button>
                         )}
+                        {!(isManager && l.status === 'PENDING') && !(l.userId === meId && l.status === 'PENDING') && (
+                          <span className="text-xs text-tertiary">—</span>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -693,7 +696,7 @@ function PayrollTab({ month, setMonth, isAdmin, scopeAll }: { month: string; set
                     <td style={{ fontWeight: 500 }}>{emp.user ? `${emp.user.firstName} ${emp.user.lastName}` : emp.userId}</td>
                     <td className="text-secondary">{emp.designation || emp.department || '—'}</td>
                     <td className="tabular">{emp.shiftStart} – {emp.shiftEnd}</td>
-                    <td className="tabular">{formatMoney(emp.baseSalary ?? 0, emp.currency)}</td>
+                    <td className="tabular">{emp.role === 'OWNER' ? <span className="text-tertiary">Owner (N/A)</span> : formatMoney(emp.baseSalary ?? 0, emp.currency)}</td>
                     <td style={{ textAlign: 'right' }}>
                       <button type="button" className="icon-btn" title="Edit HR profile" aria-label="Edit HR profile" onClick={() => setEditing(emp)}>
                         <Edit size={14} />
@@ -722,6 +725,7 @@ function EditEmployeeModal({ emp, onClose }: { emp: EmployeeProfile; onClose: ()
   const [baseSalary, setBaseSalary] = useState(String(emp.baseSalary ?? 0))
   const [error, setError] = useState<string | null>(null)
 
+  const isOwnerEmp = emp.role === 'OWNER'
   const save = useMutation({
     mutationFn: () =>
       api.patch(`/hr/employees/${emp.userId}`, {
@@ -730,7 +734,7 @@ function EditEmployeeModal({ emp, onClose }: { emp: EmployeeProfile; onClose: ()
         designation: designation.trim() || undefined,
         shiftStart,
         shiftEnd,
-        baseSalary: Number(baseSalary || 0),
+        ...(!isOwnerEmp ? { baseSalary: Number(baseSalary || 0) } : {}),
       }).then(r => r.data),
     onSuccess: () => {
       toast.success('Employee HR profile updated')
@@ -756,7 +760,9 @@ function EditEmployeeModal({ emp, onClose }: { emp: EmployeeProfile; onClose: ()
       <ErrorText>{error}</ErrorText>
       <div className="form-row">
         <Field label="Employee Code"><input className="input" value={employeeCode} onChange={e => setEmployeeCode(e.target.value)} placeholder="EMP-001" /></Field>
-        <Field label={`Monthly Base Salary (${emp.currency})`}><input className="input tabular" type="number" min={0} value={baseSalary} onChange={e => setBaseSalary(e.target.value)} /></Field>
+        {!isOwnerEmp && (
+          <Field label={`Monthly Base Salary (${emp.currency})`}><input className="input tabular" type="number" min={0} value={baseSalary} onChange={e => setBaseSalary(e.target.value)} /></Field>
+        )}
       </div>
       <div className="form-row">
         <Field label="Department"><input className="input" value={department} onChange={e => setDepartment(e.target.value)} placeholder="Sales" /></Field>

@@ -102,7 +102,8 @@ export class MailboxService {
     const username = (dto.username || email).trim()
     const password = dto.password
 
-    if (dto.verifyConnection !== false) {
+    const verified = dto.verifyConnection !== false
+    if (verified) {
       await this.verifyCredentials({
         imapHost,
         imapPort,
@@ -125,8 +126,8 @@ export class MailboxService {
       smtpSecure,
       username,
       passwordEnc: encrypt(password),
-      status: 'CONNECTED',
-      lastError: null,
+      status: verified ? 'CONNECTED' : 'UNVERIFIED',
+      lastError: verified ? null : 'SMTP & IMAP connection has not been verified yet',
       autoAssign: dto.autoAssign ?? true,
       isActive: true,
     }
@@ -256,9 +257,16 @@ export class MailboxService {
         lock.release()
       }
       await client.logout()
+      // Only mark CONNECTED if SMTP was also verified previously; keep UNVERIFIED honest
+      const nextStatus = box.status === 'UNVERIFIED' ? 'UNVERIFIED' : 'CONNECTED'
       await this.prisma.mailboxAccount.update({
         where: { id: box.id },
-        data: { lastUid: highestUid, lastSyncedAt: new Date(), lastError: null, status: 'CONNECTED' },
+        data: {
+          lastUid: highestUid,
+          lastSyncedAt: new Date(),
+          lastError: nextStatus === 'UNVERIFIED' ? 'IMAP synced; SMTP not verified yet' : null,
+          status: nextStatus,
+        },
       })
       return { mailboxId: box.id, imported, lastUid: highestUid }
     } catch (err: any) {

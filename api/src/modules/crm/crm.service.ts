@@ -283,6 +283,7 @@ export class CrmService {
         dueAt: optionalDate(body?.dueAt) ?? null,
         leadId: (await this.assertLead(orgId, body?.leadId, scopedAgentId)) ?? null,
         assigneeId,
+        createdById: creatorId ?? null,
       },
     })
     if (assigneeId && assigneeId !== creatorId && this.notifications) {
@@ -291,7 +292,7 @@ export class CrmService {
     return task
   }
 
-  async updateTask(orgId: string, id: string, body: any, scopedAgentId?: string) {
+  async updateTask(orgId: string, id: string, body: any, scopedAgentId?: string, actorId?: string) {
     const before = await this.prisma.task.findFirst({
       where: { id, orgId, ...(scopedAgentId ? { assigneeId: scopedAgentId } : {}) },
     })
@@ -312,7 +313,31 @@ export class CrmService {
         data.remindedAt = null
       }
     }
-    return this.prisma.task.update({ where: { id }, data, include: { lead: { select: { id: true, title: true } } } })
+    const updated = await this.prisma.task.update({ where: { id }, data, include: { lead: { select: { id: true, title: true } } } })
+
+    // Notify task assigner (or org owner fallback) when an assigned task is marked completed
+    if (!before.isDone && updated.isDone && this.notifications) {
+      let targetUserId = before.createdById || null
+      if (!targetUserId) {
+        const owner = await this.prisma.membership.findFirst({
+          where: { orgId, role: 'OWNER', status: 'ACTIVE' },
+          select: { userId: true },
+        })
+        targetUserId = owner?.userId || null
+      }
+      if (targetUserId && targetUserId !== actorId) {
+        const actor = actorId
+          ? await this.prisma.user.findUnique({ where: { id: actorId }, select: { firstName: true, lastName: true, email: true } })
+          : null
+        const actorName = actor ? `${actor.firstName} ${actor.lastName}`.trim() || actor.email : 'A team member'
+        await this.notifications
+          .create(orgId, targetUserId, 'SYSTEM', `Task completed: ${updated.title}`, `${actorName} marked "${updated.title}" as completed.`, {
+            taskId: updated.id,
+          })
+          .catch(() => undefined)
+      }
+    }
+    return updated
   }
 
   async deleteTask(orgId: string, id: string) {

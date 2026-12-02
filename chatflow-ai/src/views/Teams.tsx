@@ -86,7 +86,7 @@ function Members() {
         <div className="card" style={{ overflow: 'hidden' }}>
           <div className="table-wrap">
             <table className="table table-compact">
-              <thead><tr><th>Member</th><th>Role</th>{isAdmin && <th>Max Disc %</th>}<th className="hide-mobile">Status</th><th className="hide-mobile">Last login</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <thead><tr><th>Member</th><th>Role</th>{isAdmin && <th>Max Disc %</th>}<th className="hide-mobile">Status</th><th className="hide-mobile">Last login</th>{isAdmin && <th><span className="sr-only">Actions</span></th>}</tr></thead>
               <tbody>
                 {list.map(m => {
                   const name = `${m.user.firstName} ${m.user.lastName}`.trim()
@@ -139,49 +139,51 @@ function Members() {
                         {invited ? <Badge color={m.inviteExpired ? '#DC2626' : '#D97706'} dot>{m.inviteExpired ? 'Invite expired' : 'Invited'}</Badge> : <Badge color={m.presence === 'OFFLINE' ? '#94A3B8' : PRESENCE_COLOR[m.presence]} dot>{m.presence.charAt(0) + m.presence.slice(1).toLowerCase()}</Badge>}
                       </td>
                       <td className="hide-mobile text-secondary" style={{ whiteSpace: 'nowrap' }}>{m.user.lastLoginAt ? formatDate(m.user.lastLoginAt) : '—'}</td>
-                      <td>
-                        <div className="table-actions" style={{ alignItems: 'center' }}>
-                          {invited && isAdmin && (
-                            <Button size="sm" onClick={() => resend.mutate(m.id, { onSuccess: d => toast.success(d?.message || 'Invitation sent') })} loading={resend.isPending && resend.variables === m.id}>
-                              <Mail size={13} /> Resend
-                            </Button>
-                          )}
-                          {me?.role === 'OWNER' && !invited && m.userId !== me.id && (
-                            <button
-                              type="button"
-                              className="icon-btn"
-                              title="Make owner"
-                              aria-label="Transfer ownership"
-                              onClick={async () => {
-                                const ok = await confirmDialog({ title: `Transfer ownership to ${name}?`, message: 'You will become an admin. Only the owner can manage billing.', confirmLabel: 'Transfer ownership', danger: true })
-                                if (ok) transfer.mutate(m.id, { onSuccess: () => { toast.success('Ownership transferred'); useAuthStore.getState().updateUser({ role: 'ADMIN' }) } })
-                              }}
-                            >
-                              <Crown size={14} />
-                            </button>
-                          )}
-                          {canManage(m) && (
-                            <button
-                              type="button"
-                              className="icon-btn"
-                              style={{ color: 'var(--danger)' }}
-                              title={invited ? 'Cancel invitation' : 'Remove member'}
-                              aria-label="Remove member"
-                              onClick={async () => {
-                                const ok = await confirmDialog({
-                                  title: invited ? 'Cancel invitation?' : `Remove ${name}?`,
-                                  message: invited ? undefined : 'They lose access immediately. Their open conversations become unassigned.',
-                                  confirmLabel: invited ? 'Cancel invitation' : 'Remove',
-                                  danger: true,
-                                })
-                                if (ok) remove.mutate(m.id, { onSuccess: () => toast.success(invited ? 'Invitation cancelled' : 'Member removed') })
-                              }}
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          )}
-                        </div>
-                      </td>
+                      {isAdmin && (
+                        <td>
+                          <div className="table-actions" style={{ alignItems: 'center' }}>
+                            {invited && isAdmin && (
+                              <Button size="sm" onClick={() => resend.mutate(m.id, { onSuccess: d => toast.success(d?.message || 'Invitation sent') })} loading={resend.isPending && resend.variables === m.id}>
+                                <Mail size={13} /> Resend
+                              </Button>
+                            )}
+                            {me?.role === 'OWNER' && !invited && m.userId !== me.id && (
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                title="Make owner"
+                                aria-label="Transfer ownership"
+                                onClick={async () => {
+                                  const ok = await confirmDialog({ title: `Transfer ownership to ${name}?`, message: 'You will become an admin. Only the owner can manage billing.', confirmLabel: 'Transfer ownership', danger: true })
+                                  if (ok) transfer.mutate(m.id, { onSuccess: () => { toast.success('Ownership transferred'); useAuthStore.getState().updateUser({ role: 'ADMIN' }) } })
+                                }}
+                              >
+                                <Crown size={14} />
+                              </button>
+                            )}
+                            {canManage(m) && (
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ color: 'var(--danger)' }}
+                                title={invited ? 'Cancel invitation' : 'Remove member'}
+                                aria-label="Remove member"
+                                onClick={async () => {
+                                  const ok = await confirmDialog({
+                                    title: invited ? 'Cancel invitation?' : `Remove ${name}?`,
+                                    message: invited ? undefined : 'They lose access immediately. Their open conversations become unassigned.',
+                                    confirmLabel: invited ? 'Cancel invitation' : 'Remove',
+                                    danger: true,
+                                  })
+                                  if (ok) remove.mutate(m.id, { onSuccess: () => toast.success(invited ? 'Invitation cancelled' : 'Member removed') })
+                                }}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   )
                 })}

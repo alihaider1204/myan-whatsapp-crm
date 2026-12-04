@@ -358,6 +358,7 @@ model Contact {
   orgId        String
   phone        String?
   name         String?
+  company      String?
   email        String?
   avatarUrl    String?
   city         String?
@@ -1298,6 +1299,7 @@ model Quotation {
   orgId           String
   quoteNumber     String
   contactId       String?
+  customerCompany String?
   leadId          String?
   conversationId  String?
   createdById     String

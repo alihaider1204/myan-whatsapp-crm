@@ -80,7 +80,7 @@ export class CrmService {
     const [data, total] = await Promise.all([
       this.prisma.lead.findMany({
         where,
-        include: { contact: { select: { id: true, name: true, phone: true } }, _count: { select: { deals: true, tasks: true } } },
+        include: { contact: { select: { id: true, name: true, company: true, email: true, phone: true } }, _count: { select: { deals: true, tasks: true } } },
         orderBy: { createdAt: 'desc' },
         skip,
         take,

@@ -24,6 +24,7 @@ export function useContactTags() {
 export type ContactInput = {
   phone?: string | null
   name?: string | null
+  company?: string | null
   email?: string | null
   city?: string | null
   country?: string | null

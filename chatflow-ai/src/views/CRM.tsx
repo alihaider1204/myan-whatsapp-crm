@@ -1,8 +1,9 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { Plus, Trash2, Edit, CheckCircle2, Circle, Briefcase, ListTodo, Target, CalendarClock, User } from 'lucide-react'
+import { Plus, Trash2, Edit, CheckCircle2, Circle, Briefcase, ListTodo, Target, CalendarClock, User, FileText } from 'lucide-react'
 import {
   useDeals, useCreateDeal, useUpdateDeal, useDeleteDeal, useLeads, useCreateLead, useUpdateLead, useDeleteLead,
   useTasks, useCreateTask, useUpdateTask, useDeleteTask,
@@ -285,10 +286,22 @@ function LeadsTable({ currency, onEdit }: { currency: string; onEdit: (l: Lead |
                       <button type="button" className="icon-btn" style={{ width: 26, height: 26, marginTop: -3, marginRight: -4 }} aria-label={`Edit ${l.title}`} onClick={() => onEdit(l)}><Edit size={13} /></button>
                     </div>
                     <div className="tabular" style={{ fontSize: 15, fontWeight: 600 }}>{l.value != null ? formatMoney(l.value, currency) : <span className="text-tertiary text-sm">No value</span>}</div>
-                    {l.contact && <div className="text-xs text-secondary truncate">{l.contact.name || formatPhone(l.contact.phone)}</div>}
+                    {l.contact && (
+                      <div className="text-xs text-secondary truncate">
+                        {l.contact.name || formatPhone(l.contact.phone)}
+                        {l.contact.company ? ` · ${l.contact.company}` : ''}
+                      </div>
+                    )}
                     <select className="input input-sm" value={l.status} aria-label="Lead status" onChange={e => updateLead.mutate({ id: l.id, status: e.target.value as LeadStatus })}>
                       {LEAD_STATUSES.map(s => <option key={s} value={s}>{cap(s)}</option>)}
                     </select>
+                    <Link
+                      href={l.contact ? `/quotations?contactId=${l.contact.id}&leadId=${l.id}` : `/quotations?leadId=${l.id}&customerName=${encodeURIComponent(l.title)}`}
+                      className="btn btn-secondary btn-sm"
+                      style={{ justifyContent: 'center' }}
+                    >
+                      <FileText size={13} /> Make a Quotation
+                    </Link>
                   </div>
                 ))}
                 {!col.length && <div className="board-empty">No leads</div>}
@@ -328,6 +341,13 @@ function LeadsTable({ currency, onEdit }: { currency: string; onEdit: (l: Lead |
                     <td className="hide-mobile text-secondary">{formatDate(l.createdAt)}</td>
                     <td>
                       <div className="table-actions">
+                        <Link
+                          href={l.contact ? `/quotations?contactId=${l.contact.id}&leadId=${l.id}` : `/quotations?leadId=${l.id}&customerName=${encodeURIComponent(l.title)}`}
+                          className="btn btn-secondary btn-sm"
+                          style={{ whiteSpace: 'nowrap' }}
+                        >
+                          <FileText size={13} /> Make a Quotation
+                        </Link>
                         <button type="button" className="icon-btn" aria-label="Edit lead" title="Edit" onClick={() => onEdit(l)}><Edit size={14} /></button>
                         {isManager && (
                           <button

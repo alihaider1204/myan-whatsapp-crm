@@ -402,7 +402,16 @@ export class QuotationsService {
       discountAmount: quotation.discountAmount,
       total: quotation.total,
       notes: quotation.notes,
-      customer: quotation.contact || null,
+      customer: quotation.contact
+        ? { ...quotation.contact, company: quotation.customerCompany || quotation.contact.company || null }
+        : quotation.customerCompany || quotation.customerName || quotation.customerEmail || quotation.customerPhone
+          ? {
+              name: quotation.customerName || null,
+              company: quotation.customerCompany || null,
+              email: quotation.customerEmail || null,
+              phone: quotation.customerPhone || null,
+            }
+          : null,
       preparedBy: creator ? `${creator.firstName} ${creator.lastName}`.trim() : null,
       template,
       items,
@@ -429,7 +438,7 @@ export class QuotationsService {
       this.prisma.quotation.findMany({
         where,
         include: {
-          contact: { select: { id: true, name: true, phone: true, email: true } },
+          contact: { select: { id: true, name: true, company: true, phone: true, email: true } },
           lead: { select: { id: true, title: true } },
           createdBy: { select: { id: true, firstName: true, lastName: true } },
         },
@@ -446,7 +455,7 @@ export class QuotationsService {
     const q = await this.prisma.quotation.findFirst({
       where: { id, orgId, ...(scopedAgentId ? { createdById: scopedAgentId } : {}) },
       include: {
-        contact: { select: { id: true, name: true, phone: true, email: true, city: true, country: true } },
+        contact: { select: { id: true, name: true, company: true, phone: true, email: true, city: true, country: true } },
         lead: { select: { id: true, title: true } },
         createdBy: { select: { id: true, firstName: true, lastName: true } },
         revisions: { orderBy: { revisionNumber: 'desc' } },
@@ -521,6 +530,20 @@ export class QuotationsService {
       if (!contact) throw new BadRequestException('Contact not found')
     }
 
+    const customerCompany = optionalString(body?.customerCompany, 160) || contact?.company || null
+    const customerName = optionalString(body?.customerName, 120) || contact?.name || null
+    const customerEmail = optionalString(body?.customerEmail, 254) || contact?.email || null
+    const customerPhone = optionalString(body?.customerPhone, 40) || contact?.phone || null
+    if (contact && this.prisma.contact?.update) {
+      const contactPatch: Record<string, any> = {}
+      if (customerCompany && customerCompany !== contact.company) contactPatch.company = customerCompany
+      if (customerName && customerName !== contact.name) contactPatch.name = customerName
+      if (customerEmail && customerEmail !== contact.email) contactPatch.email = customerEmail.toLowerCase()
+      if (Object.keys(contactPatch).length > 0) {
+        contact = await this.prisma.contact.update({ where: { id: contact.id }, data: contactPatch })
+      }
+    }
+
     const quoteNumber = await this.nextQuoteNumber(orgId)
     const validUntil = optionalDate(body?.validUntil) ?? new Date(Date.now() + 15 * 86400_000)
     const currency = (optionalString(body?.currency, 10) || org?.currency || 'AED').toUpperCase()
@@ -529,7 +552,7 @@ export class QuotationsService {
 
     const pdfResult = await this.generateAndStorePdf(
       orgId,
-      { quoteNumber, createdById: userId, createdAt: new Date(), validUntil, currency, subtotal, discountPercent, discountAmount, total, notes, contact },
+      { quoteNumber, createdById: userId, createdAt: new Date(), validUntil, currency, subtotal, discountPercent, discountAmount, total, notes, contact, customerCompany, customerName, customerEmail, customerPhone },
       1,
       items,
       attachmentPages,
@@ -540,6 +563,7 @@ export class QuotationsService {
         orgId,
         quoteNumber,
         contactId: contact?.id || null,
+        customerCompany,
         leadId: optionalString(body?.leadId, 64) ?? null,
         conversationId: optionalString(body?.conversationId, 64) ?? null,
         createdById: userId,
@@ -593,7 +617,7 @@ export class QuotationsService {
   async revise(orgId: string, id: string, body: any, userId: string, showCost: boolean, scopedAgentId?: string) {
     const existing = await this.prisma.quotation.findFirst({
       where: { id, orgId, ...(scopedAgentId ? { createdById: scopedAgentId } : {}) },
-      include: { contact: { select: { id: true, name: true, phone: true, email: true, city: true, country: true } } },
+      include: { contact: { select: { id: true, name: true, company: true, phone: true, email: true, city: true, country: true } } },
     })
     if (!existing) throw new NotFoundException('Quotation not found')
 
@@ -606,6 +630,7 @@ export class QuotationsService {
     const approval = await this.resolveApprovalState(orgId, userId, discountPercent)
     const nextRev = existing.currentRevision + 1
     const currency = (optionalString(body?.currency, 10) || existing.currency || 'AED').toUpperCase()
+    const customerCompany = optionalString(body?.customerCompany, 160) || existing.customerCompany || existing.contact?.company || null
     const validUntil = body?.validUntil !== undefined ? (optionalDate(body.validUntil) ?? null) : existing.validUntil
     const notes = body?.notes !== undefined ? (optionalString(body.notes, 5000) ?? null) : existing.notes
     const rawPageIds = body?.attachmentPageIds !== undefined ? body.attachmentPageIds : existing.attachmentPageIds
@@ -613,7 +638,7 @@ export class QuotationsService {
 
     const pdfResult = await this.generateAndStorePdf(
       orgId,
-      { ...existing, currency, validUntil, subtotal, discountPercent, discountAmount, total, notes },
+      { ...existing, currency, customerCompany, validUntil, subtotal, discountPercent, discountAmount, total, notes },
       nextRev,
       items,
       attachmentPages,
@@ -624,6 +649,7 @@ export class QuotationsService {
       data: {
         status: approval.requiresApproval ? 'PENDING_APPROVAL' : 'DRAFT',
         currency,
+        customerCompany,
         subtotal,
         discountPercent,
         discountAmount,
@@ -844,7 +870,7 @@ export class QuotationsService {
     const q = await this.prisma.quotation.findFirst({
       where: { id, orgId, ...(scopedAgentId ? { createdById: scopedAgentId } : {}) },
       include: {
-        contact: { select: { name: true, phone: true, email: true, city: true, country: true } },
+        contact: { select: { name: true, company: true, phone: true, email: true, city: true, country: true } },
         revisions: true,
       },
     })

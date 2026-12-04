@@ -42,6 +42,7 @@ export class ContactsService {
       and.push({
         OR: [
           { name: { contains: search, mode: 'insensitive' } },
+          { company: { contains: search, mode: 'insensitive' } },
           { email: { contains: search, mode: 'insensitive' } },
           ...(digits.length >= 3 ? [{ phone: { contains: digits } }] : []),
         ],
@@ -124,6 +125,7 @@ export class ContactsService {
       }
     }
     if (body?.name !== undefined) data.name = optionalString(body.name, 120)
+    if (body?.company !== undefined) data.company = optionalString(body.company, 160)
     if (body?.email !== undefined) {
       const email = optionalString(body.email, 254)
       if (email && !EMAIL_RE.test(email)) throw new BadRequestException('Enter a valid email address')

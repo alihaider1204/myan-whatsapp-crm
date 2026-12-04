@@ -41,6 +41,8 @@ export interface UserSummary {
 export interface ContactSummary {
   id: string
   name: string | null
+  company?: string | null
+  email?: string | null
   phone: string | null
 }
 
@@ -224,6 +226,7 @@ export interface QuotationRecord {
   id: string
   quoteNumber: string
   contactId: string | null
+  customerCompany?: string | null
   leadId: string | null
   conversationId: string | null
   createdById: string
@@ -247,7 +250,7 @@ export interface QuotationRecord {
   createdAt: string
   updatedAt: string
   org?: { id: string; name: string; slug: string } | null
-  contact?: { id: string; name: string | null; phone: string | null; email: string | null } | null
+  contact?: { id: string; name: string | null; company?: string | null; phone: string | null; email: string | null } | null
   createdBy?: { id: string; firstName: string; lastName: string } | null
   revisions?: QuotationRevisionItem[]
 }
@@ -306,6 +309,7 @@ export interface Contact {
   id: string
   phone: string | null
   name: string | null
+  company?: string | null
   email: string | null
   avatarUrl: string | null
   city: string | null

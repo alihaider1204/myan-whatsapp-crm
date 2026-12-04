@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Plus, Download, Upload, Trash2, Edit, X, Users, Tag, MessageSquare, Briefcase, FileUp } from 'lucide-react'
+import { Plus, Download, Upload, Trash2, Edit, X, Users, Tag, MessageSquare, Briefcase, FileUp, FileText } from 'lucide-react'
 import {
   useContacts, useContact, useContactTags, useCreateContact, useUpdateContact, useDeleteContact,
   useBulkDeleteContacts, useBulkTagContacts, useImportContacts, exportContactsCsv, type ContactInput,
@@ -19,8 +19,8 @@ import {
 import { getErrorMessage } from '@/lib/api'
 import type { Contact, ImportResult } from '@/types/api'
 
-type Form = { phone: string; name: string; email: string; city: string; country: string; tags: string; notes: string; subscribed: boolean }
-const emptyForm: Form = { phone: '', name: '', email: '', city: '', country: '', tags: '', notes: '', subscribed: true }
+type Form = { phone: string; name: string; company: string; email: string; city: string; country: string; tags: string; notes: string; subscribed: boolean }
+const emptyForm: Form = { phone: '', name: '', company: '', email: '', city: '', country: '', tags: '', notes: '', subscribed: true }
 
 // Muted palette; Badge tints these with a hex alpha, so they must stay hex
 const TAG_COLORS = ['#2563EB', '#7C3AED', '#0891B2', '#059669', '#D97706', '#DB2777', '#4F46E5', '#64748B']
@@ -228,7 +228,10 @@ export default function Contacts() {
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                         <Avatar name={displayName(c)} seed={c.id} size={30} />
-                        <span className="truncate" style={{ fontWeight: 500, maxWidth: 220 }} title={displayName(c)}>{displayName(c)}</span>
+                        <div style={{ minWidth: 0 }}>
+                          <div className="truncate" style={{ fontWeight: 500, maxWidth: 220 }} title={displayName(c)}>{displayName(c)}</div>
+                          {c.company && <div className="text-xs text-secondary truncate" style={{ maxWidth: 220 }}>{c.company}</div>}
+                        </div>
                       </div>
                     </td>
                     <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{c.phone ? formatPhone(c.phone) : <span className="text-tertiary">—</span>}</td>
@@ -244,6 +247,9 @@ export default function Contacts() {
                     <td className="hide-mobile" style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{formatDate(c.createdAt)}</td>
                     <td onClick={e => e.stopPropagation()}>
                       <div className="table-actions">
+                        <Link href={`/quotations?contactId=${c.id}`} className="btn btn-secondary btn-sm" title="Make a Quotation">
+                          <FileText size={13} /> Quote
+                        </Link>
                         <button type="button" className="icon-btn" title="Edit" aria-label="Edit" onClick={() => setEditing(c)}><Edit size={14} /></button>
                         {isManager && (
                           <button type="button" className="icon-btn" title="Delete" aria-label="Delete" onClick={() => handleDelete(c)} style={{ color: 'var(--danger)' }}>
@@ -286,6 +292,7 @@ function formFrom(contact: Contact): Form {
   return {
     phone: contact.phone ? `+${contact.phone}` : '',
     name: contact.name || '',
+    company: contact.company || '',
     email: contact.email || '',
     city: contact.city || '',
     country: contact.country || '',
@@ -312,6 +319,7 @@ function ContactForm({ contact, onClose }: { contact: Contact | 'new'; onClose: 
     setError(null)
     const payload: ContactInput = {
       name: form.name,
+      company: form.company,
       email: form.email,
       city: form.city,
       country: form.country,
@@ -352,6 +360,7 @@ function ContactForm({ contact, onClose }: { contact: Contact | 'new'; onClose: 
           <input className="input" type="tel" value={form.phone} onChange={set('phone')} placeholder="+1 415 555 0100" autoFocus={isNew} />
         </Field>
         <Field label="Name"><input className="input" value={form.name} onChange={set('name')} maxLength={120} /></Field>
+        <Field label="Company Name"><input className="input" value={form.company} onChange={set('company')} maxLength={160} placeholder="e.g. Al-Noor Engineering LLC" /></Field>
         <Field label="Email"><input className="input" type="email" value={form.email} onChange={set('email')} /></Field>
         <div className="form-row">
           <Field label="City"><input className="input" value={form.city} onChange={set('city')} /></Field>
@@ -498,6 +507,7 @@ function ContactDrawer({
                 </Button>
               )}
               <Button size="sm" onClick={() => onEdit(c)}><Edit size={14} /> Edit</Button>
+              <Link href={`/quotations?contactId=${c.id}`} className="btn btn-primary btn-sm"><FileText size={14} /> Make a Quotation</Link>
               <Link href={`/crm?tab=leads&contact=${c.id}`} className="btn btn-secondary btn-sm"><Briefcase size={14} /> Add lead</Link>
               {canDelete && <Button size="sm" variant="ghost" onClick={() => onDelete(c)} style={{ color: 'var(--danger)', marginLeft: 'auto' }}><Trash2 size={14} /> Delete</Button>}
             </div>
@@ -509,6 +519,7 @@ function ContactDrawer({
             {tab === 'details' && (
             <>
             {[
+              ['Company', c.company || '—'],
               ['Email', c.email || '—'],
               ['Location', [c.city, c.country].filter(Boolean).join(', ') || '—'],
               ['Marketing', c.subscribed ? 'Subscribed' : 'Opted out'],

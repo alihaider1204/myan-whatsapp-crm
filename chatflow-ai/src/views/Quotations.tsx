@@ -1,15 +1,16 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileText, Plus, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X, Images, Upload } from 'lucide-react'
+import { FileText, Plus, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X, Images, Upload, UserPlus } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
-import { useContacts } from '@/hooks/useContacts'
+import { useContacts, useCreateContact } from '@/hooks/useContacts'
 import { useOrg } from '@/hooks/useOrg'
 import { useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
 import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatDate, formatMoney } from '@/components/ui'
-import type { Paginated, ProductItem, ProductSpec, QuotationAttachmentPage, QuotationRecord, QuotationTemplateConfig } from '@/types/api'
+import type { Contact, Paginated, ProductItem, ProductSpec, QuotationAttachmentPage, QuotationRecord, QuotationTemplateConfig } from '@/types/api'
 
 const STATUS_COLORS: Record<string, string> = {
   DRAFT: '#64748B',
@@ -299,6 +300,12 @@ function ApprovalsTab() {
 
 function QuotationsTab({ currency, orgName, isManager }: { currency: string; orgName: string; isManager: boolean }) {
   const qc = useQueryClient()
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  const urlContactId = searchParams.get('contactId') || ''
+  const urlLeadId = searchParams.get('leadId') || ''
+  const urlCustomerName = searchParams.get('customerName') || ''
+
   const { data, isLoading } = useQuery({
     queryKey: ['quotations'],
     queryFn: () => api.get<Paginated<QuotationRecord>>('/quotations', { params: { limit: 50 } }).then(r => r.data),
@@ -313,10 +320,26 @@ function QuotationsTab({ currency, orgName, isManager }: { currency: string; org
   })
   const { data: contactsRes } = useContacts({ limit: 100 })
 
-  const [builder, setBuilder] = useState<{ mode: 'new' } | { mode: 'revise'; quote: QuotationRecord } | null>(null)
+  const [builder, setBuilder] = useState<
+    | { mode: 'new'; prefillContactId?: string; prefillLeadId?: string; prefillName?: string; prefillContact?: Contact }
+    | { mode: 'revise'; quote: QuotationRecord }
+    | null
+  >(() =>
+    urlContactId || urlLeadId
+      ? { mode: 'new', prefillContactId: urlContactId || undefined, prefillLeadId: urlLeadId || undefined, prefillName: urlCustomerName || undefined }
+      : null,
+  )
+  const [addPartyOpen, setAddPartyOpen] = useState(false)
   const [sendTarget, setSendTarget] = useState<QuotationRecord | null>(null)
   const [historyId, setHistoryId] = useState<string | null>(null)
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
+
+  const closeBuilder = () => {
+    setBuilder(null)
+    if (urlContactId || urlLeadId) {
+      router.replace('/quotations', { scroll: false })
+    }
+  }
 
   const del = useMutation({
     mutationFn: (id: string) => api.delete(`/quotations/${id}`).then(r => r.data),
@@ -348,7 +371,14 @@ function QuotationsTab({ currency, orgName, isManager }: { currency: string; org
         <div className="text-sm text-secondary">
           {data?.total ?? 0} quotations · Active company: <strong>{orgName}</strong> ({currency})
         </div>
-        <Button variant="primary" onClick={() => setBuilder({ mode: 'new' })}><Plus size={15} /> New quotation</Button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Button variant="secondary" onClick={() => setAddPartyOpen(true)}>
+            <UserPlus size={15} /> Add New Party
+          </Button>
+          <Button variant="primary" onClick={() => setBuilder({ mode: 'new' })}>
+            <Plus size={15} /> Make a Quotation
+          </Button>
+        </div>
       </div>
       {isLoading ? (
         <Loading />
@@ -377,7 +407,12 @@ function QuotationsTab({ currency, orgName, isManager }: { currency: string; org
                         <div style={{ fontWeight: 600 }}>{q.quoteNumber}</div>
                         <div className="text-xs text-secondary">Rev {q.currentRevision} · {formatDate(q.createdAt)}</div>
                       </td>
-                      <td style={{ maxWidth: 180 }} className="truncate" title={q.contact?.name || q.contact?.phone || '—'}>{q.contact?.name || q.contact?.phone || '—'}</td>
+                      <td style={{ maxWidth: 210 }} title={q.contact?.name || q.contact?.phone || '—'}>
+                        <div className="truncate" style={{ fontWeight: 500 }}>{q.contact?.name || q.contact?.phone || '—'}</div>
+                        {(q.customerCompany || q.contact?.company) && (
+                          <div className="text-xs text-secondary truncate">{q.customerCompany || q.contact?.company}</div>
+                        )}
+                      </td>
                       <td style={{ whiteSpace: 'nowrap' }}><Badge color={STATUS_COLORS[q.status] || '#64748B'}>{q.status.replace('_', ' ')}</Badge></td>
                       <td className="tabular" style={{ whiteSpace: 'nowrap' }}>
                         <div>{formatMoney(q.total, q.currency)}</div>
@@ -429,16 +464,30 @@ function QuotationsTab({ currency, orgName, isManager }: { currency: string; org
         </div>
       )}
 
+      {addPartyOpen && (
+        <AddNewPartyModal
+          onCreated={party => {
+            setAddPartyOpen(false)
+            setBuilder({ mode: 'new', prefillContactId: party.id, prefillContact: party })
+          }}
+          onClose={() => setAddPartyOpen(false)}
+        />
+      )}
+
       {builder && (
         <QuotationBuilderModal
           mode={builder.mode}
           quote={builder.mode === 'revise' ? builder.quote : undefined}
+          prefillContactId={builder.mode === 'new' ? builder.prefillContactId : undefined}
+          prefillLeadId={builder.mode === 'new' ? builder.prefillLeadId : undefined}
+          prefillName={builder.mode === 'new' ? builder.prefillName : undefined}
+          prefillContact={builder.mode === 'new' ? builder.prefillContact : undefined}
           defaultCurrency={currency}
           orgName={orgName}
           products={products}
           contacts={contacts}
           availablePages={pages}
-          onClose={() => setBuilder(null)}
+          onClose={closeBuilder}
         />
       )}
 
@@ -699,9 +748,85 @@ function AttachmentPagePickerModal({
   )
 }
 
+function AddNewPartyModal({
+  onCreated,
+  onClose,
+}: {
+  onCreated: (party: Contact) => void
+  onClose: () => void
+}) {
+  const createContact = useCreateContact()
+  const [name, setName] = useState('')
+  const [company, setCompany] = useState('')
+  const [phone, setPhone] = useState('')
+  const [email, setEmail] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  const handleSave = () => {
+    setError(null)
+    if (!name.trim()) return setError('Customer name is required')
+    if (!company.trim()) return setError('Company name is required')
+    if (!phone.trim()) return setError('Phone number is required (include country code, e.g. +971501234567)')
+    createContact.mutate(
+      {
+        name: name.trim(),
+        company: company.trim(),
+        phone: phone.trim(),
+        email: email.trim() || null,
+      },
+      {
+        onSuccess: party => {
+          toast.success(`Party "${party.name || party.company}" created`)
+          onCreated(party)
+        },
+        onError: e => setError(getErrorMessage(e)),
+      },
+    )
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Add New Party"
+      description="Enter the customer's details and company name, then proceed directly to Make a Quotation."
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={createContact.isPending} onClick={handleSave}>
+            <FileText size={14} /> Save &amp; Make a Quotation
+          </Button>
+        </>
+      }
+    >
+      <ErrorText>{error}</ErrorText>
+      <div className="form-row">
+        <Field label="Customer Name *">
+          <input className="input" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Tariq Al-Mansoor" autoFocus />
+        </Field>
+        <Field label="Company Name *">
+          <input className="input" value={company} onChange={e => setCompany(e.target.value)} placeholder="e.g. Al-Noor Contracting LLC" />
+        </Field>
+      </div>
+      <div className="form-row">
+        <Field label="Phone Number *" hint="Include country code (+92 / +971 / +968)">
+          <input className="input" type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+971501234567" />
+        </Field>
+        <Field label="Email">
+          <input className="input" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="buyer@company.com" />
+        </Field>
+      </div>
+    </Modal>
+  )
+}
+
 function QuotationBuilderModal({
   mode,
   quote,
+  prefillContactId,
+  prefillLeadId,
+  prefillName,
+  prefillContact,
   defaultCurrency,
   orgName,
   products,
@@ -711,15 +836,27 @@ function QuotationBuilderModal({
 }: {
   mode: 'new' | 'revise'
   quote?: QuotationRecord
+  prefillContactId?: string
+  prefillLeadId?: string
+  prefillName?: string
+  prefillContact?: Contact
   defaultCurrency: string
   orgName: string
   products: ProductItem[]
-  contacts: Array<{ id: string; name: string | null; phone: string | null }>
+  contacts: Contact[]
   availablePages: QuotationAttachmentPage[]
   onClose: () => void
 }) {
   const qc = useQueryClient()
-  const [contactId, setContactId] = useState(quote?.contactId || '')
+  const initialContactId = quote?.contactId || prefillContactId || ''
+  const matchedInitial = prefillContact || contacts.find(c => c.id === initialContactId)
+
+  const [contactId, setContactId] = useState(initialContactId)
+  const [customerName, setCustomerName] = useState(quote?.contact?.name || matchedInitial?.name || prefillName || '')
+  const [customerCompany, setCustomerCompany] = useState(quote?.customerCompany || quote?.contact?.company || matchedInitial?.company || '')
+  const [customerPhone, setCustomerPhone] = useState(quote?.contact?.phone || matchedInitial?.phone || '')
+  const [customerEmail, setCustomerEmail] = useState(quote?.contact?.email || matchedInitial?.email || '')
+  const [inlineAddParty, setInlineAddParty] = useState(false)
   const [quoteCurrency, setQuoteCurrency] = useState(quote?.currency || defaultCurrency)
   const [discountPercent, setDiscountPercent] = useState(String(quote?.discountPercent ?? 0))
   const [validUntil, setValidUntil] = useState(quote?.validUntil ? quote.validUntil.slice(0, 10) : '')
@@ -733,12 +870,46 @@ function QuotationBuilderModal({
   )
   const [error, setError] = useState<string | null>(null)
 
+  // When contacts finish loading for a URL-prefilled contactId, sync their details once
+  const hydratedContactRef = useRef(!!matchedInitial)
+  useEffect(() => {
+    if (hydratedContactRef.current || !contactId) return
+    const found = contacts.find(c => c.id === contactId)
+    if (!found) return
+    hydratedContactRef.current = true
+    queueMicrotask(() => {
+      setCustomerName(prev => prev || found.name || '')
+      setCustomerCompany(prev => prev || found.company || '')
+      setCustomerPhone(prev => prev || found.phone || '')
+      setCustomerEmail(prev => prev || found.email || '')
+    })
+  }, [contactId, contacts])
+
+  const selectParty = (id: string) => {
+    setContactId(id)
+    const c = contacts.find(x => x.id === id)
+    if (c) {
+      setCustomerName(c.name || '')
+      setCustomerCompany(c.company || '')
+      setCustomerPhone(c.phone || '')
+      setCustomerEmail(c.email || '')
+    }
+  }
+
   const pageById = new Map(availablePages.map(p => [p.id, p]))
 
   const save = useMutation({
     mutationFn: () => {
+      if (!customerCompany.trim()) {
+        throw new Error('Please enter the customer company name before generating the quotation')
+      }
       const payload = {
         contactId: contactId || null,
+        leadId: quote?.leadId || prefillLeadId || undefined,
+        customerName: customerName.trim() || undefined,
+        customerCompany: customerCompany.trim(),
+        customerPhone: customerPhone.trim() || undefined,
+        customerEmail: customerEmail.trim() || undefined,
         currency: quoteCurrency,
         discountPercent: Number(discountPercent || 0),
         validUntil: validUntil ? new Date(`${validUntil}T23:59:59Z`).toISOString() : undefined,
@@ -758,6 +929,7 @@ function QuotationBuilderModal({
     onSuccess: async q => {
       toast.success(mode === 'new' ? `Quotation ${q.quoteNumber} generated` : `Saved Rev ${q.currentRevision}`)
       qc.invalidateQueries({ queryKey: ['quotations'] })
+      qc.invalidateQueries({ queryKey: ['contacts'] })
       onClose()
       try {
         await openQuotationPdf(q.id, q.quoteNumber, q.currentRevision)
@@ -782,7 +954,7 @@ function QuotationBuilderModal({
       <Modal
         open
         onClose={onClose}
-        title={mode === 'new' ? `New quotation — ${orgName}` : `New revision for ${quote?.quoteNumber}`}
+        title={mode === 'new' ? `Make a Quotation — ${orgName}` : `New revision for ${quote?.quoteNumber}`}
         footer={
           <>
             <Button onClick={onClose}>Cancel</Button>
@@ -795,13 +967,20 @@ function QuotationBuilderModal({
         <ErrorText>{error}</ErrorText>
         <div className="form-row">
           {mode === 'new' && (
-            <Field label="Customer">
-              <select className="input" value={contactId} onChange={e => setContactId(e.target.value)}>
-                <option value="">Select customer…</option>
-                {contacts.map(c => (
-                  <option key={c.id} value={c.id}>{c.name || c.phone || c.id}</option>
-                ))}
-              </select>
+            <Field label="Party / Customer">
+              <div style={{ display: 'flex', gap: 6 }}>
+                <select className="input" value={contactId} aria-label="Party or customer" onChange={e => selectParty(e.target.value)} style={{ flex: 1 }}>
+                  <option value="">Select party / customer…</option>
+                  {contacts.map(c => (
+                    <option key={c.id} value={c.id}>
+                      {c.name || c.phone || c.id}{c.company ? ` — ${c.company}` : ''}
+                    </option>
+                  ))}
+                </select>
+                <Button size="sm" variant="secondary" type="button" title="Add New Party" onClick={() => setInlineAddParty(true)} style={{ whiteSpace: 'nowrap' }}>
+                  <UserPlus size={13} /> New Party
+                </Button>
+              </div>
             </Field>
           )}
           <Field label="Currency">
@@ -811,6 +990,45 @@ function QuotationBuilderModal({
               ))}
             </select>
           </Field>
+        </div>
+
+        <div
+          style={{
+            marginBottom: 12,
+            padding: 10,
+            borderRadius: 10,
+            border: !customerCompany.trim() ? '1.5px solid #D97706' : '1px solid var(--border)',
+            background: 'var(--bg-subtle)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <span className="text-xs" style={{ fontWeight: 600 }}>Customer Details (Printed on Quotation PDF)</span>
+            {!customerCompany.trim() && (
+              <span className="text-xs" style={{ color: '#B45309', fontWeight: 600 }}>Company Name required</span>
+            )}
+          </div>
+          <div className="form-row" style={{ gap: 8 }}>
+            <Field label="Customer Name">
+              <input className="input input-sm" value={customerName} onChange={e => setCustomerName(e.target.value)} placeholder="Customer full name" />
+            </Field>
+            <Field label="Company Name *">
+              <input
+                className="input input-sm"
+                value={customerCompany}
+                onChange={e => setCustomerCompany(e.target.value)}
+                placeholder="Ask customer & enter company name…"
+                aria-label="Customer company name"
+              />
+            </Field>
+          </div>
+          <div className="form-row" style={{ gap: 8, marginTop: 4 }}>
+            <Field label="Phone Number">
+              <input className="input input-sm" value={customerPhone} onChange={e => setCustomerPhone(e.target.value)} placeholder="+971 / +92 / +968…" />
+            </Field>
+            <Field label="Email">
+              <input className="input input-sm" type="email" value={customerEmail} onChange={e => setCustomerEmail(e.target.value)} placeholder="customer@company.com" />
+            </Field>
+          </div>
         </div>
 
         <div style={{ marginBottom: 12 }}>
@@ -938,6 +1156,20 @@ function QuotationBuilderModal({
           <div style={{ fontSize: 15, marginTop: 4 }}>Grand Total: <strong>{formatMoney(total, quoteCurrency)}</strong></div>
         </div>
       </Modal>
+
+      {inlineAddParty && (
+        <AddNewPartyModal
+          onCreated={party => {
+            setContactId(party.id)
+            setCustomerName(party.name || '')
+            setCustomerCompany(party.company || '')
+            setCustomerPhone(party.phone || '')
+            setCustomerEmail(party.email || '')
+            setInlineAddParty(false)
+          }}
+          onClose={() => setInlineAddParty(false)}
+        />
+      )}
 
       {pickerOpen && (
         <AttachmentPagePickerModal

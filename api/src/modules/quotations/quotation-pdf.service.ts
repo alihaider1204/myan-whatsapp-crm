@@ -53,7 +53,7 @@ export interface QuotationPdfInput {
   discountAmount: number
   total: number
   notes?: string | null
-  customer?: { name?: string | null; phone?: string | null; email?: string | null; city?: string | null; country?: string | null } | null
+  customer?: { name?: string | null; company?: string | null; phone?: string | null; email?: string | null; city?: string | null; country?: string | null } | null
   preparedBy?: string | null
   template: QuotationPdfTemplate
   items: QuotationPdfItem[]
@@ -158,13 +158,18 @@ export class QuotationPdfService {
       const cardY = 410
       doc.roundedRect(48, cardY, contentW, 165, 8).lineWidth(1).strokeColor('#E2E8F0').fillAndStroke('#F8FAFC', '#E2E8F0')
       doc.fillColor('#64748B').font('Helvetica-Bold').fontSize(9).text('PREPARED FOR', 66, cardY + 18)
-      doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(13).text(input.customer?.name || 'Valued Customer', 66, cardY + 34, { width: 240 })
+      doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(13).text(input.customer?.name || 'Valued Customer', 66, cardY + 34, { width: 245 })
+      let custNextY = doc.y + 3
+      if (input.customer?.company) {
+        doc.fillColor(primary).font('Helvetica-Bold').fontSize(10.5).text(input.customer.company, 66, custNextY, { width: 245 })
+        custNextY = doc.y + 4
+      }
       const custLines = [
         input.customer?.phone ? `Phone: ${input.customer.phone}` : null,
         input.customer?.email ? `Email: ${input.customer.email}` : null,
         [input.customer?.city, input.customer?.country].filter(Boolean).join(', ') || null,
       ].filter(Boolean) as string[]
-      doc.fillColor('#475569').font('Helvetica').fontSize(10).text(custLines.join('\n') || '—', 66, cardY + 54, { width: 240 })
+      doc.fillColor('#475569').font('Helvetica').fontSize(10).text(custLines.join('\n') || '—', 66, custNextY, { width: 245 })
 
       const col2X = 330
       doc.fillColor('#64748B').font('Helvetica-Bold').fontSize(9).text('QUOTATION DETAILS', col2X, cardY + 18)

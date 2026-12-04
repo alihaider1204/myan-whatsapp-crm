@@ -179,6 +179,17 @@ export interface QuotationTemplateConfig {
   backCoverTitle: string
   backCoverContact: string | null
   footerText: string | null
+  currency?: string
+}
+
+export interface QuotationAttachmentPage {
+  id: string
+  orgId: string
+  title: string
+  mimeType: string
+  size: number
+  sortOrder: number
+  createdAt: string
 }
 
 export interface QuotationLineItem {
@@ -231,6 +242,7 @@ export interface QuotationRecord {
   notes: string | null
   currentRevision: number
   items: QuotationLineItem[]
+  attachmentPageIds?: string[]
   sentAt: string | null
   createdAt: string
   updatedAt: string

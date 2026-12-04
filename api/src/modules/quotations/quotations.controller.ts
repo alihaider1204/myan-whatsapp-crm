@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, Query, Res, ParseUUIDPipe } from '@nestjs/common'
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, Res, ParseUUIDPipe, UploadedFile, UseInterceptors } from '@nestjs/common'
+import { FileInterceptor } from '@nestjs/platform-express'
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger'
 import { Response } from 'express'
 import { QuotationsService, canViewCostAndMargin } from './quotations.service'
@@ -24,6 +25,43 @@ export class QuotationsController {
   @Roles('ADMIN')
   upsertTemplate(@OrgId() orgId: string, @Body() body: any) {
     return this.quotations.upsertTemplate(orgId, body)
+  }
+
+  // ── Company Attachment Pages (Per-Company PDF Page Pictures) ──
+
+  @Get('pages')
+  listAttachmentPages(@OrgId() orgId: string) {
+    return this.quotations.listAttachmentPages(orgId)
+  }
+
+  @Get('pages/:id/image')
+  async getAttachmentPageImage(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() res: Response,
+  ) {
+    const page = await this.quotations.getAttachmentPageImage(orgId, id)
+    res.set({
+      'Content-Type': page.mimeType,
+      'Cache-Control': 'private, max-age=86400',
+    })
+    res.send(page.data)
+  }
+
+  @Post('pages')
+  @UseInterceptors(FileInterceptor('file'))
+  uploadAttachmentPage(
+    @OrgId() orgId: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Body('title') title?: string,
+  ) {
+    return this.quotations.uploadAttachmentPage(orgId, file, title)
+  }
+
+  @Delete('pages/:id')
+  @Roles('MANAGER')
+  deleteAttachmentPage(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.quotations.deleteAttachmentPage(orgId, id)
   }
 
   // ── Product / Machine Catalog ─────────────────

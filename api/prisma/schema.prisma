@@ -224,9 +224,10 @@ model Organization {
   chatbotAnswers    ChatbotAnswer[]
   chatbotTurns      ChatbotTurn[]
   slaTransferLogs   SlaTransferLog[]
-  products          Product[]
-  quotations        Quotation[]
-  quotationTemplate QuotationTemplate?
+  products                 Product[]
+  quotations               Quotation[]
+  quotationTemplate        QuotationTemplate?
+  quotationAttachmentPages QuotationAttachmentPage[]
   leadSheetSources  LeadSheetSource[]
   mailboxes         MailboxAccount[]
   employeeProfiles  EmployeeProfile[]
@@ -1253,6 +1254,22 @@ model QuotationTemplate {
   @@map("quotation_templates")
 }
 
+model QuotationAttachmentPage {
+  id        String   @id @default(uuid())
+  orgId     String
+  title     String
+  mimeType  String
+  size      Int
+  data      Bytes
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, sortOrder, createdAt])
+  @@map("quotation_attachment_pages")
+}
+
 model Product {
   id           String   @id @default(uuid())
   orgId        String
@@ -1299,9 +1316,10 @@ model Quotation {
   approvalNote             String?
   validUntil               DateTime?
   notes           String?
-  currentRevision Int             @default(1)
-  items           Json            @default("[]")
-  pdfStorageKey   String?
+  currentRevision   Int             @default(1)
+  items             Json            @default("[]")
+  attachmentPageIds String[]        @default([])
+  pdfStorageKey     String?
   pdfUrl          String?
   sentAt          DateTime?
   createdAt       DateTime        @default(now())
@@ -1332,8 +1350,9 @@ model QuotationRevision {
   total           Float
   totalCost       Float?
   profitMargin    Float?
-  notes           String?
-  pdfStorageKey   String?
+  notes             String?
+  attachmentPageIds String[] @default([])
+  pdfStorageKey     String?
   pdfUrl          String?
   createdById     String
   createdAt       DateTime @default(now())

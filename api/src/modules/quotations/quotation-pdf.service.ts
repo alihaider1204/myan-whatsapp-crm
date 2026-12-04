@@ -35,6 +35,13 @@ export interface QuotationPdfTemplate {
   footerText?: string | null
 }
 
+export interface QuotationPdfAttachmentPage {
+  id: string
+  title: string
+  mimeType: string
+  buffer: Buffer
+}
+
 export interface QuotationPdfInput {
   quoteNumber: string
   revisionNumber: number
@@ -50,6 +57,7 @@ export interface QuotationPdfInput {
   preparedBy?: string | null
   template: QuotationPdfTemplate
   items: QuotationPdfItem[]
+  attachmentPages?: QuotationPdfAttachmentPage[]
 }
 
 const HEX_RE = /^#[0-9A-Fa-f]{6}$/
@@ -303,6 +311,19 @@ export class QuotationPdfService {
         doc.y = y + 110
         doc.fillColor(primary).font('Helvetica-Bold').fontSize(11).text('Notes', 48, doc.y)
         doc.fillColor('#334155').font('Helvetica').fontSize(10).text(input.notes, 48, doc.y + 4, { width: contentW })
+      }
+
+      // ── SELECTED COMPANY ATTACHMENT PAGES (IN EXACT USER ORDER) ──
+      if (Array.isArray(input.attachmentPages) && input.attachmentPages.length > 0) {
+        for (const page of input.attachmentPages) {
+          if (!page?.buffer?.length) continue
+          try {
+            doc.addPage({ size: 'A4', margin: 0 })
+            doc.image(page.buffer, 0, 0, { fit: [pageW, pageH], align: 'center', valign: 'center' })
+          } catch (err: any) {
+            this.logger.warn(`Skipping attachment page ${page.title}: ${err?.message || err}`)
+          }
+        }
       }
 
       // ── TERMS & CONDITIONS PAGE ──────────────────────────────────

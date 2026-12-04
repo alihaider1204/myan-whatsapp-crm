@@ -6,7 +6,7 @@ import { MessagesService } from '../messages/messages.service'
 import { NotificationsService } from '../notifications/notifications.service'
 import { EmailService } from '../email/email.service'
 import { MailboxService } from '../mailbox/mailbox.service'
-import { QuotationPdfService, QuotationPdfItem } from './quotation-pdf.service'
+import { QuotationPdfService, QuotationPdfItem, QuotationPdfAttachmentPage } from './quotation-pdf.service'
 import { buildPaginatedResult, paginate } from '../../common/utils/pagination.util'
 import { optionalDate, optionalNumber, optionalString, requiredString } from '../../common/utils/pick.util'
 import { escapeHtml } from '../../common/utils/html.util'
@@ -61,9 +61,12 @@ export class QuotationsService {
   // ── Company Quotation Template ───────────────────────────────────
 
   async getTemplate(orgId: string) {
-    const existing = await this.prisma.quotationTemplate.findUnique({ where: { orgId } })
-    if (existing) return existing
-    const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { name: true, website: true } })
+    const [existing, org] = await Promise.all([
+      this.prisma.quotationTemplate.findUnique({ where: { orgId } }),
+      this.prisma.organization.findUnique({ where: { id: orgId }, select: { name: true, website: true, currency: true } }),
+    ])
+    const currency = org?.currency || 'AED'
+    if (existing) return { ...existing, currency }
     return {
       id: null,
       orgId,
@@ -78,13 +81,18 @@ export class QuotationsService {
       backCoverTitle: 'Thank You for Your Business',
       backCoverContact: org?.website || '',
       footerText: `${org?.name || 'Company'} · Commercial Quotation`,
+      currency,
     }
   }
 
   async upsertTemplate(orgId: string, body: any) {
-    const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } })
+    const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { name: true, currency: true } })
     const primaryColor = body?.primaryColor && HEX_COLOR.test(String(body.primaryColor)) ? String(body.primaryColor) : '#0F172A'
     const accentColor = body?.accentColor && HEX_COLOR.test(String(body.accentColor)) ? String(body.accentColor) : '#D97706'
+    const requestedCurrency = optionalString(body?.currency, 10)?.toUpperCase()
+    if (requestedCurrency && /^[A-Z]{3}$/.test(requestedCurrency) && requestedCurrency !== org?.currency && this.prisma.organization?.update) {
+      await this.prisma.organization.update({ where: { id: orgId }, data: { currency: requestedCurrency } })
+    }
     const data = {
       companyDisplayName: optionalString(body?.companyDisplayName, 160) || org?.name || 'Company',
       tagline: optionalString(body?.tagline, 200) ?? null,
@@ -98,11 +106,87 @@ export class QuotationsService {
       backCoverContact: optionalString(body?.backCoverContact, 1000) ?? null,
       footerText: optionalString(body?.footerText, 240) ?? null,
     }
-    return this.prisma.quotationTemplate.upsert({
+    const saved = await this.prisma.quotationTemplate.upsert({
       where: { orgId },
       create: { orgId, ...data },
       update: data,
     })
+    return { ...saved, currency: requestedCurrency || org?.currency || 'AED' }
+  }
+
+  // ── Per-Company PDF Attachment Pages (Page Pictures) ─────────────
+
+  async listAttachmentPages(orgId: string) {
+    const pages = await this.prisma.quotationAttachmentPage.findMany({
+      where: { orgId },
+      select: { id: true, orgId: true, title: true, mimeType: true, size: true, sortOrder: true, createdAt: true },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    })
+    return pages
+  }
+
+  async getAttachmentPageImage(orgId: string, id: string) {
+    const page = await this.prisma.quotationAttachmentPage.findFirst({
+      where: { id, orgId },
+      select: { id: true, mimeType: true, data: true },
+    })
+    if (!page) throw new NotFoundException('Attachment page not found')
+    return { ...page, data: Buffer.from(page.data) }
+  }
+
+  async uploadAttachmentPage(orgId: string, file: Express.Multer.File | undefined, title?: string) {
+    if (!file?.buffer?.length) throw new BadRequestException('Please select an image file to upload')
+    if (file.size > 10 * 1024 * 1024) throw new BadRequestException('Page image must be under 10 MB')
+    const mime = (file.mimetype || '').toLowerCase().split(';')[0].trim()
+    if (!['image/jpeg', 'image/jpg', 'image/png'].includes(mime)) {
+      throw new BadRequestException('Only PNG and JPG/JPEG page images are supported for PDF embedding')
+    }
+    const count = await this.prisma.quotationAttachmentPage.count({ where: { orgId } })
+    const cleanName = (title || file.originalname || `Page ${count + 1}`).replace(/\.[^.]+$/, '').trim().slice(0, 120) || `Page ${count + 1}`
+    const created = await this.prisma.quotationAttachmentPage.create({
+      data: {
+        orgId,
+        title: cleanName,
+        mimeType: mime === 'image/jpg' ? 'image/jpeg' : mime,
+        size: file.size,
+        data: file.buffer,
+        sortOrder: count,
+      },
+      select: { id: true, orgId: true, title: true, mimeType: true, size: true, sortOrder: true, createdAt: true },
+    })
+    return created
+  }
+
+  async deleteAttachmentPage(orgId: string, id: string) {
+    const res = await this.prisma.quotationAttachmentPage.deleteMany({ where: { id, orgId } })
+    if (!res.count) throw new NotFoundException('Attachment page not found')
+    return { message: 'Attachment page deleted' }
+  }
+
+  private async resolveAttachmentPages(orgId: string, rawIds: unknown): Promise<{ ids: string[]; pages: QuotationPdfAttachmentPage[] }> {
+    if (!Array.isArray(rawIds) || !rawIds.length) return { ids: [], pages: [] }
+    if (!this.prisma.quotationAttachmentPage?.findMany) return { ids: [], pages: [] }
+    const requestedIds = [...new Set(rawIds.map(v => String(v || '').trim()).filter(Boolean))].slice(0, 30)
+    if (!requestedIds.length) return { ids: [], pages: [] }
+    const rows = await this.prisma.quotationAttachmentPage.findMany({
+      where: { orgId, id: { in: requestedIds } },
+      select: { id: true, title: true, mimeType: true, data: true },
+    })
+    const byId = new Map(rows.map(r => [r.id, r]))
+    const orderedIds: string[] = []
+    const pages: QuotationPdfAttachmentPage[] = []
+    for (const id of requestedIds) {
+      const row = byId.get(id)
+      if (!row) continue
+      orderedIds.push(row.id)
+      pages.push({
+        id: row.id,
+        title: row.title,
+        mimeType: row.mimeType,
+        buffer: Buffer.from(row.data),
+      })
+    }
+    return { ids: orderedIds, pages }
   }
 
   // ── Product / Machine Catalog ────────────────────────────────────
@@ -296,7 +380,13 @@ export class QuotationsService {
     return `${basePrefix}${String(maxSeq + 1).padStart(4, '0')}`
   }
 
-  private async generateAndStorePdf(orgId: string, quotation: any, revisionNumber: number, items: QuotationPdfItem[]) {
+  private async generateAndStorePdf(
+    orgId: string,
+    quotation: any,
+    revisionNumber: number,
+    items: QuotationPdfItem[],
+    attachmentPages: QuotationPdfAttachmentPage[] = [],
+  ) {
     const [template, creator] = await Promise.all([
       this.getTemplate(orgId),
       this.prisma.user.findUnique({ where: { id: quotation.createdById }, select: { firstName: true, lastName: true } }),
@@ -316,6 +406,7 @@ export class QuotationsService {
       preparedBy: creator ? `${creator.firstName} ${creator.lastName}`.trim() : null,
       template,
       items,
+      attachmentPages,
     })
     const fileName = `${quotation.quoteNumber}-Rev${revisionNumber}.pdf`
     const stored = await this.media.store(orgId, buffer, 'application/pdf', fileName)
@@ -432,14 +523,16 @@ export class QuotationsService {
 
     const quoteNumber = await this.nextQuoteNumber(orgId)
     const validUntil = optionalDate(body?.validUntil) ?? new Date(Date.now() + 15 * 86400_000)
-    const currency = optionalString(body?.currency, 10) || org?.currency || 'AED'
+    const currency = (optionalString(body?.currency, 10) || org?.currency || 'AED').toUpperCase()
     const notes = optionalString(body?.notes, 5000) ?? null
+    const { ids: attachmentPageIds, pages: attachmentPages } = await this.resolveAttachmentPages(orgId, body?.attachmentPageIds)
 
     const pdfResult = await this.generateAndStorePdf(
       orgId,
       { quoteNumber, createdById: userId, createdAt: new Date(), validUntil, currency, subtotal, discountPercent, discountAmount, total, notes, contact },
       1,
       items,
+      attachmentPages,
     )
 
     const created = await this.prisma.quotation.create({
@@ -463,6 +556,7 @@ export class QuotationsService {
         notes,
         currentRevision: 1,
         items: items as any,
+        attachmentPageIds,
         pdfStorageKey: pdfResult.storageKey,
         pdfUrl: pdfResult.url,
         revisions: {
@@ -477,6 +571,7 @@ export class QuotationsService {
             totalCost,
             profitMargin,
             notes,
+            attachmentPageIds,
             pdfStorageKey: pdfResult.storageKey,
             pdfUrl: pdfResult.url,
             createdById: userId,
@@ -510,20 +605,25 @@ export class QuotationsService {
     )
     const approval = await this.resolveApprovalState(orgId, userId, discountPercent)
     const nextRev = existing.currentRevision + 1
+    const currency = (optionalString(body?.currency, 10) || existing.currency || 'AED').toUpperCase()
     const validUntil = body?.validUntil !== undefined ? (optionalDate(body.validUntil) ?? null) : existing.validUntil
     const notes = body?.notes !== undefined ? (optionalString(body.notes, 5000) ?? null) : existing.notes
+    const rawPageIds = body?.attachmentPageIds !== undefined ? body.attachmentPageIds : existing.attachmentPageIds
+    const { ids: attachmentPageIds, pages: attachmentPages } = await this.resolveAttachmentPages(orgId, rawPageIds)
 
     const pdfResult = await this.generateAndStorePdf(
       orgId,
-      { ...existing, validUntil, subtotal, discountPercent, discountAmount, total, notes },
+      { ...existing, currency, validUntil, subtotal, discountPercent, discountAmount, total, notes },
       nextRev,
       items,
+      attachmentPages,
     )
 
     const updated = await this.prisma.quotation.update({
       where: { id },
       data: {
         status: approval.requiresApproval ? 'PENDING_APPROVAL' : 'DRAFT',
+        currency,
         subtotal,
         discountPercent,
         discountAmount,
@@ -539,6 +639,7 @@ export class QuotationsService {
         notes,
         currentRevision: nextRev,
         items: items as any,
+        attachmentPageIds,
         pdfStorageKey: pdfResult.storageKey,
         pdfUrl: pdfResult.url,
         revisions: {
@@ -553,6 +654,7 @@ export class QuotationsService {
             totalCost,
             profitMargin,
             notes,
+            attachmentPageIds,
             pdfStorageKey: pdfResult.storageKey,
             pdfUrl: pdfResult.url,
             createdById: userId,
@@ -676,11 +778,13 @@ export class QuotationsService {
       totalCost,
     )
     const nextRev = q.currentRevision + 1
+    const { ids: attachmentPageIds, pages: attachmentPages } = await this.resolveAttachmentPages(q.orgId, q.attachmentPageIds)
     const pdfResult = await this.generateAndStorePdf(
       q.orgId,
       { ...q, subtotal, discountPercent, discountAmount, total },
       nextRev,
       items,
+      attachmentPages,
     )
 
     const updated = await this.prisma.quotation.update({
@@ -713,6 +817,7 @@ export class QuotationsService {
             totalCost,
             profitMargin,
             notes: note || q.notes,
+            attachmentPageIds,
             pdfStorageKey: pdfResult.storageKey,
             pdfUrl: pdfResult.url,
             createdById: ceoUserId,
@@ -759,7 +864,9 @@ export class QuotationsService {
       }
     }
     const items = (rev ? rev.items : q.items) as unknown as QuotationPdfItem[]
-    const rendered = await this.generateAndStorePdf(orgId, { ...q, ...(rev || {}) }, revNum, items)
+    const pageIds = rev ? rev.attachmentPageIds : q.attachmentPageIds
+    const { pages: attachmentPages } = await this.resolveAttachmentPages(orgId, pageIds)
+    const rendered = await this.generateAndStorePdf(orgId, { ...q, ...(rev || {}) }, revNum, items, attachmentPages)
     return { buffer: rendered.buffer, fileName }
   }
 

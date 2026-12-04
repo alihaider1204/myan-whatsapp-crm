@@ -1,15 +1,15 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileText, Plus, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X } from 'lucide-react'
+import { FileText, Plus, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X, Images, Upload } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import { useContacts } from '@/hooks/useContacts'
 import { useOrg } from '@/hooks/useOrg'
 import { useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
 import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatDate, formatMoney } from '@/components/ui'
-import type { Paginated, ProductItem, ProductSpec, QuotationRecord, QuotationTemplateConfig } from '@/types/api'
+import type { Paginated, ProductItem, ProductSpec, QuotationAttachmentPage, QuotationRecord, QuotationTemplateConfig } from '@/types/api'
 
 const STATUS_COLORS: Record<string, string> = {
   DRAFT: '#64748B',
@@ -17,6 +17,94 @@ const STATUS_COLORS: Record<string, string> = {
   APPROVED: '#16A34A',
   REJECTED: '#DC2626',
   SENT: '#2563EB',
+}
+
+const CURRENCY_OPTIONS = [
+  { code: 'AED', label: 'AED — UAE Dirham (Dubai / UAE)' },
+  { code: 'PKR', label: 'PKR — Pakistani Rupee (Pakistan)' },
+  { code: 'OMR', label: 'OMR — Omani Rial (Oman)' },
+  { code: 'SAR', label: 'SAR — Saudi Riyal (Saudi Arabia)' },
+  { code: 'USD', label: 'USD — US Dollar' },
+  { code: 'EUR', label: 'EUR — Euro' },
+  { code: 'GBP', label: 'GBP — British Pound' },
+  { code: 'QAR', label: 'QAR — Qatari Riyal' },
+  { code: 'KWD', label: 'KWD — Kuwaiti Dinar' },
+  { code: 'BHD', label: 'BHD — Bahraini Dinar' },
+]
+
+const pageThumbCache = new Map<string, string>()
+
+async function normalizeImageForPdf(file: File): Promise<File> {
+  if (file.type === 'image/jpeg' || file.type === 'image/png') return file
+  const bitmap = await createImageBitmap(file)
+  const canvas = document.createElement('canvas')
+  canvas.width = bitmap.width
+  canvas.height = bitmap.height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return file
+  ctx.fillStyle = '#FFFFFF'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(bitmap, 0, 0)
+  const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92))
+  if (!blob) return file
+  const baseName = file.name.replace(/\.[^.]+$/, '') || 'page'
+  return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' })
+}
+
+function AttachmentPageThumb({ pageId, title, height = 140 }: { pageId: string; title: string; height?: number }) {
+  const [loaded, setLoaded] = useState<{ id: string; url: string } | null>(null)
+  const cached = pageThumbCache.get(pageId) ?? null
+  const src = cached || (loaded?.id === pageId ? loaded.url : null)
+
+  useEffect(() => {
+    if (pageThumbCache.has(pageId)) return
+    let active = true
+    api
+      .get<Blob>(`/quotations/pages/${pageId}/image`, { responseType: 'blob' })
+      .then(res => {
+        const url = URL.createObjectURL(res.data)
+        pageThumbCache.set(pageId, url)
+        if (active) setLoaded({ id: pageId, url })
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [pageId])
+
+  if (!src) {
+    return (
+      <div
+        style={{
+          height,
+          width: '100%',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'var(--bg-subtle)',
+          color: 'var(--text-tertiary)',
+          fontSize: 11,
+        }}
+      >
+        <Images size={18} />
+      </div>
+    )
+  }
+
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt={title}
+      style={{
+        width: '100%',
+        height,
+        objectFit: 'cover',
+        display: 'block',
+        background: '#fff',
+      }}
+    />
+  )
 }
 
 async function openQuotationPdf(quotationId: string, quoteNumber: string, rev?: number) {
@@ -41,15 +129,16 @@ export default function Quotations() {
   const isManager = useHasRole('MANAGER')
   const { data: org } = useOrg()
   const currency = org?.currency || 'AED'
-  const [tab, setTab] = useState<'quotes' | 'approvals' | 'products' | 'template'>('quotes')
+  const orgName = org?.name || 'Company'
+  const [tab, setTab] = useState<'quotes' | 'approvals' | 'products' | 'pages' | 'template'>('quotes')
 
   return (
     <div className="page">
       <PageHeader
         title="Quotations & Catalog"
-        subtitle="Generate branded multi-page PDF quotations with machine specs, pricing, terms, and revision history."
+        subtitle={`Create branded PDF quotations in ${currency} with numbered company attachment pages, pricing, discounts, and revision history.`}
       />
-      <div className="tabs-line" role="tablist" style={{ marginBottom: 18 }}>
+      <div className="tabs-line" role="tablist" style={{ marginBottom: 18, overflowX: 'auto' }}>
         <button type="button" role="tab" aria-selected={tab === 'quotes'} className={`tab-line${tab === 'quotes' ? ' active' : ''}`} onClick={() => setTab('quotes')}>
           <FileText size={14} /> Quotations
         </button>
@@ -61,6 +150,9 @@ export default function Quotations() {
         <button type="button" role="tab" aria-selected={tab === 'products'} className={`tab-line${tab === 'products' ? ' active' : ''}`} onClick={() => setTab('products')}>
           <Package size={14} /> Equipment Catalog
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'pages'} className={`tab-line${tab === 'pages' ? ' active' : ''}`} onClick={() => setTab('pages')}>
+          <Images size={14} /> Attachment Pages
+        </button>
         {isAdmin && (
           <button type="button" role="tab" aria-selected={tab === 'template'} className={`tab-line${tab === 'template' ? ' active' : ''}`} onClick={() => setTab('template')}>
             <Palette size={14} /> Company PDF Template
@@ -68,9 +160,10 @@ export default function Quotations() {
         )}
       </div>
 
-      {tab === 'quotes' && <QuotationsTab currency={currency} isAdmin={isAdmin} isManager={isManager} />}
+      {tab === 'quotes' && <QuotationsTab currency={currency} orgName={orgName} isManager={isManager} />}
       {tab === 'approvals' && isOwner && <ApprovalsTab />}
       {tab === 'products' && <ProductsTab currency={currency} isAdmin={isAdmin} isManager={isManager} />}
+      {tab === 'pages' && <AttachmentPagesTab orgName={orgName} currency={currency} isManager={isManager} />}
       {tab === 'template' && isAdmin && <TemplateTab />}
     </div>
   )
@@ -117,6 +210,7 @@ function ApprovalsTab() {
                 <div style={{ fontWeight: 700, fontSize: 15, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <span>{q.quoteNumber}</span>
                   <Badge color="#D97706">Rev {q.currentRevision}</Badge>
+                  <Badge color="#64748B">{q.currency}</Badge>
                 </div>
                 <div className="text-xs text-secondary" style={{ marginTop: 3 }}>
                   {q.org?.name || 'Company'} · Salesman: {q.createdBy ? `${q.createdBy.firstName} ${q.createdBy.lastName}` : '—'} · Customer: {q.contact?.name || q.contact?.phone || '—'}
@@ -129,8 +223,8 @@ function ApprovalsTab() {
             </div>
             <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 10, padding: '8px 12px', borderRadius: 8, background: 'var(--bg-subtle)' }} className="text-xs tabular">
               <span>Subtotal: <strong>{formatMoney(q.subtotal, q.currency)}</strong></span>
-              <span>Cost: <strong>{q.totalCost != null ? formatMoney(q.totalCost, q.currency) : '—'}</strong></span>
-              <span>Profit Margin: <strong style={{ color: (q.profitMargin ?? 0) >= 0 ? '#16A34A' : '#DC2626' }}>{q.profitMargin != null ? formatMoney(q.profitMargin, q.currency) : '—'}</strong></span>
+              <span>Discount: <strong>{q.discountPercent}% (-{formatMoney(q.discountAmount, q.currency)})</strong></span>
+              <span>Grand Total: <strong>{formatMoney(q.total, q.currency)}</strong></span>
             </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
               <Button variant="primary" size="sm" loading={decide.isPending} onClick={() => decide.mutate({ id: q.id, payload: { action: 'APPROVE' } })}>
@@ -139,7 +233,7 @@ function ApprovalsTab() {
               <Button size="sm" onClick={() => { setReviseTarget(q); setRevisedDiscount(String(q.discountPercent)); setNote('') }}>
                 <Edit size={14} /> Revise Price / Discount
               </Button>
-              <Button size="sm" variant="danger" loading={decide.isPending} onClick={() => { setRejectTarget(q); setNote('Discount exceeds margin policy') }}>
+              <Button size="sm" variant="danger" loading={decide.isPending} onClick={() => { setRejectTarget(q); setNote('Discount exceeds policy limit') }}>
                 <X size={14} /> Reject
               </Button>
             </div>
@@ -186,7 +280,7 @@ function ApprovalsTab() {
             <Button
               variant="danger"
               loading={decide.isPending}
-              onClick={() => rejectTarget && decide.mutate({ id: rejectTarget.id, payload: { action: 'REJECT', note: note.trim() || 'Discount exceeds margin policy' } })}
+              onClick={() => rejectTarget && decide.mutate({ id: rejectTarget.id, payload: { action: 'REJECT', note: note.trim() || 'Discount exceeds policy limit' } })}
             >
               Confirm Rejection
             </Button>
@@ -195,7 +289,7 @@ function ApprovalsTab() {
       >
         {rejectTarget && (
           <Field label="Rejection Reason (sent to salesman)" hint={`Requested ${rejectTarget.discountPercent}% discount (${formatMoney(rejectTarget.total, rejectTarget.currency)})`}>
-            <textarea className="input" rows={3} value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. Margin too low — resubmit at max 8% discount." autoFocus />
+            <textarea className="input" rows={3} value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. Discount too high — resubmit at max 8% discount." autoFocus />
           </Field>
         )}
       </Modal>
@@ -203,7 +297,7 @@ function ApprovalsTab() {
   )
 }
 
-function QuotationsTab({ currency, isAdmin, isManager }: { currency: string; isAdmin: boolean; isManager: boolean }) {
+function QuotationsTab({ currency, orgName, isManager }: { currency: string; orgName: string; isManager: boolean }) {
   const qc = useQueryClient()
   const { data, isLoading } = useQuery({
     queryKey: ['quotations'],
@@ -212,6 +306,10 @@ function QuotationsTab({ currency, isAdmin, isManager }: { currency: string; isA
   const { data: productsRes } = useQuery({
     queryKey: ['quotation-products'],
     queryFn: () => api.get<Paginated<ProductItem>>('/quotations/products', { params: { limit: 100 } }).then(r => r.data),
+  })
+  const { data: pages = [] } = useQuery({
+    queryKey: ['quotation-pages'],
+    queryFn: () => api.get<QuotationAttachmentPage[]>('/quotations/pages').then(r => r.data),
   })
   const { data: contactsRes } = useContacts({ limit: 100 })
 
@@ -246,14 +344,16 @@ function QuotationsTab({ currency, isAdmin, isManager }: { currency: string; isA
 
   return (
     <>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-        <div className="text-sm text-secondary">{data?.total ?? 0} quotations</div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+        <div className="text-sm text-secondary">
+          {data?.total ?? 0} quotations · Active company: <strong>{orgName}</strong> ({currency})
+        </div>
         <Button variant="primary" onClick={() => setBuilder({ mode: 'new' })}><Plus size={15} /> New quotation</Button>
       </div>
       {isLoading ? (
         <Loading />
       ) : !rows.length ? (
-        <EmptyState icon={<FileText size={20} />} title="No quotations yet" description="Create a multi-page PDF quotation from your equipment catalog." />
+        <EmptyState icon={<FileText size={20} />} title="No quotations yet" description="Create a multi-page PDF quotation from your equipment catalog and company attachment pages." />
       ) : (
         <div className="card">
           <div className="table-wrap">
@@ -264,60 +364,65 @@ function QuotationsTab({ currency, isAdmin, isManager }: { currency: string; isA
                   <th>Customer</th>
                   <th>Status</th>
                   <th>Total</th>
-                  {isAdmin && <th>Margin</th>}
+                  <th>Attached Pages</th>
                   <th style={{ textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map(q => (
-                  <tr key={q.id}>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      <div style={{ fontWeight: 600 }}>{q.quoteNumber}</div>
-                      <div className="text-xs text-secondary">Rev {q.currentRevision} · {formatDate(q.createdAt)}</div>
-                    </td>
-                    <td style={{ maxWidth: 180 }} className="truncate" title={q.contact?.name || q.contact?.phone || '—'}>{q.contact?.name || q.contact?.phone || '—'}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}><Badge color={STATUS_COLORS[q.status] || '#64748B'}>{q.status.replace('_', ' ')}</Badge></td>
-                    <td className="tabular" style={{ whiteSpace: 'nowrap' }}>
-                      <div>{formatMoney(q.total, q.currency)}</div>
-                      {q.discountPercent > 0 && <div className="text-xs text-secondary">-{q.discountPercent}% disc.</div>}
-                    </td>
-                    {isAdmin && (
-                      <td className="tabular text-secondary" style={{ whiteSpace: 'nowrap' }}>
-                        {q.profitMargin != null ? formatMoney(q.profitMargin, q.currency) : '—'}
+                {rows.map(q => {
+                  const attachedCount = Array.isArray(q.attachmentPageIds) ? q.attachmentPageIds.length : 0
+                  return (
+                    <tr key={q.id}>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <div style={{ fontWeight: 600 }}>{q.quoteNumber}</div>
+                        <div className="text-xs text-secondary">Rev {q.currentRevision} · {formatDate(q.createdAt)}</div>
                       </td>
-                    )}
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      <div className="table-actions" style={{ justifyContent: 'flex-end', gap: 3 }}>
-                        <Button size="sm" loading={downloadingId === q.id} onClick={() => handleDownload(q)} title="Download PDF">
-                          <Download size={13} /> PDF
-                        </Button>
-                        {q.status !== 'PENDING_APPROVAL' && q.status !== 'REJECTED' && (
-                          <Button size="sm" onClick={() => setSendTarget(q)} title="Send PDF via WhatsApp or Email">
-                            <Send size={13} />
+                      <td style={{ maxWidth: 180 }} className="truncate" title={q.contact?.name || q.contact?.phone || '—'}>{q.contact?.name || q.contact?.phone || '—'}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}><Badge color={STATUS_COLORS[q.status] || '#64748B'}>{q.status.replace('_', ' ')}</Badge></td>
+                      <td className="tabular" style={{ whiteSpace: 'nowrap' }}>
+                        <div>{formatMoney(q.total, q.currency)}</div>
+                        {q.discountPercent > 0 && <div className="text-xs text-secondary">-{q.discountPercent}% disc.</div>}
+                      </td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        {attachedCount > 0 ? (
+                          <Badge color="#2563EB">+{attachedCount} {attachedCount === 1 ? 'page' : 'pages'}</Badge>
+                        ) : (
+                          <span className="text-xs text-tertiary">None</span>
+                        )}
+                      </td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <div className="table-actions" style={{ justifyContent: 'flex-end', gap: 3 }}>
+                          <Button size="sm" loading={downloadingId === q.id} onClick={() => handleDownload(q)} title="Download PDF">
+                            <Download size={13} /> PDF
                           </Button>
-                        )}
-                        <button type="button" className="icon-btn" title="New revision" aria-label="New revision" onClick={() => setBuilder({ mode: 'revise', quote: q })}>
-                          <RefreshCw size={14} />
-                        </button>
-                        <button type="button" className="icon-btn" title="Revision history" aria-label="Revision history" onClick={() => setHistoryId(q.id)}>
-                          <History size={14} />
-                        </button>
-                        {isManager && (
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            style={{ color: 'var(--danger)' }}
-                            title="Delete"
-                            aria-label="Delete quotation"
-                            onClick={async () => (await confirmDialog({ title: 'Delete quotation?', confirmLabel: 'Delete', danger: true })) && del.mutate(q.id)}
-                          >
-                            <Trash2 size={14} />
+                          {q.status !== 'PENDING_APPROVAL' && q.status !== 'REJECTED' && (
+                            <Button size="sm" onClick={() => setSendTarget(q)} title="Send PDF via WhatsApp or Email">
+                              <Send size={13} />
+                            </Button>
+                          )}
+                          <button type="button" className="icon-btn" title="New revision" aria-label="New revision" onClick={() => setBuilder({ mode: 'revise', quote: q })}>
+                            <RefreshCw size={14} />
                           </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          <button type="button" className="icon-btn" title="Revision history" aria-label="Revision history" onClick={() => setHistoryId(q.id)}>
+                            <History size={14} />
+                          </button>
+                          {isManager && (
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              style={{ color: 'var(--danger)' }}
+                              title="Delete"
+                              aria-label="Delete quotation"
+                              onClick={async () => (await confirmDialog({ title: 'Delete quotation?', confirmLabel: 'Delete', danger: true })) && del.mutate(q.id)}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -328,14 +433,16 @@ function QuotationsTab({ currency, isAdmin, isManager }: { currency: string; isA
         <QuotationBuilderModal
           mode={builder.mode}
           quote={builder.mode === 'revise' ? builder.quote : undefined}
-          currency={currency}
+          defaultCurrency={currency}
+          orgName={orgName}
           products={products}
           contacts={contacts}
+          availablePages={pages}
           onClose={() => setBuilder(null)}
         />
       )}
 
-      {historyId && <RevisionHistoryModal id={historyId} isAdmin={isAdmin} onClose={() => setHistoryId(null)} />}
+      {historyId && <RevisionHistoryModal id={historyId} onClose={() => setHistoryId(null)} />}
       {sendTarget && <SendQuotationModal quote={sendTarget} onClose={() => setSendTarget(null)} />}
     </>
   )
@@ -417,26 +524,208 @@ function SendQuotationModal({ quote, onClose }: { quote: QuotationRecord; onClos
   )
 }
 
+function AttachmentPagePickerModal({
+  orgName,
+  pages,
+  initialSelectedIds,
+  onConfirm,
+  onClose,
+}: {
+  orgName: string
+  pages: QuotationAttachmentPage[]
+  initialSelectedIds: string[]
+  onConfirm: (orderedIds: string[]) => void
+  onClose: () => void
+}) {
+  const qc = useQueryClient()
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>(initialSelectedIds)
+  const [uploading, setUploading] = useState(false)
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]))
+  }
+
+  const handleUploadFiles = async (files: FileList | null) => {
+    if (!files?.length) return
+    setUploading(true)
+    const newlyUploadedIds: string[] = []
+    try {
+      for (const rawFile of Array.from(files)) {
+        const file = await normalizeImageForPdf(rawFile)
+        const fd = new FormData()
+        fd.append('file', file)
+        fd.append('title', rawFile.name.replace(/\.[^.]+$/, ''))
+        const res = await api.post<QuotationAttachmentPage>('/quotations/pages', fd, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        })
+        newlyUploadedIds.push(res.data.id)
+      }
+      await qc.invalidateQueries({ queryKey: ['quotation-pages'] })
+      if (newlyUploadedIds.length) {
+        setSelectedIds(prev => [...prev, ...newlyUploadedIds])
+        toast.success(`Uploaded ${newlyUploadedIds.length} page ${newlyUploadedIds.length === 1 ? 'picture' : 'pictures'}`)
+      }
+    } catch (e) {
+      toast.error(e, 'Upload failed')
+    } finally {
+      setUploading(false)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Select Attachment Pages — ${orgName}`}
+      description="Click page pictures in the exact order you want them added to the PDF (1, 2, 3, 4…), then click Add Selected Pages."
+      footer={
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              multiple
+              style={{ display: 'none' }}
+              onChange={e => handleUploadFiles(e.target.files)}
+            />
+            <Button size="sm" loading={uploading} onClick={() => fileInputRef.current?.click()}>
+              <Upload size={13} /> Upload Pages
+            </Button>
+            {selectedIds.length > 0 && (
+              <Button size="sm" variant="ghost" onClick={() => setSelectedIds([])}>
+                Clear ({selectedIds.length})
+              </Button>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Button onClick={onClose}>Cancel</Button>
+            <Button variant="primary" onClick={() => onConfirm(selectedIds)}>
+              Add Selected Pages ({selectedIds.length})
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      {!pages.length ? (
+        <EmptyState
+          icon={<Images size={22} />}
+          title="No attachment page pictures yet"
+          description={`Upload PDF page pictures for ${orgName}. Once uploaded, click them in order (1, 2, 3…) to attach them to any quotation.`}
+          action={
+            <Button variant="primary" loading={uploading} onClick={() => fileInputRef.current?.click()}>
+              <Upload size={14} /> Upload Page Pictures
+            </Button>
+          }
+        />
+      ) : (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(132px, 1fr))',
+            gap: 10,
+            maxHeight: 420,
+            overflowY: 'auto',
+            padding: 2,
+          }}
+        >
+          {pages.map(p => {
+            const orderIdx = selectedIds.indexOf(p.id)
+            const isSelected = orderIdx !== -1
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => toggleSelect(p.id)}
+                aria-pressed={isSelected}
+                data-page-id={p.id}
+                data-selected-order={isSelected ? orderIdx + 1 : ''}
+                style={{
+                  position: 'relative',
+                  padding: 0,
+                  textAlign: 'left',
+                  borderRadius: 10,
+                  overflow: 'hidden',
+                  cursor: 'pointer',
+                  background: 'var(--card)',
+                  border: isSelected ? '2.5px solid var(--primary)' : '1px solid var(--border)',
+                  boxShadow: isSelected ? '0 0 0 3px var(--ring)' : 'none',
+                  transition: 'border-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease',
+                }}
+              >
+                <AttachmentPageThumb pageId={p.id} title={p.title} height={155} />
+                <span
+                  aria-label={isSelected ? `Selected page number ${orderIdx + 1}` : 'Not selected'}
+                  style={{
+                    position: 'absolute',
+                    top: 8,
+                    right: 8,
+                    width: 26,
+                    height: 26,
+                    borderRadius: '50%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontWeight: 700,
+                    fontSize: 13,
+                    background: isSelected ? '#1877F2' : 'rgba(15, 23, 42, 0.45)',
+                    color: '#FFFFFF',
+                    border: '2px solid #FFFFFF',
+                    boxShadow: '0 2px 6px rgba(0,0,0,0.28)',
+                  }}
+                >
+                  {isSelected ? orderIdx + 1 : ''}
+                </span>
+                <div
+                  className="text-xs truncate"
+                  title={p.title}
+                  style={{
+                    padding: '6px 8px',
+                    fontWeight: isSelected ? 600 : 500,
+                    background: isSelected ? 'var(--bg-subtle)' : 'var(--card)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  {p.title}
+                </div>
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </Modal>
+  )
+}
+
 function QuotationBuilderModal({
   mode,
   quote,
-  currency,
+  defaultCurrency,
+  orgName,
   products,
   contacts,
+  availablePages,
   onClose,
 }: {
   mode: 'new' | 'revise'
   quote?: QuotationRecord
-  currency: string
+  defaultCurrency: string
+  orgName: string
   products: ProductItem[]
   contacts: Array<{ id: string; name: string | null; phone: string | null }>
+  availablePages: QuotationAttachmentPage[]
   onClose: () => void
 }) {
   const qc = useQueryClient()
   const [contactId, setContactId] = useState(quote?.contactId || '')
+  const [quoteCurrency, setQuoteCurrency] = useState(quote?.currency || defaultCurrency)
   const [discountPercent, setDiscountPercent] = useState(String(quote?.discountPercent ?? 0))
   const [validUntil, setValidUntil] = useState(quote?.validUntil ? quote.validUntil.slice(0, 10) : '')
   const [notes, setNotes] = useState(quote?.notes || '')
+  const [attachmentPageIds, setAttachmentPageIds] = useState<string[]>(quote?.attachmentPageIds || [])
+  const [pickerOpen, setPickerOpen] = useState(false)
   const [items, setItems] = useState<Array<{ productId: string; name: string; quantity: number; unitPrice: number }>>(() =>
     quote?.items?.length
       ? quote.items.map(i => ({ productId: i.productId || '', name: i.name, quantity: i.quantity, unitPrice: i.unitPrice }))
@@ -444,13 +733,17 @@ function QuotationBuilderModal({
   )
   const [error, setError] = useState<string | null>(null)
 
+  const pageById = new Map(availablePages.map(p => [p.id, p]))
+
   const save = useMutation({
     mutationFn: () => {
       const payload = {
         contactId: contactId || null,
+        currency: quoteCurrency,
         discountPercent: Number(discountPercent || 0),
         validUntil: validUntil ? new Date(`${validUntil}T23:59:59Z`).toISOString() : undefined,
         notes: notes || null,
+        attachmentPageIds,
         items: items.map(i => ({
           productId: i.productId || undefined,
           name: i.name,
@@ -462,10 +755,15 @@ function QuotationBuilderModal({
         ? api.post<QuotationRecord>('/quotations', payload).then(r => r.data)
         : api.post<QuotationRecord>(`/quotations/${quote!.id}/revisions`, payload).then(r => r.data)
     },
-    onSuccess: q => {
-      toast.success(mode === 'new' ? `Quotation ${q.quoteNumber} created` : `Saved Rev ${q.currentRevision}`)
+    onSuccess: async q => {
+      toast.success(mode === 'new' ? `Quotation ${q.quoteNumber} generated` : `Saved Rev ${q.currentRevision}`)
       qc.invalidateQueries({ queryKey: ['quotations'] })
       onClose()
+      try {
+        await openQuotationPdf(q.id, q.quoteNumber, q.currentRevision)
+      } catch {
+        // user can also download from the table
+      }
     },
     onError: e => setError(getErrorMessage(e)),
   })
@@ -480,79 +778,185 @@ function QuotationBuilderModal({
   }
 
   return (
-    <Modal
-      open
-      onClose={onClose}
-      title={mode === 'new' ? 'New commercial quotation' : `New revision for ${quote?.quoteNumber}`}
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>
-            {mode === 'new' ? 'Generate PDF & Save' : 'Create Revision & Regenerate PDF'}
-          </Button>
-        </>
-      }
-    >
-      <ErrorText>{error}</ErrorText>
-      {mode === 'new' && (
-        <Field label="Customer">
-          <select className="input" value={contactId} onChange={e => setContactId(e.target.value)}>
-            <option value="">Select customer…</option>
-            {contacts.map(c => (
-              <option key={c.id} value={c.id}>{c.name || c.phone || c.id}</option>
-            ))}
-          </select>
-        </Field>
-      )}
-      <div style={{ marginBottom: 12 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-          <span className="text-xs" style={{ fontWeight: 600 }}>Equipment / Line Items</span>
-          <Button size="sm" onClick={() => setItems(prev => [...prev, { productId: '', name: '', quantity: 1, unitPrice: 0 }])}>
-            <Plus size={12} /> Add item
-          </Button>
-        </div>
-        {items.map((row, idx) => (
-          <div key={idx} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border)', marginBottom: 8, display: 'grid', gap: 6 }}>
-            <div className="form-row" style={{ gap: 6 }}>
-              <select className="input" value={row.productId} onChange={e => pickProduct(idx, e.target.value)}>
-                <option value="">Custom item…</option>
-                {products.map(p => (
-                  <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>
+    <>
+      <Modal
+        open
+        onClose={onClose}
+        title={mode === 'new' ? `New quotation — ${orgName}` : `New revision for ${quote?.quoteNumber}`}
+        footer={
+          <>
+            <Button onClick={onClose}>Cancel</Button>
+            <Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>
+              {mode === 'new' ? 'Generate PDF' : 'Create Revision & Generate PDF'}
+            </Button>
+          </>
+        }
+      >
+        <ErrorText>{error}</ErrorText>
+        <div className="form-row">
+          {mode === 'new' && (
+            <Field label="Customer">
+              <select className="input" value={contactId} onChange={e => setContactId(e.target.value)}>
+                <option value="">Select customer…</option>
+                {contacts.map(c => (
+                  <option key={c.id} value={c.id}>{c.name || c.phone || c.id}</option>
                 ))}
               </select>
-              <input className="input" placeholder="Item name" value={row.name} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))} />
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr 32px', gap: 6, alignItems: 'center' }}>
-              <input className="input tabular" type="number" min={1} placeholder="Qty" value={row.quantity} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, quantity: Number(e.target.value) } : x)))} />
-              <input className="input tabular" type="number" min={0} step="0.01" placeholder={`Unit Price (${currency})`} value={row.unitPrice} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, unitPrice: Number(e.target.value) } : x)))} />
-              <button type="button" className="icon-btn" disabled={items.length === 1} onClick={() => setItems(prev => prev.filter((_, i) => i !== idx))}>
-                <Trash2 size={13} />
-              </button>
-            </div>
+            </Field>
+          )}
+          <Field label="Currency">
+            <select className="input" value={quoteCurrency} aria-label="Quotation currency" onChange={e => setQuoteCurrency(e.target.value)}>
+              {CURRENCY_OPTIONS.map(c => (
+                <option key={c.code} value={c.code}>{c.label}</option>
+              ))}
+            </select>
+          </Field>
+        </div>
+
+        <div style={{ marginBottom: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <span className="text-xs" style={{ fontWeight: 600 }}>Products from Price List</span>
+            <Button size="sm" onClick={() => setItems(prev => [...prev, { productId: '', name: '', quantity: 1, unitPrice: 0 }])}>
+              <Plus size={12} /> Add item
+            </Button>
           </div>
-        ))}
-      </div>
-      <div className="form-row">
-        <Field label="Discount (%)">
-          <input className="input tabular" type="number" min={0} max={100} step="0.5" value={discountPercent} onChange={e => setDiscountPercent(e.target.value)} />
+          {items.map((row, idx) => (
+            <div key={idx} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border)', marginBottom: 8, display: 'grid', gap: 6 }}>
+              <div className="form-row" style={{ gap: 6 }}>
+                <select className="input" value={row.productId} onChange={e => pickProduct(idx, e.target.value)}>
+                  <option value="">Select product…</option>
+                  {products.map(p => (
+                    <option key={p.id} value={p.id}>{p.sku} — {p.name} ({formatMoney(p.sellingPrice, p.currency)})</option>
+                  ))}
+                </select>
+                <input className="input" placeholder="Product / Item name" value={row.name} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))} />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr 32px', gap: 6, alignItems: 'center' }}>
+                <input className="input tabular" type="number" min={1} placeholder="Qty" value={row.quantity} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, quantity: Number(e.target.value) } : x)))} />
+                <input className="input tabular" type="number" min={0} step="0.01" placeholder={`Price (${quoteCurrency})`} value={row.unitPrice} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, unitPrice: Number(e.target.value) } : x)))} />
+                <button type="button" className="icon-btn" disabled={items.length === 1} onClick={() => setItems(prev => prev.filter((_, i) => i !== idx))}>
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="form-row">
+          <Field label="Discount (%)">
+            <input className="input tabular" type="number" min={0} max={100} step="0.5" value={discountPercent} onChange={e => setDiscountPercent(e.target.value)} />
+          </Field>
+          <Field label="Valid Until">
+            <input className="input" type="date" value={validUntil} onChange={e => setValidUntil(e.target.value)} />
+          </Field>
+        </div>
+
+        <div style={{ marginBottom: 12, padding: 10, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg-subtle)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div>
+              <div className="text-xs" style={{ fontWeight: 600 }}>Attachment Pages ({attachmentPageIds.length} selected)</div>
+              <div className="text-xs text-secondary">Click pages in order (1, 2, 3, 4…) to include them inside the generated PDF.</div>
+            </div>
+            <Button size="sm" variant="secondary" onClick={() => setPickerOpen(true)}>
+              <Images size={13} /> {attachmentPageIds.length ? `Edit Pages (${attachmentPageIds.length})` : 'Select Attachment Pages'}
+            </Button>
+          </div>
+          {attachmentPageIds.length > 0 && (
+            <div style={{ display: 'flex', gap: 8, overflowX: 'auto', marginTop: 10, paddingBottom: 2 }}>
+              {attachmentPageIds.map((pid, idx) => {
+                const p = pageById.get(pid)
+                return (
+                  <div
+                    key={pid}
+                    style={{
+                      position: 'relative',
+                      width: 74,
+                      flexShrink: 0,
+                      borderRadius: 8,
+                      overflow: 'hidden',
+                      border: '1.5px solid var(--primary)',
+                      background: 'var(--card)',
+                    }}
+                  >
+                    <AttachmentPageThumb pageId={pid} title={p?.title || `Page ${idx + 1}`} height={88} />
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: 4,
+                        left: 4,
+                        width: 20,
+                        height: 20,
+                        borderRadius: '50%',
+                        background: '#1877F2',
+                        color: '#fff',
+                        fontSize: 11,
+                        fontWeight: 700,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        border: '1.5px solid #fff',
+                      }}
+                    >
+                      {idx + 1}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remove page ${idx + 1}`}
+                      onClick={() => setAttachmentPageIds(prev => prev.filter(x => x !== pid))}
+                      style={{
+                        position: 'absolute',
+                        top: 4,
+                        right: 4,
+                        width: 18,
+                        height: 18,
+                        borderRadius: '50%',
+                        background: 'rgba(15,23,42,0.75)',
+                        color: '#fff',
+                        border: 'none',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: 0,
+                      }}
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        <Field label="Notes">
+          <textarea className="input" rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Delivery schedule or special remarks…" />
         </Field>
-        <Field label="Valid Until">
-          <input className="input" type="date" value={validUntil} onChange={e => setValidUntil(e.target.value)} />
-        </Field>
-      </div>
-      <Field label="Notes">
-        <textarea className="input" rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Delivery schedule or special remarks…" />
-      </Field>
-      <div className="text-sm" style={{ textAlign: 'right', marginTop: 8 }}>
-        <div>Subtotal: <strong>{formatMoney(subtotal, currency)}</strong></div>
-        {disc > 0 && <div className="text-secondary">Discount: -{formatMoney(disc, currency)}</div>}
-        <div style={{ fontSize: 15, marginTop: 4 }}>Grand Total: <strong>{formatMoney(total, currency)}</strong></div>
-      </div>
-    </Modal>
+        <div className="text-sm" style={{ textAlign: 'right', marginTop: 8 }}>
+          <div>Subtotal: <strong>{formatMoney(subtotal, quoteCurrency)}</strong></div>
+          {disc > 0 && <div className="text-secondary">Discount: -{formatMoney(disc, quoteCurrency)}</div>}
+          <div style={{ fontSize: 15, marginTop: 4 }}>Grand Total: <strong>{formatMoney(total, quoteCurrency)}</strong></div>
+        </div>
+      </Modal>
+
+      {pickerOpen && (
+        <AttachmentPagePickerModal
+          orgName={orgName}
+          pages={availablePages}
+          initialSelectedIds={attachmentPageIds}
+          onConfirm={orderedIds => {
+            setAttachmentPageIds(orderedIds)
+            setPickerOpen(false)
+            toast.success(`${orderedIds.length} ${orderedIds.length === 1 ? 'page' : 'pages'} added to quotation`)
+          }}
+          onClose={() => setPickerOpen(false)}
+        />
+      )}
+    </>
   )
 }
 
-function RevisionHistoryModal({ id, isAdmin, onClose }: { id: string; isAdmin: boolean; onClose: () => void }) {
+function RevisionHistoryModal({ id, onClose }: { id: string; onClose: () => void }) {
   const { data, isLoading } = useQuery({
     queryKey: ['quotation', id],
     queryFn: () => api.get<QuotationRecord>(`/quotations/${id}`).then(r => r.data),
@@ -570,7 +974,6 @@ function RevisionHistoryModal({ id, isAdmin, onClose }: { id: string; isAdmin: b
                 <div className="text-xs text-secondary">
                   Total: {formatMoney(rev.total, data.currency)}
                   {rev.discountPercent > 0 ? ` · ${rev.discountPercent}% discount` : ''}
-                  {isAdmin && rev.profitMargin != null ? ` · Margin: ${formatMoney(rev.profitMargin, data.currency)}` : ''}
                   {' · '}{formatDate(rev.createdAt)}
                 </div>
               </div>
@@ -605,8 +1008,8 @@ function ProductsTab({ currency, isAdmin, isManager }: { currency: string; isAdm
   return (
     <>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-        <div className="text-sm text-secondary">{rows.length} machines / items in catalog</div>
-        {isManager && <Button variant="primary" onClick={() => setEditing('new')}><Plus size={15} /> Add equipment</Button>}
+        <div className="text-sm text-secondary">{rows.length} products in price list ({currency})</div>
+        {isManager && <Button variant="primary" onClick={() => setEditing('new')}><Plus size={15} /> Add product</Button>}
       </div>
       {isLoading ? (
         <Loading />
@@ -619,11 +1022,9 @@ function ProductsTab({ currency, isAdmin, isManager }: { currency: string; isAdm
               <thead>
                 <tr>
                   <th>SKU</th>
-                  <th>Equipment</th>
+                  <th>Product / Equipment</th>
                   <th>Category</th>
-                  <th>Selling Price</th>
-                  {isAdmin && <th>Purchase Cost</th>}
-                  {isAdmin && <th>Margin</th>}
+                  <th>Price</th>
                   <th style={{ textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
@@ -636,16 +1037,14 @@ function ProductsTab({ currency, isAdmin, isManager }: { currency: string; isAdm
                       <div className="text-xs text-secondary">{(p.specs || []).length} technical specs</div>
                     </td>
                     <td className="text-secondary">{p.category || '—'}</td>
-                    <td className="tabular">{formatMoney(p.sellingPrice, p.currency)}</td>
-                    {isAdmin && <td className="tabular text-secondary">{p.purchaseCost != null ? formatMoney(p.purchaseCost, p.currency) : '—'}</td>}
-                    {isAdmin && <td className="tabular">{p.profitMarginPercent != null ? `${p.profitMarginPercent}%` : '—'}</td>}
+                    <td className="tabular">{formatMoney(p.sellingPrice, p.currency || currency)}</td>
                     <td>
                       <div className="table-actions" style={{ justifyContent: 'flex-end' }}>
                         <Button
                           size="sm"
                           variant="secondary"
                           title="View equipment specifications"
-                          onClick={() => toast.info(`${p.name} (${p.sku}) — ${formatMoney(p.sellingPrice, p.currency)}${(p.specs || []).length ? ` · ${(p.specs || []).map(s => `${s.label}: ${s.value}`).join(', ')}` : ''}`)}
+                          onClick={() => toast.info(`${p.name} (${p.sku}) — ${formatMoney(p.sellingPrice, p.currency || currency)}${(p.specs || []).length ? ` · ${(p.specs || []).map(s => `${s.label}: ${s.value}`).join(', ')}` : ''}`)}
                         >
                           Specs
                         </Button>
@@ -670,12 +1069,12 @@ function ProductsTab({ currency, isAdmin, isManager }: { currency: string; isAdm
           </div>
         </div>
       )}
-      {editing && <ProductModal product={editing} currency={currency} isAdmin={isAdmin} onClose={() => setEditing(null)} />}
+      {editing && <ProductModal product={editing} currency={currency} onClose={() => setEditing(null)} />}
     </>
   )
 }
 
-function ProductModal({ product, currency, isAdmin, onClose }: { product: ProductItem | 'new'; currency: string; isAdmin: boolean; onClose: () => void }) {
+function ProductModal({ product, currency, onClose }: { product: ProductItem | 'new'; currency: string; onClose: () => void }) {
   const qc = useQueryClient()
   const isNew = product === 'new'
   const [sku, setSku] = useState(isNew ? '' : product.sku)
@@ -683,7 +1082,6 @@ function ProductModal({ product, currency, isAdmin, onClose }: { product: Produc
   const [category, setCategory] = useState(isNew ? '' : product.category || '')
   const [description, setDescription] = useState(isNew ? '' : product.description || '')
   const [sellingPrice, setSellingPrice] = useState(isNew ? '' : String(product.sellingPrice))
-  const [purchaseCost, setPurchaseCost] = useState(isNew ? '' : product.purchaseCost != null ? String(product.purchaseCost) : '')
   const [imageUrl, setImageUrl] = useState(isNew ? '' : product.imageUrls?.[0] || '')
   const [specs, setSpecs] = useState<ProductSpec[]>(isNew ? [{ label: '', value: '' }] : product.specs?.length ? product.specs : [{ label: '', value: '' }])
   const [error, setError] = useState<string | null>(null)
@@ -700,7 +1098,6 @@ function ProductModal({ product, currency, isAdmin, onClose }: { product: Produc
         imageUrls: imageUrl.trim() ? [imageUrl.trim()] : [],
         specs: specs.filter(s => s.label.trim() && s.value.trim()),
       }
-      if (isAdmin) payload.purchaseCost = purchaseCost === '' ? null : Number(purchaseCost)
       return isNew
         ? api.post('/quotations/products', payload).then(r => r.data)
         : api.patch(`/quotations/products/${product.id}`, payload).then(r => r.data)
@@ -717,7 +1114,7 @@ function ProductModal({ product, currency, isAdmin, onClose }: { product: Produc
     <Modal
       open
       onClose={onClose}
-      title={isNew ? 'Add equipment to catalog' : `Edit ${product.sku}`}
+      title={isNew ? 'Add product to price list' : `Edit ${product.sku}`}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -730,15 +1127,10 @@ function ProductModal({ product, currency, isAdmin, onClose }: { product: Produc
         <Field label="SKU"><input className="input" value={sku} onChange={e => setSku(e.target.value)} placeholder="EXC-210D" /></Field>
         <Field label="Category"><input className="input" value={category} onChange={e => setCategory(e.target.value)} placeholder="Earthmoving" /></Field>
       </div>
-      <Field label="Equipment Name"><input className="input" value={name} onChange={e => setName(e.target.value)} placeholder="21-Ton Hydraulic Excavator" /></Field>
-      <div className="form-row">
-        <Field label={`Selling Price (${currency})`}><input className="input tabular" type="number" min={0} step="0.01" value={sellingPrice} onChange={e => setSellingPrice(e.target.value)} /></Field>
-        {isAdmin && (
-          <Field label={`Purchase Cost (${currency})`} hint="Hidden from salesmen">
-            <input className="input tabular" type="number" min={0} step="0.01" value={purchaseCost} onChange={e => setPurchaseCost(e.target.value)} />
-          </Field>
-        )}
-      </div>
+      <Field label="Product / Equipment Name"><input className="input" value={name} onChange={e => setName(e.target.value)} placeholder="21-Ton Hydraulic Excavator" /></Field>
+      <Field label={`Price (${currency})`}>
+        <input className="input tabular" type="number" min={0} step="0.01" value={sellingPrice} onChange={e => setSellingPrice(e.target.value)} />
+      </Field>
       <Field label="Machine Photograph URL"><input className="input" value={imageUrl} onChange={e => setImageUrl(e.target.value)} placeholder="https://… (PNG or JPG)" /></Field>
       <Field label="Description"><textarea className="input" rows={2} value={description} onChange={e => setDescription(e.target.value)} /></Field>
       <div>
@@ -758,6 +1150,117 @@ function ProductModal({ product, currency, isAdmin, onClose }: { product: Produc
   )
 }
 
+function AttachmentPagesTab({ orgName, currency, isManager }: { orgName: string; currency: string; isManager: boolean }) {
+  const qc = useQueryClient()
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const [uploading, setUploading] = useState(false)
+
+  const { data: pages = [], isLoading } = useQuery({
+    queryKey: ['quotation-pages'],
+    queryFn: () => api.get<QuotationAttachmentPage[]>('/quotations/pages').then(r => r.data),
+  })
+
+  const del = useMutation({
+    mutationFn: (id: string) => api.delete(`/quotations/pages/${id}`).then(r => r.data),
+    onSuccess: (_d, id) => {
+      pageThumbCache.delete(id)
+      toast.success('Attachment page deleted')
+      qc.invalidateQueries({ queryKey: ['quotation-pages'] })
+    },
+    onError: e => toast.error(e),
+  })
+
+  const handleUpload = async (files: FileList | null) => {
+    if (!files?.length) return
+    setUploading(true)
+    try {
+      let count = 0
+      for (const rawFile of Array.from(files)) {
+        const file = await normalizeImageForPdf(rawFile)
+        const fd = new FormData()
+        fd.append('file', file)
+        fd.append('title', rawFile.name.replace(/\.[^.]+$/, ''))
+        await api.post('/quotations/pages', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
+        count++
+      }
+      await qc.invalidateQueries({ queryKey: ['quotation-pages'] })
+      toast.success(`Uploaded ${count} ${count === 1 ? 'page picture' : 'page pictures'} for ${orgName}`)
+    } catch (e) {
+      toast.error(e, 'Upload failed')
+    } finally {
+      setUploading(false)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
+
+  return (
+    <>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+        <div>
+          <div style={{ fontWeight: 600, fontSize: 14 }}>{orgName} — PDF Attachment Pages ({currency})</div>
+          <div className="text-xs text-secondary">
+            Upload your company&apos;s quotation brochure/spec/terms page images here. Each company has its own separate page gallery.
+          </div>
+        </div>
+        <div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            multiple
+            style={{ display: 'none' }}
+            onChange={e => handleUpload(e.target.files)}
+          />
+          <Button variant="primary" loading={uploading} onClick={() => fileInputRef.current?.click()}>
+            <Upload size={14} /> Upload Page Pictures
+          </Button>
+        </div>
+      </div>
+
+      {isLoading ? (
+        <Loading />
+      ) : !pages.length ? (
+        <EmptyState
+          icon={<Images size={22} />}
+          title="No PDF attachment pages uploaded"
+          description={`Upload PNG or JPG pictures of your ${orgName} brochure, specs, or company profile pages. When creating a quotation, click them in order (1, 2, 3, 4…) to include them in the generated PDF.`}
+          action={
+            <Button variant="primary" loading={uploading} onClick={() => fileInputRef.current?.click()}>
+              <Upload size={14} /> Upload Page Pictures
+            </Button>
+          }
+        />
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 14 }}>
+          {pages.map((p, idx) => (
+            <div key={p.id} className="card" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+              <AttachmentPageThumb pageId={p.id} title={p.title} height={200} />
+              <div style={{ padding: '10px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <div style={{ minWidth: 0 }}>
+                  <div className="text-xs truncate" style={{ fontWeight: 600 }} title={p.title}>{p.title}</div>
+                  <div className="text-xs text-tertiary">Page #{idx + 1} · {Math.max(1, Math.round(p.size / 1024))} KB</div>
+                </div>
+                {isManager && (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ color: 'var(--danger)', flexShrink: 0 }}
+                    title="Delete page"
+                    aria-label={`Delete ${p.title}`}
+                    onClick={async () => (await confirmDialog({ title: `Delete "${p.title}"?`, confirmLabel: 'Delete', danger: true })) && del.mutate(p.id)}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
 function TemplateTab() {
   const qc = useQueryClient()
   const { data, isLoading } = useQuery({
@@ -772,7 +1275,8 @@ function TemplateTab() {
     onSuccess: updated => {
       setDraft(updated)
       qc.setQueryData(['quotation-template'], updated)
-      toast.success('Company quotation template saved')
+      qc.invalidateQueries({ queryKey: ['org'] })
+      toast.success('Company quotation template & currency saved')
     },
     onError: e => toast.error(e),
   })
@@ -781,7 +1285,16 @@ function TemplateTab() {
 
   return (
     <div className="card" style={{ padding: 20, maxWidth: 740 }}>
-      <Field label="Company Display Name"><input className="input" value={form.companyDisplayName} onChange={e => setDraft({ ...form, companyDisplayName: e.target.value })} /></Field>
+      <div className="form-row">
+        <Field label="Company Display Name"><input className="input" value={form.companyDisplayName} onChange={e => setDraft({ ...form, companyDisplayName: e.target.value })} /></Field>
+        <Field label="Company Default Currency" hint="Pakistan: PKR · Dubai/UAE: AED · Oman: OMR">
+          <select className="input" value={form.currency || 'AED'} onChange={e => setDraft({ ...form, currency: e.target.value })}>
+            {CURRENCY_OPTIONS.map(c => (
+              <option key={c.code} value={c.code}>{c.label}</option>
+            ))}
+          </select>
+        </Field>
+      </div>
       <Field label="Tagline"><input className="input" value={form.tagline || ''} onChange={e => setDraft({ ...form, tagline: e.target.value })} /></Field>
       <div className="form-row">
         <Field label="Primary Brand Color"><input className="input" type="color" value={form.primaryColor} onChange={e => setDraft({ ...form, primaryColor: e.target.value })} /></Field>
@@ -791,7 +1304,7 @@ function TemplateTab() {
         <Field label="Cover Page Title"><input className="input" value={form.coverTitle} onChange={e => setDraft({ ...form, coverTitle: e.target.value })} /></Field>
         <Field label="Logo URL (PNG/JPG)"><input className="input" value={form.logoUrl || ''} onChange={e => setDraft({ ...form, logoUrl: e.target.value })} /></Field>
       </div>
-      <Field label="Terms & Conditions (Page 4)"><textarea className="input" rows={6} value={form.termsAndConditions} onChange={e => setDraft({ ...form, termsAndConditions: e.target.value })} /></Field>
+      <Field label="Terms & Conditions"><textarea className="input" rows={6} value={form.termsAndConditions} onChange={e => setDraft({ ...form, termsAndConditions: e.target.value })} /></Field>
       <div className="form-row">
         <Field label="Back Cover Headline"><input className="input" value={form.backCoverTitle} onChange={e => setDraft({ ...form, backCoverTitle: e.target.value })} /></Field>
         <Field label="Footer Text"><input className="input" value={form.footerText || ''} onChange={e => setDraft({ ...form, footerText: e.target.value })} /></Field>

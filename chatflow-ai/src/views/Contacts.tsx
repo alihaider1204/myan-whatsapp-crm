@@ -247,8 +247,8 @@ export default function Contacts() {
                     <td className="hide-mobile" style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{formatDate(c.createdAt)}</td>
                     <td onClick={e => e.stopPropagation()}>
                       <div className="table-actions">
-                        <Link href={`/quotations?contactId=${c.id}`} className="btn btn-secondary btn-sm" title="Make a Quotation">
-                          <FileText size={13} /> Quote
+                        <Link href={`/quotations?contactId=${c.id}`} className="btn btn-secondary btn-sm" title="Make a Quotation" aria-label="Make a Quotation">
+                          <FileText size={13} /> <span className="hide-mobile">Quote</span>
                         </Link>
                         <button type="button" className="icon-btn" title="Edit" aria-label="Edit" onClick={() => setEditing(c)}><Edit size={14} /></button>
                         {isManager && (

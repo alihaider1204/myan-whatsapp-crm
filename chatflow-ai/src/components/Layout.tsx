@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, type ReactNode } from 'react'
+import { useState, useEffect, useSyncExternalStore, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import api, { getAccessToken, getRefreshToken } from '@/lib/api'
 import { usePathname, useRouter } from 'next/navigation'
@@ -38,12 +38,15 @@ function Banner({ tone, children }: { tone: 'warning' | 'danger'; children: Reac
   )
 }
 
+const emptySubscribe = () => () => {}
+
 export default function Layout({ children }: { children: ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
   const isMobile = useIsMobile()
+  const isClient = useSyncExternalStore(emptySubscribe, () => true, () => false)
   const user = useAuthStore(s => s.user)
-  const hasCookie = typeof window !== 'undefined' && (Boolean(getAccessToken()) || Boolean(getRefreshToken()))
+  const hasCookie = isClient && (Boolean(getAccessToken()) || Boolean(getRefreshToken()))
 
   useEffect(() => {
     if (!getAccessToken() && !getRefreshToken()) {

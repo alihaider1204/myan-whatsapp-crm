@@ -206,7 +206,7 @@ export default function Contacts() {
                     />
                   </th>
                   <th>Name</th>
-                  <th>Phone</th>
+                  <th className="hide-mobile">Phone</th>
                   <th className="hide-mobile">Email</th>
                   <th className="hide-mobile">Tags</th>
                   <th className="hide-mobile">Status</th>
@@ -229,12 +229,13 @@ export default function Contacts() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                         <Avatar name={displayName(c)} seed={c.id} size={30} />
                         <div style={{ minWidth: 0 }}>
-                          <div className="truncate" style={{ fontWeight: 500, maxWidth: 220 }} title={displayName(c)}>{displayName(c)}</div>
-                          {c.company && <div className="text-xs text-secondary truncate" style={{ maxWidth: 220 }}>{c.company}</div>}
+                          <div className="truncate" style={{ fontWeight: 500, maxWidth: 180 }} title={displayName(c)}>{displayName(c)}</div>
+                          {c.company && <div className="text-xs text-secondary truncate" style={{ maxWidth: 180 }}>{c.company}</div>}
+                          {c.phone && c.name && <div className="text-xs text-tertiary tabular show-mobile">{formatPhone(c.phone)}</div>}
                         </div>
                       </div>
                     </td>
-                    <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{c.phone ? formatPhone(c.phone) : <span className="text-tertiary">—</span>}</td>
+                    <td className="tabular hide-mobile" style={{ whiteSpace: 'nowrap' }}>{c.phone ? formatPhone(c.phone) : <span className="text-tertiary">—</span>}</td>
                     <td className="hide-mobile" style={{ color: 'var(--text-secondary)' }}>{c.email || '—'}</td>
                     <td className="hide-mobile">
                       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>

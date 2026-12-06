@@ -1259,8 +1259,11 @@ function ProductsTab({ currency, orgName, isAdmin, isManager }: { currency: stri
   const [search, setSearch] = useState('')
   const del = useMutation({
     mutationFn: (id: string) => api.delete(`/quotations/products/${id}`).then(r => r.data),
-    onSuccess: () => {
+    onSuccess: (_d, deletedId) => {
       toast.success('Product deleted')
+      qc.setQueryData<Paginated<ProductItem>>(['quotation-products'], prev =>
+        prev ? { ...prev, data: prev.data.filter(p => p.id !== deletedId), total: Math.max(0, prev.total - 1) } : prev,
+      )
       qc.invalidateQueries({ queryKey: ['quotation-products'] })
     },
     onError: e => toast.error(e),
@@ -1573,11 +1576,16 @@ function ProductModal({ product, currency, onClose }: { product: ProductItem | '
         specs: specs.filter(s => s.label.trim() && s.value.trim()),
       }
       return isNew
-        ? api.post('/quotations/products', payload).then(r => r.data)
-        : api.patch(`/quotations/products/${product.id}`, payload).then(r => r.data)
+        ? api.post<ProductItem>('/quotations/products', payload).then(r => r.data)
+        : api.patch<ProductItem>(`/quotations/products/${product.id}`, payload).then(r => r.data)
     },
-    onSuccess: () => {
+    onSuccess: saved => {
       toast.success(isNew ? 'Product added' : 'Product updated')
+      qc.setQueryData<Paginated<ProductItem>>(['quotation-products'], prev => {
+        if (!prev) return prev
+        const data = isNew ? [saved, ...prev.data] : prev.data.map(p => (p.id === saved.id ? saved : p))
+        return { ...prev, data, total: isNew ? prev.total + 1 : prev.total }
+      })
       qc.invalidateQueries({ queryKey: ['quotation-products'] })
       onClose()
     },

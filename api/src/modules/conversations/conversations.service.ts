@@ -10,7 +10,7 @@ import { buildPaginatedResult, paginate } from '../../common/utils/pagination.ut
 const LIST_INCLUDE = {
   contact: {
     select: {
-      id: true, name: true, phone: true, email: true, avatarUrl: true, tags: true, subscribed: true,
+      id: true, name: true, company: true, phone: true, email: true, avatarUrl: true, tags: true, subscribed: true, lifecycleStage: true,
       identities: { select: { channel: true, externalId: true, displayName: true, username: true } },
     },
   },
@@ -47,6 +47,10 @@ export class ConversationsService {
     if (query.unread === 'true') where.unreadCount = { gt: 0 }
     if (query.channel) where.channel = String(query.channel).toLowerCase()
     if (query.contactId) where.contactId = String(query.contactId)
+    if (query.lifecycleStage) {
+      const st = String(query.lifecycleStage).toUpperCase()
+      if (['NEW_LEAD', 'HOT_LEAD', 'PAYMENT', 'CUSTOMER'].includes(st)) where.contact = { lifecycleStage: st }
+    }
     if (query.label) where.labels = { some: { label: { name: String(query.label) } } }
     if (query.search) {
       const search = String(query.search).slice(0, 100)

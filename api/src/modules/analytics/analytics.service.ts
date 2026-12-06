@@ -342,4 +342,98 @@ export class AnalyticsService {
       companies,
     }
   }
+
+  /** Respond.io-style Lifecycle Journey Funnel & Sales Agent Leaderboard. */
+  async getLifecycleFunnel(orgId: string) {
+    const STAGES = [
+      { stage: 'NEW_LEAD', label: 'New Lead' },
+      { stage: 'HOT_LEAD', label: 'Hot Lead' },
+      { stage: 'PAYMENT', label: 'Payment' },
+      { stage: 'CUSTOMER', label: 'Customer (Won)' },
+    ]
+
+    const [contacts, members, resolvedConvs, quotes, wonDeals] = await Promise.all([
+      this.prisma.contact.findMany({ where: { orgId }, select: { lifecycleStage: true } }),
+      this.prisma.membership.findMany({
+        where: { orgId, status: 'ACTIVE' },
+        include: { user: { select: { id: true, firstName: true, lastName: true, email: true } } },
+      }),
+      this.prisma.conversation.findMany({
+        where: { orgId, status: 'RESOLVED', assigneeId: { not: null } },
+        select: { assigneeId: true },
+      }),
+      this.prisma.quotation.findMany({
+        where: { orgId },
+        select: { createdById: true, total: true },
+      }),
+      this.prisma.deal.findMany({
+        where: { orgId, stage: 'won' },
+        select: { value: true, lead: { select: { assigneeId: true } } },
+      }),
+    ])
+
+    const countByStage = new Map<string, number>()
+    for (const c of contacts) {
+      const k = c.lifecycleStage || 'NEW_LEAD'
+      countByStage.set(k, (countByStage.get(k) || 0) + 1)
+    }
+    const totalContacts = contacts.length
+    const stages = STAGES.map(s => {
+      const count = countByStage.get(s.stage) || 0
+      const percent = totalContacts > 0 ? Number(((count / totalContacts) * 100).toFixed(1)) : 0
+      return { ...s, count, percent }
+    })
+
+    const customerCount = countByStage.get('CUSTOMER') || 0
+    const conversionRate = totalContacts > 0 ? Number(((customerCount / totalContacts) * 100).toFixed(1)) : 0
+    const dropOffRate = totalContacts > 0 ? Number((((totalContacts - customerCount) / totalContacts) * 100).toFixed(1)) : 0
+
+    const resolvedMap = new Map<string, number>()
+    for (const r of resolvedConvs) {
+      if (r.assigneeId) resolvedMap.set(r.assigneeId, (resolvedMap.get(r.assigneeId) || 0) + 1)
+    }
+    const quotesMap = new Map<string, { count: number; value: number }>()
+    for (const q of quotes) {
+      const cur = quotesMap.get(q.createdById) || { count: 0, value: 0 }
+      cur.count += 1
+      cur.value = Number((cur.value + Number(q.total || 0)).toFixed(2))
+      quotesMap.set(q.createdById, cur)
+    }
+    const wonMap = new Map<string, { count: number; value: number }>()
+    for (const d of wonDeals) {
+      const aid = d.lead?.assigneeId
+      if (!aid) continue
+      const cur = wonMap.get(aid) || { count: 0, value: 0 }
+      cur.count += 1
+      cur.value = Number((cur.value + Number(d.value || 0)).toFixed(2))
+      wonMap.set(aid, cur)
+    }
+
+    const leaderboard = members
+      .map(m => {
+        const resolved = resolvedMap.get(m.userId) || 0
+        const qStat = quotesMap.get(m.userId) || { count: 0, value: 0 }
+        const wStat = wonMap.get(m.userId) || { count: 0, value: 0 }
+        return {
+          userId: m.userId,
+          name: `${m.user.firstName} ${m.user.lastName}`.trim() || m.user.email,
+          role: m.role,
+          resolvedConversations: resolved,
+          quotationsCount: qStat.count,
+          quotationsValue: qStat.value,
+          wonDealsCount: wStat.count,
+          wonDealsValue: wStat.value,
+          score: wStat.count * 10 + qStat.count * 3 + resolved,
+        }
+      })
+      .sort((a, b) => b.score - a.score)
+
+    return {
+      totalContacts,
+      conversionRate,
+      dropOffRate,
+      stages,
+      leaderboard,
+    }
+  }
 }

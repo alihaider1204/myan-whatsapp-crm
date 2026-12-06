@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  MapPin, Clock, CalendarDays, Users, Wallet, Check, X, Plus, LogIn, LogOut, Edit,
+  MapPin, Clock, CalendarDays, Users, Wallet, Check, X, Plus, LogIn, LogOut, Edit, Download, Calculator,
 } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import { useAuthStore, useHasRole } from '@/store/auth.store'
@@ -23,7 +23,9 @@ interface EmployeeProfile {
   shiftEnd: string
   graceMinutes: number
   currency: string
+  joiningDate?: string | null
   baseSalary?: number
+  gratuity?: { yearsOfService: number; dailyBasic: number; gratuityAmount: number; capped: boolean; eligible: boolean }
   annualLeaveQuota: number
   sickLeaveQuota: number
   casualLeaveQuota: number
@@ -614,6 +616,9 @@ function TeamAttendanceTab({ month, setMonth, scopeAll }: { month: string; setMo
 
 function PayrollTab({ month, setMonth, isAdmin, scopeAll }: { month: string; setMonth: (m: string) => void; isAdmin: boolean; scopeAll: boolean }) {
   const [editing, setEditing] = useState<EmployeeProfile | null>(null)
+  const [exportingWps, setExportingWps] = useState(false)
+  const [calcSalary, setCalcSalary] = useState('8000')
+  const [calcYears, setCalcYears] = useState('3')
 
   const { data: payroll, isLoading } = useQuery({
     queryKey: ['hr-payroll', month, scopeAll],
@@ -628,12 +633,50 @@ function PayrollTab({ month, setMonth, isAdmin, scopeAll }: { month: string; set
   })
 
   const lines = payroll?.lines || []
+  const wpsCurrency = lines[0]?.currency || 'AED'
+
+  const handleExportWps = async () => {
+    setExportingWps(true)
+    try {
+      const res = await api.get<Blob>('/hr/payroll/wps', {
+        params: { month, ...(scopeAll ? { scope: 'all' } : {}) },
+        responseType: 'blob',
+      })
+      const url = URL.createObjectURL(res.data)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `WPS-${month}.SIF`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 5000)
+      toast.success(`Exported WPS-${month}.SIF`)
+    } catch (e) {
+      toast.error(e, 'Could not export WPS file')
+    } finally {
+      setExportingWps(false)
+    }
+  }
+
+  // Live UAE Labour Law Gratuity Calculator (Federal Decree-Law No. 33 of 2021)
+  const calcBasic = Math.max(0, Number(calcSalary) || 0)
+  const calcYrs = Math.max(0, Number(calcYears) || 0)
+  const calcDaily = calcBasic / 30
+  const calcRaw = calcYrs < 1 ? 0 : calcDaily * (21 * Math.min(calcYrs, 5) + 30 * Math.max(0, calcYrs - 5))
+  const calcAmount = Math.min(calcRaw, calcBasic * 24)
 
   return (
     <div style={{ display: 'grid', gap: 18 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <div className="text-sm text-secondary">{isAdmin ? `Monthly Payroll Summary (${lines.length} staff)` : 'My Monthly Salary Slip'}</div>
-        <input className="input input-sm" style={{ width: 160 }} type="month" value={month} onChange={e => setMonth(e.target.value)} aria-label="Payroll month" />
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <input className="input input-sm" style={{ width: 160 }} type="month" value={month} onChange={e => setMonth(e.target.value)} aria-label="Payroll month" />
+          {isAdmin && (
+            <Button size="sm" variant="secondary" loading={exportingWps} onClick={handleExportWps}>
+              <Download size={13} /> Export WPS (.SIF)
+            </Button>
+          )}
+        </div>
       </div>
 
       {isLoading ? (
@@ -687,16 +730,32 @@ function PayrollTab({ month, setMonth, isAdmin, scopeAll }: { month: string; set
                   <th>Designation</th>
                   <th>Shift</th>
                   <th>Base Salary</th>
+                  <th>UAE Gratuity</th>
                   <th style={{ textAlign: 'right' }}>Edit</th>
                 </tr>
               </thead>
               <tbody>
                 {employees.map(emp => (
                   <tr key={`${emp.orgId}:${emp.userId}`}>
-                    <td style={{ fontWeight: 500 }}>{emp.user ? `${emp.user.firstName} ${emp.user.lastName}` : emp.userId}</td>
+                    <td style={{ fontWeight: 500 }}>
+                      <div>{emp.user ? `${emp.user.firstName} ${emp.user.lastName}` : emp.userId}</div>
+                      {emp.joiningDate && <div className="text-xs text-tertiary">Joined {emp.joiningDate}</div>}
+                    </td>
                     <td className="text-secondary">{emp.designation || emp.department || '—'}</td>
                     <td className="tabular">{emp.shiftStart} – {emp.shiftEnd}</td>
                     <td className="tabular">{emp.role === 'OWNER' ? <span className="text-tertiary">Owner (N/A)</span> : formatMoney(emp.baseSalary ?? 0, emp.currency)}</td>
+                    <td className="tabular">
+                      {emp.role === 'OWNER' ? (
+                        <span className="text-tertiary">—</span>
+                      ) : emp.gratuity?.eligible ? (
+                        <div>
+                          <strong>{formatMoney(emp.gratuity.gratuityAmount, emp.currency)}</strong>
+                          <div className="text-xs text-tertiary">{emp.gratuity.yearsOfService} yrs</div>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-tertiary">{emp.joiningDate ? '< 1 yr' : 'Set join date'}</span>
+                      )}
+                    </td>
                     <td style={{ textAlign: 'right' }}>
                       <button type="button" className="icon-btn" title="Edit HR profile" aria-label="Edit HR profile" onClick={() => setEditing(emp)}>
                         <Edit size={14} />
@@ -706,6 +765,30 @@ function PayrollTab({ month, setMonth, isAdmin, scopeAll }: { month: string; set
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {isAdmin && (
+        <div className="card" style={{ padding: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+            <Calculator size={15} />
+            <span style={{ fontWeight: 600, fontSize: 13.5 }}>UAE End-of-Service Gratuity Calculator</span>
+            <span className="text-xs text-tertiary">(21 days/yr for 1–5 yrs · 30 days/yr after 5 yrs · max 24 mos)</span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, alignItems: 'end' }}>
+            <Field label={`Monthly Basic Salary (${wpsCurrency})`}>
+              <input className="input input-sm tabular" type="number" min={0} value={calcSalary} onChange={e => setCalcSalary(e.target.value)} />
+            </Field>
+            <Field label="Years of Service">
+              <input className="input input-sm tabular" type="number" min={0} max={50} step="0.5" value={calcYears} onChange={e => setCalcYears(e.target.value)} />
+            </Field>
+            <div style={{ padding: '8px 12px', borderRadius: 8, background: 'var(--bg-subtle)', border: '1px solid var(--border)' }}>
+              <div className="text-xs text-secondary">Estimated Gratuity</div>
+              <div className="tabular" style={{ fontSize: 17, fontWeight: 700, color: 'var(--primary)' }}>
+                {formatMoney(calcAmount, wpsCurrency)}
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -723,6 +806,7 @@ function EditEmployeeModal({ emp, onClose }: { emp: EmployeeProfile; onClose: ()
   const [shiftStart, setShiftStart] = useState(emp.shiftStart || '09:00')
   const [shiftEnd, setShiftEnd] = useState(emp.shiftEnd || '18:00')
   const [baseSalary, setBaseSalary] = useState(String(emp.baseSalary ?? 0))
+  const [joiningDate, setJoiningDate] = useState(emp.joiningDate || '')
   const [error, setError] = useState<string | null>(null)
 
   const isOwnerEmp = emp.role === 'OWNER'
@@ -734,6 +818,7 @@ function EditEmployeeModal({ emp, onClose }: { emp: EmployeeProfile; onClose: ()
         designation: designation.trim() || undefined,
         shiftStart,
         shiftEnd,
+        joiningDate: joiningDate || undefined,
         ...(!isOwnerEmp ? { baseSalary: Number(baseSalary || 0) } : {}),
       }).then(r => r.data),
     onSuccess: () => {
@@ -772,6 +857,11 @@ function EditEmployeeModal({ emp, onClose }: { emp: EmployeeProfile; onClose: ()
         <Field label="Shift Start"><input className="input" type="time" value={shiftStart} onChange={e => setShiftStart(e.target.value)} /></Field>
         <Field label="Shift End"><input className="input" type="time" value={shiftEnd} onChange={e => setShiftEnd(e.target.value)} /></Field>
       </div>
+      {!isOwnerEmp && (
+        <Field label="Joining Date (for UAE Gratuity)">
+          <input className="input" type="date" value={joiningDate} onChange={e => setJoiningDate(e.target.value)} />
+        </Field>
+      )}
     </Modal>
   )
 }

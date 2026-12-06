@@ -36,21 +36,124 @@ export default function ChatbotBuilder() {
 
 // ── Flow list ───────────────────────────────────
 
+const AI_AGENT_TEMPLATES: Array<{
+  id: string
+  title: string
+  badge: string
+  color: string
+  description: string
+  triggerType: TriggerType
+  nodes: FlowNode[]
+}> = [
+  {
+    id: 'receptionist',
+    title: 'Receptionist',
+    badge: 'Lead Routing',
+    color: '#2563EB',
+    description: 'Greets every new contact, asks whether they are buying, browsing, or an existing customer, and routes them to your team.',
+    triggerType: 'all',
+    nodes: [
+      { id: 'start', type: 'start', next: 'greet' },
+      {
+        id: 'greet',
+        type: 'menu',
+        data: {
+          text: 'Welcome! How can we help you today?',
+          options: [
+            { label: 'Request a Quotation', keywords: '1, quote, price', next: 'handover_sales' },
+            { label: 'Equipment Catalog & Specs', keywords: '2, catalog, specs', next: 'handover_sales' },
+            { label: 'Existing Order / Support', keywords: '3, support, help', next: 'handover_support' },
+          ],
+        },
+      },
+      { id: 'handover_sales', type: 'handover', data: { text: 'Connecting you with our sales specialist right away.' } },
+      { id: 'handover_support', type: 'handover', data: { text: 'Connecting you with our support team now.' } },
+    ],
+  },
+  {
+    id: 'sales-agent',
+    title: 'Sales Agent',
+    badge: 'Sales & Quotes',
+    color: '#16A34A',
+    description: 'Greets buyers, collects their company name & equipment requirement, and hands over to a salesman ready to issue a quotation.',
+    triggerType: 'all',
+    nodes: [
+      { id: 'start', type: 'start', next: 'welcome' },
+      { id: 'welcome', type: 'text', next: 'handover_quote', data: { text: 'Hi! Thanks for reaching out to our sales team. Please share your company name and the equipment you are looking for.' } },
+      { id: 'handover_quote', type: 'handover', data: { text: 'Thank you! Our sales executive is preparing your quotation now.' } },
+    ],
+  },
+  {
+    id: 'support-agent',
+    title: 'Support Agent',
+    badge: '24/7 Support',
+    color: '#7C3AED',
+    description: 'Answers common service questions, collects issue details outside business hours, and escalates to a human agent when needed.',
+    triggerType: 'all',
+    nodes: [
+      { id: 'start', type: 'start', next: 'ask_issue' },
+      { id: 'ask_issue', type: 'text', next: 'handover_team', data: { text: 'Hello! Please describe your service or maintenance request along with your machine model.' } },
+      { id: 'handover_team', type: 'handover', data: { text: 'Got it — a support engineer has been notified and will follow up shortly.' } },
+    ],
+  },
+]
+
 function FlowList({ onOpen }: { onOpen: (id: string) => void }) {
   const canManage = useHasRole('MANAGER')
+  const createFlow = useCreateFlow()
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const { data, isLoading, error } = useChatbotFlows(page, search)
   const [createOpen, setCreateOpen] = useState(false)
+  const [creatingTpl, setCreatingTpl] = useState<string | null>(null)
   const flows = data?.data ?? []
+
+  const applyQuickTemplate = (tpl: (typeof AI_AGENT_TEMPLATES)[number]) => {
+    setCreatingTpl(tpl.id)
+    createFlow.mutate(
+      { name: tpl.title, triggerType: tpl.triggerType, triggerValue: null, nodes: tpl.nodes },
+      {
+        onSuccess: f => {
+          toast.success(`${tpl.title} template created`)
+          setCreatingTpl(null)
+          onOpen(f.id)
+        },
+        onError: e => {
+          toast.error(e)
+          setCreatingTpl(null)
+        },
+      },
+    )
+  }
 
   return (
     <div className="page">
       <PageHeader
-        title="Chatbot builder"
-        subtitle="Answer common questions automatically and hand over to your team when needed"
+        title="Chatbot & AI Agent Builder"
+        subtitle="Launch a ready-made AI agent template or build custom automated flows with human handover."
         actions={canManage && <Button variant="primary" onClick={() => setCreateOpen(true)}><Plus size={15} /> New flow</Button>}
       />
+      {canManage && (
+        <div style={{ marginBottom: 22 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 10 }}>Quick-Start AI Agent Templates</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12 }}>
+            {AI_AGENT_TEMPLATES.map(tpl => (
+              <div key={tpl.id} className="card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10, justifyContent: 'space-between' }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+                    <span style={{ fontWeight: 600, fontSize: 14 }}>{tpl.title}</span>
+                    <Badge color={tpl.color}>{tpl.badge}</Badge>
+                  </div>
+                  <p className="text-xs text-secondary" style={{ margin: 0, lineHeight: 1.5 }}>{tpl.description}</p>
+                </div>
+                <Button size="sm" variant="secondary" loading={creatingTpl === tpl.id} onClick={() => applyQuickTemplate(tpl)}>
+                  Use template
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       <Field label="Find a flow"><input className="input" type="search" value={search} maxLength={120} onChange={e => { setSearch(e.target.value); setPage(1) }} /></Field>
       <ErrorText>{error ? getErrorMessage(error) : null}</ErrorText>
       {isLoading ? (

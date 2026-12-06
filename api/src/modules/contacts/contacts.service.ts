@@ -52,6 +52,10 @@ export class ContactsService {
     if (agentScope) and.push(agentScope)
     if (and.length) where.AND = and
     if (query.tag) where.tags = { has: String(query.tag) }
+    if (query.lifecycleStage) {
+      const stage = String(query.lifecycleStage).toUpperCase()
+      if (['NEW_LEAD', 'HOT_LEAD', 'PAYMENT', 'CUSTOMER'].includes(stage)) where.lifecycleStage = stage
+    }
     if (query.subscribed === 'true' || query.subscribed === 'false') where.subscribed = query.subscribed === 'true'
     return where
   }
@@ -126,6 +130,10 @@ export class ContactsService {
     }
     if (body?.name !== undefined) data.name = optionalString(body.name, 120)
     if (body?.company !== undefined) data.company = optionalString(body.company, 160)
+    if (body?.lifecycleStage !== undefined) {
+      const st = String(body.lifecycleStage).toUpperCase()
+      if (['NEW_LEAD', 'HOT_LEAD', 'PAYMENT', 'CUSTOMER'].includes(st)) data.lifecycleStage = st
+    }
     if (body?.email !== undefined) {
       const email = optionalString(body.email, 254)
       if (email && !EMAIL_RE.test(email)) throw new BadRequestException('Enter a valid email address')

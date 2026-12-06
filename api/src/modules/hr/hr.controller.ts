@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Patch, Body, Param, Query, ParseUUIDPipe } from '@nestjs/common'
+import { Controller, Get, Post, Patch, Body, Param, Query, Res, ParseUUIDPipe } from '@nestjs/common'
+import { Response } from 'express'
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger'
 import { HrService } from './hr.service'
 import { CheckInOutDto, CreateLeaveRequestDto, ReviewLeaveDto, UpdateEmployeeProfileDto } from './dto/hr.dto'
@@ -80,5 +81,22 @@ export class HrController {
   @Roles('ADMIN')
   lockPayroll(@OrgId() orgId: string, @CurrentUser() user: any, @Query('month') month?: string, @Query('scope') scope?: string) {
     return this.hr.lockPayrollMonth(orgId, user, { month, scope })
+  }
+
+  @Get('payroll/wps')
+  @Roles('ADMIN')
+  async exportWps(
+    @OrgId() orgId: string,
+    @CurrentUser() user: any,
+    @Query('month') month: string | undefined,
+    @Query('scope') scope: string | undefined,
+    @Res() res: Response,
+  ) {
+    const sif = await this.hr.generateWpsSif(orgId, user, { month, scope })
+    res.set({
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${sif.fileName}"`,
+    })
+    res.send(sif.content)
   }
 }

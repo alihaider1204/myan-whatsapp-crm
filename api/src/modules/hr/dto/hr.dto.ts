@@ -64,6 +64,10 @@ export class UpdateEmployeeProfileDto {
   @IsOptional()
   baseSalary?: number
 
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsOptional()
+  joiningDate?: string
+
   @IsInt()
   @Min(0)
   @Max(90)

@@ -23,6 +23,7 @@ import { Avatar, Badge, Button, Field, Modal, SearchInput, Spinner, Tabs, prompt
 import { useAuthStore, useHasRole } from '@/store/auth.store'
 import { useSocketStore } from '@/store/socket.store'
 import { toast } from '@/store/toast.store'
+import api from '@/lib/api'
 import type { Contact, Conversation, Message, Note } from '@/types/api'
 
 const WINDOW_MS = 24 * 60 * 60 * 1000
@@ -115,6 +116,7 @@ export default function Inbox() {
 
   const [filter, setFilter] = useState<Filter>('open')
   const [channel, setChannel] = useState('all')
+  const [lifecycle, setLifecycle] = useState('all')
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebounced(search.trim())
   const [showInfo, setShowInfo] = useState(false)
@@ -124,13 +126,14 @@ export default function Inbox() {
     const p: Record<string, string> = {}
     if (debouncedSearch) p.search = debouncedSearch
     if (channel !== 'all') p.channel = channel
+    if (lifecycle !== 'all') p.lifecycleStage = lifecycle
     if (filter === 'resolved') p.status = 'RESOLVED'
     else if (filter === 'all') p.status = 'ALL'
     if (filter === 'mine') p.assigneeId = 'me'
     if (filter === 'unassigned') p.assigneeId = 'unassigned'
     if (filter === 'unread') p.unread = 'true'
     return p
-  }, [debouncedSearch, channel, filter])
+  }, [debouncedSearch, channel, lifecycle, filter])
 
   const convQuery = useConversations(listParams)
   const conversations = useMemo(() => convQuery.data?.pages.flatMap(p => p.data) ?? [], [convQuery.data])
@@ -226,13 +229,22 @@ export default function Inbox() {
             <div className="inbox-filters">
               <Tabs value={filter} onChange={setFilter} items={isManager ? FILTERS : FILTERS.filter(f => f.id !== 'unassigned')} ariaLabel="Conversation filter" />
             </div>
-            <select className="input input-sm" value={channel} onChange={e => setChannel(e.target.value)} aria-label="Channel">
-              <option value="all">All channels</option>
-              <option value="whatsapp">WhatsApp</option>
-              <option value="email">Email</option>
-              <option value="instagram">Instagram</option>
-              <option value="messenger">Messenger</option>
-            </select>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              <select className="input input-sm" value={channel} onChange={e => setChannel(e.target.value)} aria-label="Channel">
+                <option value="all">All channels</option>
+                <option value="whatsapp">WhatsApp</option>
+                <option value="email">Email</option>
+                <option value="instagram">Instagram</option>
+                <option value="messenger">Messenger</option>
+              </select>
+              <select className="input input-sm" value={lifecycle} onChange={e => setLifecycle(e.target.value)} aria-label="Lifecycle stage">
+                <option value="all">All lifecycle stages</option>
+                <option value="NEW_LEAD">New Lead</option>
+                <option value="HOT_LEAD">Hot Lead</option>
+                <option value="PAYMENT">Payment</option>
+                <option value="CUSTOMER">Customer</option>
+              </select>
+            </div>
           </div>
 
           <div className="inbox-scroll">
@@ -885,12 +897,42 @@ function ContactPanel({ conv, onClose }: { conv: Conversation; onClose: () => vo
         <div style={{ fontSize: 15, fontWeight: 600, marginTop: 6 }}>{contactName(conv)}</div>
         <div className="text-xs text-secondary">{contactSubtitle(conv)}</div>
         {c && (
-          <Link href={`/contacts?open=${c.id}`} className="btn btn-secondary btn-sm" style={{ marginTop: 10 }}>
-            <ExternalLink size={13} /> Open contact
-          </Link>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center', marginTop: 10 }}>
+            <Link href={`/contacts?open=${c.id}`} className="btn btn-secondary btn-sm">
+              <ExternalLink size={13} /> Open contact
+            </Link>
+            <Link href={`/quotations?contactId=${c.id}`} className="btn btn-primary btn-sm">
+              Make a Quotation
+            </Link>
+          </div>
         )}
       </div>
       <div style={{ padding: '8px 20px 20px' }}>
+        {c && (
+          <div style={{ marginBottom: 12 }}>
+            <div className="eyebrow" style={{ marginBottom: 6 }}>Lifecycle Stage</div>
+            <select
+              className="input input-sm"
+              aria-label="Contact lifecycle stage"
+              value={c.lifecycleStage || 'NEW_LEAD'}
+              onChange={async e => {
+                const next = e.target.value
+                try {
+                  await api.patch(`/contacts/${c.id}`, { lifecycleStage: next })
+                  toast.success(`Lifecycle updated to ${next.replace('_', ' ')}`)
+                  window.dispatchEvent(new CustomEvent('chatflow:refresh-conversations'))
+                } catch (err) {
+                  toast.error(err)
+                }
+              }}
+            >
+              <option value="NEW_LEAD">New Lead</option>
+              <option value="HOT_LEAD">Hot Lead</option>
+              <option value="PAYMENT">Payment</option>
+              <option value="CUSTOMER">Customer (Won)</option>
+            </select>
+          </div>
+        )}
         {rows.map(r => (
           <div key={r.label} className="kv">
             <span className="kv-k">{r.label}</span>

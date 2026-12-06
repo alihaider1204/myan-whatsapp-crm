@@ -364,8 +364,9 @@ model Contact {
   city         String?
   country      String?
   tags         String[] @default([])
-  notes        String?
-  metadata     Json?
+  notes          String?
+  lifecycleStage String   @default("NEW_LEAD")
+  metadata       Json?
   subscribed   Boolean  @default(true)
   lastSeenAt   DateTime?
   createdAt    DateTime @default(now())
@@ -1478,6 +1479,7 @@ model EmployeeProfile {
   shiftEnd         String       @default("18:00") @map("shift_end")
   graceMinutes     Int          @default(15) @map("grace_minutes")
   baseSalary       Float        @default(0) @map("base_salary")
+  joiningDate      DateTime?    @map("joining_date")
   currency         String       @default("AED")
   annualLeaveQuota Int          @default(24) @map("annual_leave_quota")
   sickLeaveQuota   Int          @default(12) @map("sick_leave_quota")

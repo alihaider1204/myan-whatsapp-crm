@@ -89,6 +89,31 @@ export function computePayrollLine(input: {
   }
 }
 
+export function computeUaeGratuity(baseSalary: number, joiningDate: Date | null | undefined, asOf = new Date()) {
+  const basic = Math.max(0, Number(baseSalary) || 0)
+  if (!joiningDate || basic <= 0) {
+    return { yearsOfService: 0, dailyBasic: Number((basic / 30).toFixed(2)), gratuityAmount: 0, capped: false, eligible: false }
+  }
+  const ms = Math.max(0, asOf.getTime() - new Date(joiningDate).getTime())
+  const years = ms / (365.25 * 86400_000)
+  const dailyBasic = basic / 30
+  if (years < 1) {
+    return { yearsOfService: Number(years.toFixed(2)), dailyBasic: Number(dailyBasic.toFixed(2)), gratuityAmount: 0, capped: false, eligible: false }
+  }
+  const firstFive = Math.min(years, 5)
+  const extraYears = Math.max(0, years - 5)
+  const raw = dailyBasic * (21 * firstFive + 30 * extraYears)
+  const cap = basic * 24
+  const gratuityAmount = Number(Math.min(raw, cap).toFixed(2))
+  return {
+    yearsOfService: Number(years.toFixed(2)),
+    dailyBasic: Number(dailyBasic.toFixed(2)),
+    gratuityAmount,
+    capped: raw > cap,
+    eligible: true,
+  }
+}
+
 export function todayIsoDate(now = new Date()): string {
   return now.toISOString().slice(0, 10)
 }
@@ -299,7 +324,13 @@ export class HrService {
         shiftEnd: p?.shiftEnd || '18:00',
         graceMinutes: p?.graceMinutes ?? 15,
         currency: p?.currency || m.org.currency || 'AED',
-        ...(showSalary ? { baseSalary: p?.baseSalary ?? 0 } : {}),
+        joiningDate: p?.joiningDate ? p.joiningDate.toISOString().slice(0, 10) : null,
+        ...(showSalary
+          ? {
+              baseSalary: p?.baseSalary ?? 0,
+              gratuity: computeUaeGratuity(p?.baseSalary ?? 0, p?.joiningDate),
+            }
+          : {}),
         annualLeaveQuota: p?.annualLeaveQuota ?? 24,
         sickLeaveQuota: p?.sickLeaveQuota ?? 12,
         casualLeaveQuota: p?.casualLeaveQuota ?? 6,
@@ -338,6 +369,7 @@ export class HrService {
         shiftEnd: dto.shiftEnd || '18:00',
         graceMinutes: dto.graceMinutes ?? 15,
         baseSalary: dto.baseSalary ?? 0,
+        joiningDate: dto.joiningDate ? new Date(`${dto.joiningDate}T00:00:00Z`) : null,
         annualLeaveQuota: dto.annualLeaveQuota ?? 24,
         sickLeaveQuota: dto.sickLeaveQuota ?? 12,
         casualLeaveQuota: dto.casualLeaveQuota ?? 6,
@@ -353,6 +385,7 @@ export class HrService {
         ...(dto.shiftEnd !== undefined ? { shiftEnd: dto.shiftEnd } : {}),
         ...(dto.graceMinutes !== undefined ? { graceMinutes: dto.graceMinutes } : {}),
         ...(dto.baseSalary !== undefined ? { baseSalary: dto.baseSalary } : {}),
+        ...(dto.joiningDate !== undefined ? { joiningDate: dto.joiningDate ? new Date(`${dto.joiningDate}T00:00:00Z`) : null } : {}),
         ...(dto.annualLeaveQuota !== undefined ? { annualLeaveQuota: dto.annualLeaveQuota } : {}),
         ...(dto.sickLeaveQuota !== undefined ? { sickLeaveQuota: dto.sickLeaveQuota } : {}),
         ...(dto.casualLeaveQuota !== undefined ? { casualLeaveQuota: dto.casualLeaveQuota } : {}),
@@ -661,5 +694,44 @@ export class HrService {
     })
 
     return { month, count: lines.length, lines }
+  }
+
+  /** Exports UAE WPS (Wage Protection System) standard .SIF file (EDR rows + SCR summary footer). */
+  async generateWpsSif(orgId: string, user: any, query: { month?: string; scope?: string }) {
+    const summary = await this.getPayrollSummary(orgId, user, query)
+    const [yearStr, monthStr] = summary.month.split('-')
+    const year = Number(yearStr)
+    const monthIdx = Number(monthStr)
+    const lastDay = new Date(Date.UTC(year, monthIdx, 0)).getUTCDate()
+    const payStart = `${summary.month}-01`
+    const payEnd = `${summary.month}-${String(lastDay).padStart(2, '0')}`
+    const now = new Date()
+    const createdDate = now.toISOString().slice(0, 10)
+    const createdTime = now.toISOString().slice(11, 16).replace(':', '')
+
+    const rows: string[] = []
+    let totalNet = 0
+    for (const line of summary.lines) {
+      const empId = (line.employeeCode || line.userId.slice(0, 14)).replace(/,/g, '').padStart(14, '0').slice(0, 14)
+      const routingCode = '000000000'
+      const iban = 'AE000000000000000000000'
+      const fixedIncome = Number(line.netPayable || 0).toFixed(2)
+      const variableIncome = '0.00'
+      const unpaidDays = Math.round(Number(line.unpaidLeaveDays || 0))
+      totalNet += Number(line.netPayable || 0)
+      rows.push(['EDR', empId, routingCode, iban, payStart, payEnd, String(line.workingDays || 26), fixedIncome, variableIncome, String(unpaidDays)].join(','))
+    }
+
+    const employerId = orgId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 13).padEnd(13, '0')
+    const bankCode = '000000000'
+    const currency = summary.lines[0]?.currency || 'AED'
+    rows.push(['SCR', employerId, bankCode, createdDate, createdTime, `${monthStr}${yearStr}`, String(summary.lines.length), totalNet.toFixed(2), currency].join(','))
+
+    return {
+      fileName: `WPS-${summary.month}.SIF`,
+      content: rows.join('\r\n') + '\r\n',
+      count: summary.lines.length,
+      totalNet: Number(totalNet.toFixed(2)),
+    }
   }
 }

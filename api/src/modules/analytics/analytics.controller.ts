@@ -17,6 +17,7 @@ export class AnalyticsController {
   @Get('campaigns') campaigns(@OrgId() orgId: string, @Query('range') range: string) { return this.analytics.getCampaignStats(orgId, range) }
   @Get('conversations') conversations(@OrgId() orgId: string, @Query('range') range: string) { return this.analytics.getConversationStats(orgId, range) }
   @Get('report') report(@OrgId() orgId: string, @Query('from') from: string, @Query('to') to: string) { return this.analytics.report(orgId, from, to) }
+  @Get('lifecycle-funnel') lifecycleFunnel(@OrgId() orgId: string) { return this.analytics.getLifecycleFunnel(orgId) }
 
   @Get('team-summary')
   @Roles('MANAGER')

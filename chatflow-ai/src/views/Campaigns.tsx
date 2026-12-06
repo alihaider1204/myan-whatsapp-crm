@@ -26,7 +26,7 @@ const STATUS: Record<string, { color: string; label: string }> = {
   CANCELLED: { color: '#94A3B8', label: 'Cancelled' },
   FAILED: { color: '#DC2626', label: 'Failed' },
 }
-const FILTERS = ['ALL', 'DRAFT', 'SCHEDULED', 'RUNNING', 'PAUSED', 'COMPLETED'] as const
+const FILTERS = ['ALL', 'DRAFT', 'SCHEDULED', 'RUNNING', 'PAUSED', 'COMPLETED', 'FAILED'] as const
 type Filter = (typeof FILTERS)[number]
 
 const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)}%` : '—')

@@ -44,6 +44,7 @@ export interface ContactSummary {
   company?: string | null
   email?: string | null
   phone: string | null
+  lifecycleStage?: 'NEW_LEAD' | 'HOT_LEAD' | 'PAYMENT' | 'CUSTOMER'
 }
 
 // ── Organization & team ─────────────────────
@@ -315,6 +316,7 @@ export interface Contact {
   city: string | null
   country: string | null
   notes: string | null
+  lifecycleStage?: 'NEW_LEAD' | 'HOT_LEAD' | 'PAYMENT' | 'CUSTOMER'
   tags: string[]
   subscribed: boolean
   lastSeenAt: string | null
@@ -363,7 +365,7 @@ export interface Conversation {
   createdAt: string
   // The list endpoint selects these fields; the detail endpoint returns the whole contact
   contact?: Pick<Contact, 'id' | 'name' | 'phone' | 'email' | 'avatarUrl' | 'tags' | 'subscribed'> &
-    Partial<Pick<Contact, 'city' | 'country'>> & { identities?: ContactIdentity[] }
+    Partial<Pick<Contact, 'city' | 'country' | 'company' | 'lifecycleStage'>> & { identities?: ContactIdentity[] }
   assignee?: UserSummary | null
   labels?: ConversationLabel[]
   wabaAccount?: { id: string; phoneNumber: string; displayName: string | null } | null

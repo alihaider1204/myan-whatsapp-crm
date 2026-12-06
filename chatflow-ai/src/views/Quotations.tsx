@@ -394,7 +394,7 @@ function QuotationsTab({ currency, orgName, isManager }: { currency: string; org
                   <th>Customer</th>
                   <th>Status</th>
                   <th>Total</th>
-                  <th>Attached Pages</th>
+                  <th>Attachments</th>
                   <th style={{ textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
@@ -419,11 +419,14 @@ function QuotationsTab({ currency, orgName, isManager }: { currency: string; org
                         {q.discountPercent > 0 && <div className="text-xs text-secondary">-{q.discountPercent}% disc.</div>}
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
-                        {attachedCount > 0 ? (
-                          <Badge color="#2563EB">+{attachedCount} {attachedCount === 1 ? 'page' : 'pages'}</Badge>
-                        ) : (
-                          <span className="text-xs text-tertiary">None</span>
-                        )}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => setBuilder({ mode: 'revise', quote: q })}
+                          title={attachedCount > 0 ? 'View or edit attached PDF pages' : 'Add attachment pages to this quotation'}
+                        >
+                          <Images size={12} /> {attachedCount > 0 ? `${attachedCount} ${attachedCount === 1 ? 'page' : 'pages'} · Edit` : '+ Add Pages'}
+                        </Button>
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <div className="table-actions" style={{ justifyContent: 'flex-end', gap: 3 }}>

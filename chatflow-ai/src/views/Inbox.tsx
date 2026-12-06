@@ -571,6 +571,16 @@ function ChatWindow({
             <div className="chat-title">
               <span className="truncate">{convLoading ? '…' : name}</span>
               <Badge color={ch.color}>{ch.label}</Badge>
+              {conv?.contactId && (
+                <Link
+                  href={`/quotations?contactId=${conv.contactId}`}
+                  className="btn btn-secondary btn-sm"
+                  style={{ marginLeft: 4, padding: '2px 8px', height: 24, fontSize: 11.5 }}
+                  title="Make a Quotation for this client"
+                >
+                  <FileText size={12} /> <span className="hide-mobile">Quotation</span>
+                </Link>
+              )}
             </div>
             <div className="chat-subtitle truncate">
               {typing ? <em>{typing} is typing…</em> : `${contactSubtitle(conv)}${conv?.assignee ? ` · Assigned to ${conv.assignee.firstName}` : ' · Unassigned'}`}

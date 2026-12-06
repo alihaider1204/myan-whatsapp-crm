@@ -228,8 +228,20 @@ export default function Contacts() {
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                         <Avatar name={displayName(c)} seed={c.id} size={30} />
-                        <div style={{ minWidth: 0 }}>
-                          <div className="truncate" style={{ fontWeight: 500, maxWidth: 180 }} title={displayName(c)}>{displayName(c)}</div>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <span className="truncate" style={{ fontWeight: 500, maxWidth: 180 }} title={displayName(c)}>{displayName(c)}</span>
+                            <Link
+                              href={`/quotations?contactId=${c.id}`}
+                              onClick={e => e.stopPropagation()}
+                              className="btn btn-secondary btn-sm"
+                              style={{ padding: '2px 7px', height: 22, fontSize: 11 }}
+                              title="Make a Quotation"
+                              aria-label="Make a Quotation"
+                            >
+                              <FileText size={11} /> <span className="hide-mobile">Quotation</span>
+                            </Link>
+                          </div>
                           {c.company && <div className="text-xs text-secondary truncate" style={{ maxWidth: 180 }}>{c.company}</div>}
                           {c.phone && c.name && <div className="text-xs text-tertiary tabular show-mobile">{formatPhone(c.phone)}</div>}
                         </div>
@@ -248,9 +260,6 @@ export default function Contacts() {
                     <td className="hide-mobile" style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{formatDate(c.createdAt)}</td>
                     <td onClick={e => e.stopPropagation()}>
                       <div className="table-actions">
-                        <Link href={`/quotations?contactId=${c.id}`} className="btn btn-secondary btn-sm" title="Make a Quotation" aria-label="Make a Quotation">
-                          <FileText size={13} /> <span className="hide-mobile">Quote</span>
-                        </Link>
                         <button type="button" className="icon-btn" title="Edit" aria-label="Edit" onClick={() => setEditing(c)}><Edit size={14} /></button>
                         {isManager && (
                           <button type="button" className="icon-btn" title="Delete" aria-label="Delete" onClick={() => handleDelete(c)} style={{ color: 'var(--danger)' }}>

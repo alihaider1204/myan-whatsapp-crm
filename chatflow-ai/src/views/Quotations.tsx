@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileText, Plus, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X, Images, Upload, UserPlus } from 'lucide-react'
+import { FileText, Plus, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X, Images, Upload, UserPlus, FileSpreadsheet } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import { useContacts, useCreateContact } from '@/hooks/useContacts'
 import { useOrg } from '@/hooks/useOrg'
@@ -163,7 +163,7 @@ export default function Quotations() {
 
       {tab === 'quotes' && <QuotationsTab currency={currency} orgName={orgName} isManager={isManager} />}
       {tab === 'approvals' && isOwner && <ApprovalsTab />}
-      {tab === 'products' && <ProductsTab currency={currency} isAdmin={isAdmin} isManager={isManager} />}
+      {tab === 'products' && <ProductsTab currency={currency} orgName={orgName} isAdmin={isAdmin} isManager={isManager} />}
       {tab === 'pages' && <AttachmentPagesTab orgName={orgName} currency={currency} isManager={isManager} />}
       {tab === 'template' && isAdmin && <TemplateTab />}
     </div>
@@ -312,7 +312,7 @@ function QuotationsTab({ currency, orgName, isManager }: { currency: string; org
   })
   const { data: productsRes } = useQuery({
     queryKey: ['quotation-products'],
-    queryFn: () => api.get<Paginated<ProductItem>>('/quotations/products', { params: { limit: 100 } }).then(r => r.data),
+    queryFn: () => api.get<Paginated<ProductItem>>('/quotations/products', { params: { all: 'true' } }).then(r => r.data),
   })
   const { data: pages = [] } = useQuery({
     queryKey: ['quotation-pages'],
@@ -866,6 +866,7 @@ function QuotationBuilderModal({
   const [notes, setNotes] = useState(quote?.notes || '')
   const [attachmentPageIds, setAttachmentPageIds] = useState<string[]>(quote?.attachmentPageIds || [])
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [productQuery, setProductQuery] = useState('')
   const [items, setItems] = useState<Array<{ productId: string; name: string; quantity: number; unitPrice: number }>>(() =>
     quote?.items?.length
       ? quote.items.map(i => ({ productId: i.productId || '', name: i.name, quantity: i.quantity, unitPrice: i.unitPrice }))
@@ -1035,32 +1036,56 @@ function QuotationBuilderModal({
         </div>
 
         <div style={{ marginBottom: 12 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-            <span className="text-xs" style={{ fontWeight: 600 }}>Products from Price List</span>
-            <Button size="sm" onClick={() => setItems(prev => [...prev, { productId: '', name: '', quantity: 1, unitPrice: 0 }])}>
-              <Plus size={12} /> Add item
-            </Button>
-          </div>
-          {items.map((row, idx) => (
-            <div key={idx} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border)', marginBottom: 8, display: 'grid', gap: 6 }}>
-              <div className="form-row" style={{ gap: 6 }}>
-                <select className="input" value={row.productId} onChange={e => pickProduct(idx, e.target.value)}>
-                  <option value="">Select product…</option>
-                  {products.map(p => (
-                    <option key={p.id} value={p.id}>{p.sku} — {p.name} ({formatMoney(p.sellingPrice, p.currency)})</option>
-                  ))}
-                </select>
-                <input className="input" placeholder="Product / Item name" value={row.name} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))} />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr 32px', gap: 6, alignItems: 'center' }}>
-                <input className="input tabular" type="number" min={1} placeholder="Qty" value={row.quantity} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, quantity: Number(e.target.value) } : x)))} />
-                <input className="input tabular" type="number" min={0} step="0.01" placeholder={`Price (${quoteCurrency})`} value={row.unitPrice} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, unitPrice: Number(e.target.value) } : x)))} />
-                <button type="button" className="icon-btn" disabled={items.length === 1} onClick={() => setItems(prev => prev.filter((_, i) => i !== idx))}>
-                  <Trash2 size={13} />
-                </button>
-              </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8, flexWrap: 'wrap' }}>
+            <span className="text-xs" style={{ fontWeight: 600 }}>Products from Price List ({products.length})</span>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              {products.length > 8 && (
+                <input
+                  className="input input-sm"
+                  style={{ width: 170 }}
+                  value={productQuery}
+                  onChange={e => setProductQuery(e.target.value)}
+                  placeholder="Filter products…"
+                  aria-label="Filter products"
+                />
+              )}
+              <Button size="sm" onClick={() => setItems(prev => [...prev, { productId: '', name: '', quantity: 1, unitPrice: 0 }])}>
+                <Plus size={12} /> Add item
+              </Button>
             </div>
-          ))}
+          </div>
+          {items.map((row, idx) => {
+            const q = productQuery.trim().toLowerCase()
+            const filteredProducts = q
+              ? products.filter(
+                  p =>
+                    p.id === row.productId ||
+                    p.name.toLowerCase().includes(q) ||
+                    p.sku.toLowerCase().includes(q) ||
+                    (p.category || '').toLowerCase().includes(q),
+                )
+              : products
+            return (
+              <div key={idx} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border)', marginBottom: 8, display: 'grid', gap: 6 }}>
+                <div className="form-row" style={{ gap: 6 }}>
+                  <select className="input" value={row.productId} onChange={e => pickProduct(idx, e.target.value)}>
+                    <option value="">Select product…</option>
+                    {filteredProducts.map(p => (
+                      <option key={p.id} value={p.id}>{p.sku} — {p.name} ({formatMoney(p.sellingPrice, p.currency)})</option>
+                    ))}
+                  </select>
+                  <input className="input" placeholder="Product / Item name" value={row.name} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))} />
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr 32px', gap: 6, alignItems: 'center' }}>
+                  <input className="input tabular" type="number" min={1} placeholder="Qty" value={row.quantity} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, quantity: Number(e.target.value) } : x)))} />
+                  <input className="input tabular" type="number" min={0} step="0.01" placeholder={`Price (${quoteCurrency})`} value={row.unitPrice} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, unitPrice: Number(e.target.value) } : x)))} />
+                  <button type="button" className="icon-btn" disabled={items.length === 1} onClick={() => setItems(prev => prev.filter((_, i) => i !== idx))}>
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </div>
+            )
+          })}
         </div>
 
         <div className="form-row">
@@ -1223,13 +1248,15 @@ function RevisionHistoryModal({ id, onClose }: { id: string; onClose: () => void
   )
 }
 
-function ProductsTab({ currency, isAdmin, isManager }: { currency: string; isAdmin: boolean; isManager: boolean }) {
+function ProductsTab({ currency, orgName, isAdmin, isManager }: { currency: string; orgName: string; isAdmin: boolean; isManager: boolean }) {
   const qc = useQueryClient()
   const { data, isLoading } = useQuery({
     queryKey: ['quotation-products'],
-    queryFn: () => api.get<Paginated<ProductItem>>('/quotations/products', { params: { limit: 100 } }).then(r => r.data),
+    queryFn: () => api.get<Paginated<ProductItem>>('/quotations/products', { params: { all: 'true' } }).then(r => r.data),
   })
   const [editing, setEditing] = useState<ProductItem | 'new' | null>(null)
+  const [importOpen, setImportOpen] = useState(false)
+  const [search, setSearch] = useState('')
   const del = useMutation({
     mutationFn: (id: string) => api.delete(`/quotations/products/${id}`).then(r => r.data),
     onSuccess: () => {
@@ -1238,18 +1265,68 @@ function ProductsTab({ currency, isAdmin, isManager }: { currency: string; isAdm
     },
     onError: e => toast.error(e),
   })
-  const rows = data?.data ?? []
+  const allRows = data?.data ?? []
+  const q = search.trim().toLowerCase()
+  const rows = q
+    ? allRows.filter(
+        p =>
+          p.name.toLowerCase().includes(q) ||
+          p.sku.toLowerCase().includes(q) ||
+          (p.category || '').toLowerCase().includes(q),
+      )
+    : allRows
 
   return (
     <>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-        <div className="text-sm text-secondary">{rows.length} products in price list ({currency})</div>
-        {isManager && <Button variant="primary" onClick={() => setEditing('new')}><Plus size={15} /> Add product</Button>}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div className="text-sm text-secondary">
+            {rows.length} of {allRows.length} products in <strong>{orgName}</strong> price list ({currency})
+          </div>
+          {allRows.length > 0 && (
+            <input
+              className="input input-sm"
+              style={{ width: 220 }}
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search by name, SKU, category…"
+              aria-label="Search products"
+            />
+          )}
+        </div>
+        {isManager && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Button variant="secondary" onClick={() => setImportOpen(true)}>
+              <FileSpreadsheet size={15} /> Import Excel / CSV
+            </Button>
+            <Button variant="primary" onClick={() => setEditing('new')}>
+              <Plus size={15} /> Add product
+            </Button>
+          </div>
+        )}
       </div>
       {isLoading ? (
         <Loading />
+      ) : !allRows.length ? (
+        <EmptyState
+          icon={<Package size={20} />}
+          title="No products in price list yet"
+          description={`Upload your ERP stock Excel (.xlsx) or CSV sheet to import all ${orgName} products & selling prices in one click, or add products manually.`}
+          action={
+            isManager ? (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                <Button variant="primary" onClick={() => setImportOpen(true)}>
+                  <FileSpreadsheet size={15} /> Import Excel / CSV
+                </Button>
+                <Button variant="secondary" onClick={() => setEditing('new')}>
+                  <Plus size={15} /> Add product
+                </Button>
+              </div>
+            ) : undefined
+          }
+        />
       ) : !rows.length ? (
-        <EmptyState icon={<Package size={20} />} title="No equipment in catalog" description="Add machines with photos and technical specs for your quotations." />
+        <EmptyState icon={<Package size={20} />} title="No matching products" description="Try a different search keyword." />
       ) : (
         <div className="card">
           <div className="table-wrap">
@@ -1305,7 +1382,169 @@ function ProductsTab({ currency, isAdmin, isManager }: { currency: string; isAdm
         </div>
       )}
       {editing && <ProductModal product={editing} currency={currency} onClose={() => setEditing(null)} />}
+      {importOpen && <ImportProductsModal orgName={orgName} currency={currency} onClose={() => setImportOpen(false)} />}
     </>
+  )
+}
+
+interface ProductImportSummary {
+  message: string
+  totalRows: number
+  created: number
+  updated: number
+  skipped: number
+  invalid: number
+  errors: string[]
+}
+
+function ImportProductsModal({ orgName, currency, onClose }: { orgName: string; currency: string; onClose: () => void }) {
+  const qc = useQueryClient()
+  const fileRef = useRef<HTMLInputElement | null>(null)
+  const [file, setFile] = useState<File | null>(null)
+  const [updateExisting, setUpdateExisting] = useState(true)
+  const [downloadingTpl, setDownloadingTpl] = useState(false)
+  const [result, setResult] = useState<ProductImportSummary | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const upload = useMutation({
+    mutationFn: () => {
+      if (!file) throw new Error('Please choose an Excel (.xlsx) or CSV file')
+      const fd = new FormData()
+      fd.append('file', file)
+      fd.append('updateExisting', String(updateExisting))
+      return api
+        .post<ProductImportSummary>('/quotations/products/import', fd, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        })
+        .then(r => r.data)
+    },
+    onSuccess: data => {
+      setResult(data)
+      setError(null)
+      toast.success(data.message)
+      qc.invalidateQueries({ queryKey: ['quotation-products'] })
+    },
+    onError: e => setError(getErrorMessage(e)),
+  })
+
+  const downloadTemplate = async () => {
+    setDownloadingTpl(true)
+    try {
+      const res = await api.get<Blob>('/quotations/products/import-template', { responseType: 'blob' })
+      const url = URL.createObjectURL(res.data)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `Stock-Price-List-Template-${currency}.xlsx`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 5000)
+    } catch (e) {
+      toast.error(e, 'Could not download sample template')
+    } finally {
+      setDownloadingTpl(false)
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Import Stock / Price List — ${orgName}`}
+      description={`Upload an Excel (.xlsx) or CSV export from your accounting ERP to load all stock items and selling prices into ${orgName} (${currency}).`}
+      footer={
+        result ? (
+          <Button variant="primary" onClick={onClose}>Done</Button>
+        ) : (
+          <>
+            <Button onClick={onClose}>Cancel</Button>
+            <Button variant="primary" loading={upload.isPending} disabled={!file} onClick={() => upload.mutate()}>
+              <Upload size={14} /> Upload &amp; Import
+            </Button>
+          </>
+        )
+      }
+    >
+      <ErrorText>{error}</ErrorText>
+      {result ? (
+        <div style={{ display: 'grid', gap: 12 }}>
+          <div style={{ padding: 14, borderRadius: 10, background: 'var(--bg-subtle)', border: '1px solid var(--border)' }}>
+            <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 8 }}>{result.message}</div>
+            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }} className="text-xs tabular">
+              <span>Total rows: <strong>{result.totalRows}</strong></span>
+              <span style={{ color: '#16A34A' }}>Created: <strong>{result.created}</strong></span>
+              <span style={{ color: '#2563EB' }}>Updated: <strong>{result.updated}</strong></span>
+              {result.skipped > 0 && <span>Skipped: <strong>{result.skipped}</strong></span>}
+              {result.invalid > 0 && <span style={{ color: '#DC2626' }}>Invalid: <strong>{result.invalid}</strong></span>}
+            </div>
+          </div>
+          {result.errors?.length > 0 && (
+            <div className="text-xs" style={{ color: '#B45309', padding: 10, borderRadius: 8, background: 'rgba(217,119,6,0.08)' }}>
+              <div style={{ fontWeight: 600, marginBottom: 4 }}>Skipped / Invalid Rows:</div>
+              {result.errors.map((err, i) => (
+                <div key={i}>• {err}</div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gap: 12 }}>
+          <div className="text-xs text-secondary" style={{ lineHeight: 1.6 }}>
+            Auto-detected ERP columns: <strong>Product Name / Item</strong> and <strong>Selling Price / Rate</strong> (required), plus optional <strong>SKU / Code</strong>, <strong>Category</strong>, <strong>Description</strong>, and <strong>Currency</strong> (defaults to <strong>{currency}</strong>).
+            {' '}
+            <button
+              type="button"
+              className="link"
+              onClick={downloadTemplate}
+              disabled={downloadingTpl}
+              style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 'inherit' }}
+            >
+              {downloadingTpl ? 'Downloading…' : `Download sample Excel (.xlsx)`}
+            </button>
+          </div>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+            style={{ display: 'none' }}
+            onChange={e => {
+              setFile(e.target.files?.[0] || null)
+              setError(null)
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            style={{
+              width: '100%',
+              padding: '22px 16px',
+              border: '1.5px dashed var(--border-strong)',
+              borderRadius: 10,
+              background: 'var(--bg-subtle)',
+              display: 'grid',
+              justifyItems: 'center',
+              gap: 6,
+              cursor: 'pointer',
+              color: 'var(--text-secondary)',
+              fontSize: 13,
+            }}
+          >
+            <FileSpreadsheet size={22} />
+            {file ? (
+              <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
+                {file.name} · {Math.max(1, Math.ceil(file.size / 1024))} KB
+              </span>
+            ) : (
+              <span>Choose an Excel (.xlsx) or CSV file <span className="text-tertiary">(max 10 MB · up to 5,000 items)</span></span>
+            )}
+          </button>
+          <label className="check" style={{ alignItems: 'center' }}>
+            <input type="checkbox" checked={updateExisting} onChange={e => setUpdateExisting(e.target.checked)} />
+            <span className="text-xs">Update prices &amp; details for products that already exist in {orgName}</span>
+          </label>
+        </div>
+      )}
+    </Modal>
   )
 }
 

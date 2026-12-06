@@ -7,6 +7,7 @@ import { NotificationsService } from '../notifications/notifications.service'
 import { EmailService } from '../email/email.service'
 import { MailboxService } from '../mailbox/mailbox.service'
 import { QuotationPdfService, QuotationPdfItem, QuotationPdfAttachmentPage } from './quotation-pdf.service'
+import { buildSampleProductsWorkbook, normalizeImportedProducts, parseSpreadsheetBuffer } from './product-import.util'
 import { buildPaginatedResult, paginate } from '../../common/utils/pagination.util'
 import { optionalDate, optionalNumber, optionalString, requiredString } from '../../common/utils/pick.util'
 import { escapeHtml } from '../../common/utils/html.util'
@@ -208,7 +209,8 @@ export class QuotationsService {
   }
 
   async listProducts(orgId: string, query: any, showCost: boolean) {
-    const { skip, take } = paginate(query)
+    const fetchAll = query?.all === 'true'
+    const { skip, take } = fetchAll ? { skip: 0, take: 2000 } : paginate(query)
     const where: Prisma.ProductWhereInput = { orgId }
     if (query.active !== 'all') where.isActive = true
     if (query.category) where.category = String(query.category)
@@ -224,7 +226,124 @@ export class QuotationsService {
       this.prisma.product.findMany({ where, orderBy: [{ category: 'asc' }, { name: 'asc' }], skip, take }),
       this.prisma.product.count({ where }),
     ])
-    return buildPaginatedResult(rows.map(r => this.sanitizeProduct(r, showCost)), total, query)
+    const sanitized = rows.map(r => this.sanitizeProduct(r, showCost))
+    if (fetchAll) {
+      return { data: sanitized, total, page: 1, limit: sanitized.length || 1, totalPages: 1 }
+    }
+    return buildPaginatedResult(sanitized, total, query)
+  }
+
+  async getProductsImportTemplate(orgId: string) {
+    const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { name: true, currency: true } })
+    const currency = org?.currency || 'AED'
+    const buffer = await buildSampleProductsWorkbook(currency, org?.name || 'Company')
+    return { buffer, fileName: `Stock-Price-List-Template-${currency}.xlsx` }
+  }
+
+  async importProducts(orgId: string, file: Express.Multer.File | undefined, updateExisting = true) {
+    if (!file?.buffer?.length) throw new BadRequestException('Please select an Excel (.xlsx) or CSV file to upload')
+    const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { currency: true, name: true } })
+    const defaultCurrency = org?.currency || 'AED'
+
+    const rawRows = await parseSpreadsheetBuffer(file.buffer, file.originalname || '', file.mimetype || '')
+    const parsed = normalizeImportedProducts(rawRows, defaultCurrency)
+
+    if (!parsed.items.length) {
+      throw new BadRequestException(
+        parsed.errors[0] || 'No valid products with a name and positive price were found in the file',
+      )
+    }
+
+    const skus = parsed.items.map(i => i.sku)
+    const existing = await this.prisma.product.findMany({
+      where: { orgId, sku: { in: skus } },
+      select: { id: true, sku: true },
+    })
+    const existingBySku = new Map(existing.map(e => [e.sku, e.id]))
+
+    const toCreate = parsed.items.filter(i => !existingBySku.has(i.sku))
+    const toUpdate = parsed.items.filter(i => existingBySku.has(i.sku))
+
+    let created = 0
+    let updated = 0
+    let skipped = 0
+
+    if (toCreate.length) {
+      if (typeof this.prisma.product.createMany === 'function') {
+        const res = await this.prisma.product.createMany({
+          data: toCreate.map(item => ({
+            orgId,
+            sku: item.sku,
+            name: item.name,
+            category: item.category,
+            description: item.description,
+            sellingPrice: item.sellingPrice,
+            currency: item.currency,
+            specs: [],
+            imageUrls: [],
+            isActive: true,
+          })),
+          skipDuplicates: true,
+        })
+        created = res.count
+      } else {
+        for (const item of toCreate) {
+          await this.prisma.product.create({
+            data: {
+              orgId,
+              sku: item.sku,
+              name: item.name,
+              category: item.category,
+              description: item.description,
+              sellingPrice: item.sellingPrice,
+              currency: item.currency,
+              specs: [],
+              imageUrls: [],
+              isActive: true,
+            },
+          })
+          created++
+        }
+      }
+    }
+
+    if (toUpdate.length) {
+      if (!updateExisting) {
+        skipped = toUpdate.length
+      } else {
+        // Batch updates in chunks of 25 to avoid saturating Neon connection pool
+        const chunkSize = 25
+        for (let i = 0; i < toUpdate.length; i += chunkSize) {
+          const chunk = toUpdate.slice(i, i + chunkSize)
+          await Promise.all(
+            chunk.map(item =>
+              this.prisma.product.update({
+                where: { id: existingBySku.get(item.sku)! },
+                data: {
+                  name: item.name,
+                  sellingPrice: item.sellingPrice,
+                  currency: item.currency,
+                  isActive: true,
+                  ...(item.category !== null ? { category: item.category } : {}),
+                  ...(item.description !== null ? { description: item.description } : {}),
+                },
+              }),
+            ),
+          )
+          updated += chunk.length
+        }
+      }
+    }
+
+    return {
+      message: `Imported ${created} new and updated ${updated} existing products${skipped ? `, skipped ${skipped}` : ''}${parsed.invalid ? `, ${parsed.invalid} invalid rows` : ''}`,
+      totalRows: parsed.totalRows,
+      created,
+      updated,
+      skipped,
+      invalid: parsed.invalid,
+      errors: parsed.errors,
+    }
   }
 
   async createProduct(orgId: string, body: any, showCost: boolean) {

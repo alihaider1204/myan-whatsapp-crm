@@ -71,6 +71,27 @@ export class QuotationsController {
     return this.quotations.listProducts(orgId, q, canViewCostAndMargin(user?.role))
   }
 
+  @Get('products/import-template')
+  async downloadProductsTemplate(@OrgId() orgId: string, @Res() res: Response) {
+    const { buffer, fileName } = await this.quotations.getProductsImportTemplate(orgId)
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="${fileName}"`,
+    })
+    res.send(buffer)
+  }
+
+  @Post('products/import')
+  @Roles('MANAGER')
+  @UseInterceptors(FileInterceptor('file'))
+  importProducts(
+    @OrgId() orgId: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Body('updateExisting') updateExisting?: string,
+  ) {
+    return this.quotations.importProducts(orgId, file, updateExisting !== 'false')
+  }
+
   @Post('products')
   @Roles('MANAGER')
   createProduct(@OrgId() orgId: string, @Body() body: any, @CurrentUser() user: any) {

@@ -140,4 +140,39 @@ test('QuotationsController enforces RBAC on template, catalog, and deletion rout
   assert.deepEqual(Reflect.getMetadata(ROLES_KEY, QuotationsController.prototype.updateProduct), ['MANAGER'])
   assert.deepEqual(Reflect.getMetadata(ROLES_KEY, QuotationsController.prototype.deleteProduct), ['ADMIN'])
   assert.deepEqual(Reflect.getMetadata(ROLES_KEY, QuotationsController.prototype.delete), ['MANAGER'])
+  assert.deepEqual(Reflect.getMetadata(ROLES_KEY, QuotationsController.prototype.importProducts), ['MANAGER'])
+})
+
+test('Product Excel/CSV import parses .xlsx workbooks, ERP CSVs, formatted prices, and deterministic SKUs', async () => {
+  const {
+    buildSampleProductsWorkbook,
+    parseSpreadsheetBuffer,
+    normalizeImportedProducts,
+    parsePrice,
+    generateDeterministicSku,
+  } = require('../src/modules/quotations/product-import.util')
+
+  assert.equal(parsePrice('AED 275,000.50'), 275000.5)
+  assert.equal(parsePrice('PKR 4,500,000'), 4500000)
+  assert.equal(parsePrice('OMR 12,350'), 12350)
+  assert.equal(parsePrice('bad'), null)
+  assert.equal(generateDeterministicSku('21-Ton Excavator'), generateDeterministicSku('21-ton excavator'))
+
+  // Round-trip real .xlsx workbook
+  const xlsxBuf = await buildSampleProductsWorkbook('PKR', 'Asmach Traders')
+  const xlsxRows = await parseSpreadsheetBuffer(xlsxBuf, 'stock.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  const xlsxParsed = normalizeImportedProducts(xlsxRows, 'PKR')
+  assert.equal(xlsxParsed.items.length, 3)
+  assert.equal(xlsxParsed.items[0].currency, 'PKR')
+  assert.equal(xlsxParsed.items[0].sellingPrice, 24500000)
+
+  // ERP-style CSV without SKU column (only Item Name + Rate) + invalid row
+  const csv = Buffer.from('Item Name,Rate,Group\nWheel Loader 5T,"AED 185,000",Earthmoving\nBroken Item,0,Misc\nTower Crane 10T,320000,Lifting\n', 'utf8')
+  const csvRows = await parseSpreadsheetBuffer(csv, 'erp-export.csv', 'text/csv')
+  const csvParsed = normalizeImportedProducts(csvRows, 'AED')
+  assert.equal(csvParsed.items.length, 2)
+  assert.equal(csvParsed.invalid, 1)
+  assert.equal(csvParsed.items[0].sellingPrice, 185000)
+  assert.equal(csvParsed.items[0].category, 'Earthmoving')
+  assert.ok(csvParsed.items[0].sku.startsWith('WHEELL-'))
 })

@@ -359,7 +359,7 @@ a.list-row:hover, button.list-row:hover { background: var(--muted); }
 .table tbody tr:hover td { background: color-mix(in srgb, var(--muted) 55%, transparent); }
 .table-compact th { padding: 9px 10px; }
 .table-compact td { padding: 10px 10px; }
-.table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; max-width: 100%; }
 .table-actions { display: flex; gap: 2px; justify-content: flex-end; }
 .table-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); }
 
@@ -422,7 +422,8 @@ html.dark .banner-danger { background: rgba(220, 38, 38, 0.12); color: #FCA5A5; 
 /* ─────────────────────────────────────────────
    Layout
    ───────────────────────────────────────────── */
-.page { padding: 28px 32px 48px; max-width: 1240px; margin: 0 auto; width: 100%; }
+.app-shell-main { min-width: 0; max-width: 100%; overflow-x: clip; }
+.page { padding: 28px 32px 48px; max-width: 1240px; margin: 0 auto; width: 100%; min-width: 0; overflow-x: clip; }
 .page-narrow { max-width: 860px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
 .page-title { font-size: 20px; font-weight: 600; color: var(--text-primary); margin: 0; letter-spacing: -0.015em; line-height: 1.3; }

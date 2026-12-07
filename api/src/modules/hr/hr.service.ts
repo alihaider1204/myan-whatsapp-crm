@@ -22,12 +22,27 @@ export function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: 
   return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)))
 }
 
-export function computeLateMinutes(checkIn: Date, shiftStartHHmm: string, graceMinutes = 15): number {
+export function computeLateMinutes(checkIn: Date, shiftStartHHmm: string, graceMinutes = 15, timeZone?: string): number {
   const [hStr, mStr] = String(shiftStartHHmm || '09:00').split(':')
   const shiftH = Number(hStr)
   const shiftM = Number(mStr)
   if (!Number.isFinite(shiftH) || !Number.isFinite(shiftM)) return 0
-  const actualMins = checkIn.getHours() * 60 + checkIn.getMinutes()
+  let actualH = checkIn.getHours()
+  let actualM = checkIn.getMinutes()
+  if (timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(checkIn)
+      const ph = Number(parts.find(p => p.type === 'hour')?.value)
+      const pm = Number(parts.find(p => p.type === 'minute')?.value)
+      if (Number.isFinite(ph) && Number.isFinite(pm)) {
+        actualH = ph === 24 ? 0 : ph
+        actualM = pm
+      }
+    } catch {
+      // fallback to server local clock if timezone string is invalid
+    }
+  }
+  const actualMins = actualH * 60 + actualM
   const allowedMins = shiftH * 60 + shiftM + Math.max(0, Number(graceMinutes) || 0)
   return Math.max(0, actualMins - allowedMins)
 }
@@ -192,7 +207,10 @@ export class HrService {
       throw new BadRequestException('You have already checked in today')
     }
 
-    const lateMinutes = computeLateMinutes(now, profile.shiftStart, profile.graceMinutes)
+    const org = this.prisma.organization?.findUnique
+      ? await this.prisma.organization.findUnique({ where: { id: orgId }, select: { timezone: true } })
+      : null
+    const lateMinutes = computeLateMinutes(now, profile.shiftStart, profile.graceMinutes, org?.timezone || undefined)
     let distanceM: number | null = null
     let isFieldVisit = Boolean(dto.isFieldVisit)
     if (dto.lat != null && dto.lng != null && profile.officeLat != null && profile.officeLng != null) {

@@ -60,6 +60,29 @@ async function bootstrap() {
   app.use(cookieParser())
   app.useBodyParser('json', { limit: '2mb' })
 
+  // Strip NUL bytes (\u0000) and prototype-pollution keys from JSON bodies & query params
+  // so PostgreSQL UTF-8 text columns never throw unhandled 500 errors on malformed input.
+  const sanitizeInput = (val: any, depth = 0): any => {
+    if (depth > 12 || val == null) return val
+    if (typeof val === 'string') return val.includes('\u0000') ? val.replace(/\u0000/g, '') : val
+    if (Array.isArray(val)) return val.map(v => sanitizeInput(v, depth + 1))
+    if (typeof val === 'object' && !Buffer.isBuffer(val) && Object.getPrototypeOf(val) === Object.prototype) {
+      for (const k of Object.keys(val)) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') {
+          delete val[k]
+          continue
+        }
+        val[k] = sanitizeInput(val[k], depth + 1)
+      }
+    }
+    return val
+  }
+  app.use((req: any, _res: any, next: any) => {
+    if (req.body && typeof req.body === 'object') sanitizeInput(req.body)
+    if (req.query && typeof req.query === 'object') sanitizeInput(req.query)
+    next()
+  })
+
   const extraOrigins = (config.get<string>('CORS_ORIGINS') || '').split(',').map(s => s.trim()).filter(Boolean)
   const allowedOrigins = new Set([frontendUrl, ...extraOrigins])
   if (!isProd) {

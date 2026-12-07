@@ -86,7 +86,7 @@ function Members() {
         <div className="card" style={{ overflow: 'hidden' }}>
           <div className="table-wrap">
             <table className="table table-compact">
-              <thead><tr><th>Member</th><th>Role</th>{isAdmin && <th>Max Disc %</th>}<th className="hide-mobile">Status</th><th className="hide-mobile">Last login</th>{isAdmin && <th><span className="sr-only">Actions</span></th>}</tr></thead>
+              <thead><tr><th>Member</th><th>Role</th>{isAdmin && <th className="hide-mobile">Max Disc %</th>}<th className="hide-mobile">Status</th><th className="hide-mobile">Last login</th>{isAdmin && <th><span className="sr-only">Actions</span></th>}</tr></thead>
               <tbody>
                 {list.map(m => {
                   const name = `${m.user.firstName} ${m.user.lastName}`.trim()
@@ -94,7 +94,7 @@ function Members() {
                   return (
                     <tr key={m.id}>
                       <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, maxWidth: 230 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, maxWidth: 165, minWidth: 0 }}>
                           <Avatar name={invited ? m.inviteEmail : name} seed={m.userId} size={30} status={invited ? null : PRESENCE_COLOR[m.presence]} />
                           <div style={{ minWidth: 0 }}>
                             <div className="truncate" style={{ fontWeight: 500 }}>{invited ? 'Invitation pending' : name}{m.userId === me?.id && <span className="text-secondary" style={{ fontWeight: 400 }}> (you)</span>}</div>
@@ -104,7 +104,7 @@ function Members() {
                       </td>
                       <td>
                         {canManage(m) ? (
-                          <select className="input input-sm" style={{ width: 108 }} value={m.role} aria-label="Role" onChange={e => updateRole.mutate({ id: m.id, role: e.target.value as Role }, { onSuccess: () => toast.success('Role updated') })}>
+                          <select className="input input-sm" style={{ width: 96 }} value={m.role} aria-label="Role" onChange={e => updateRole.mutate({ id: m.id, role: e.target.value as Role }, { onSuccess: () => toast.success('Role updated') })}>
                             {grantable.concat(grantable.includes(m.role) ? [] : [m.role]).map(r => <option key={r} value={r}>{r.charAt(0) + r.slice(1).toLowerCase()}</option>)}
                           </select>
                         ) : (
@@ -112,7 +112,7 @@ function Members() {
                         )}
                       </td>
                       {isAdmin && (
-                        <td>
+                        <td className="hide-mobile">
                           {m.role === 'OWNER' || m.role === 'ADMIN' ? (
                             <span className="text-xs text-secondary">Unlimited</span>
                           ) : (

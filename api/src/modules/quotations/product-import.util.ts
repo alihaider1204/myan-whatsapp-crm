@@ -24,8 +24,10 @@ export interface ProductImportParseResult {
 }
 
 const NAME_HEADERS = [
-  'name', 'productname', 'product', 'itemname', 'item', 'equipment', 'equipmentname',
-  'machine', 'machinename', 'stockitem', 'stockname', 'particulars', 'title', 'modelname',
+  'name', 'productname', 'itemname', 'equipmentname', 'machinename',
+  'itemdescription', 'productdescription', 'itemdesc', 'productdesc',
+  'materialdescription', 'goodsdescription', 'stockitem', 'stockname',
+  'particulars', 'title', 'modelname', 'equipment', 'machine', 'product', 'item',
 ]
 const PRICE_HEADERS = [
   'sellingprice', 'saleprice', 'salesprice', 'price', 'unitprice', 'rate',
@@ -35,9 +37,10 @@ const SKU_HEADERS = [
   'sku', 'code', 'itemcode', 'productcode', 'partno', 'partnumber', 'model', 'modelno', 'ref', 'barcode',
 ]
 const CATEGORY_HEADERS = [
-  'category', 'group', 'itemgroup', 'productgroup', 'type', 'brand', 'department', 'class', 'make',
+  'category', 'itemcategory', 'productcategory', 'group', 'itemgroup', 'productgroup',
+  'type', 'brand', 'department', 'class', 'make',
 ]
-const DESC_HEADERS = ['description', 'details', 'specs', 'specification', 'remarks', 'notes']
+const DESC_HEADERS = ['description', 'details', 'specs', 'specification', 'specifications', 'remarks', 'notes']
 const CURRENCY_HEADERS = ['currency', 'curr']
 
 function normalizeHeader(raw: unknown): string {
@@ -67,10 +70,10 @@ export function parsePrice(raw: unknown): number | null {
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null
   const str = cellToString(raw)
   if (!str) return null
-  // Strip currency codes/symbols (AED, PKR, OMR, Rs., $, etc.) and thousands commas
+  // Strip currency codes/symbols (AED, PKR, OMR, SAR, Rs., $, €, £, ₹, Arabic GCC symbols) and thousands commas
   const cleaned = str
-    .replace(/(?:AED|PKR|OMR|SAR|USD|EUR|GBP|QAR|KWD|BHD|RS\.?|DHS\.?)/gi, '')
-    .replace(/[$,\s]/g, '')
+    .replace(/(?:AED|PKR|OMR|SAR|USD|EUR|GBP|QAR|KWD|BHD|RS\.?|DHS\.?|د\.إ|ر\.ع\.?|ر\.س\.?)/gi, '')
+    .replace(/[€£₹¥$,\s]/g, '')
     .trim()
   if (!cleaned) return null
   const num = Number(cleaned)
@@ -87,14 +90,25 @@ export function generateDeterministicSku(name: string): string {
   return `${prefix}-${hash}`
 }
 
-function findColumnKey(keys: string[], candidates: string[], exclude?: string): string | null {
-  const normalized = keys.map(k => ({ raw: k, norm: normalizeHeader(k) })).filter(k => k.raw !== exclude)
+function findExactColumnKey(keys: string[], candidates: string[], excluded: Set<string>): string | null {
+  const normalized = keys.map(k => ({ raw: k, norm: normalizeHeader(k) })).filter(k => !excluded.has(k.raw))
   for (const cand of candidates) {
     const exact = normalized.find(k => k.norm === cand)
     if (exact) return exact.raw
   }
+  return null
+}
+
+function findPartialColumnKey(keys: string[], candidates: string[], excluded: Set<string>): string | null {
+  const normalized = keys.map(k => ({ raw: k, norm: normalizeHeader(k) })).filter(k => !excluded.has(k.raw))
+  const NON_NAME_SUFFIX = /(code|sku|group|category|qty|quantity|stock|price|rate|cost|amount|id|type|brand)$/
+  const isNameSearch = candidates === NAME_HEADERS
   for (const cand of candidates) {
-    const partial = normalized.find(k => k.norm.includes(cand) || (cand.length >= 4 && cand.includes(k.norm) && k.norm.length >= 4))
+    if (cand.length < 4) continue
+    const partial = normalized.find(k => {
+      if (isNameSearch && (cand === 'product' || cand === 'item') && NON_NAME_SUFFIX.test(k.norm)) return false
+      return k.norm.includes(cand)
+    })
     if (partial) return partial.raw
   }
   return null
@@ -205,12 +219,31 @@ export function normalizeImportedProducts(
   }
 
   const keys = [...new Set(rawRows.flatMap(r => Object.keys(r || {})))]
-  const nameKey = findColumnKey(keys, NAME_HEADERS) || findColumnKey(keys, ['description'])
-  const priceKey = findColumnKey(keys, PRICE_HEADERS, nameKey || undefined)
-  const skuKey = findColumnKey(keys, SKU_HEADERS, nameKey || undefined)
-  const categoryKey = findColumnKey(keys, CATEGORY_HEADERS, nameKey || undefined)
-  const descKey = findColumnKey(keys, DESC_HEADERS, nameKey || undefined)
-  const currencyKey = findColumnKey(keys, CURRENCY_HEADERS, nameKey || undefined)
+  const claimed = new Set<string>()
+  const claim = (k: string | null) => {
+    if (k) claimed.add(k)
+    return k
+  }
+  // Pass 1: exact matches across all column roles so generic names ("Product", "Item")
+  // never collide with specific columns ("Product Group", "Item Code", "Selling Rate").
+  let nameKey = claim(findExactColumnKey(keys, NAME_HEADERS, claimed))
+  let priceKey = claim(findExactColumnKey(keys, PRICE_HEADERS, claimed))
+  let skuKey = claim(findExactColumnKey(keys, SKU_HEADERS, claimed))
+  let categoryKey = claim(findExactColumnKey(keys, CATEGORY_HEADERS, claimed))
+  let currencyKey = claim(findExactColumnKey(keys, CURRENCY_HEADERS, claimed))
+  let descKey = claim(findExactColumnKey(keys, DESC_HEADERS, claimed))
+
+  // Pass 2: partial matches on remaining unclaimed columns only
+  if (!priceKey) priceKey = claim(findPartialColumnKey(keys, PRICE_HEADERS, claimed))
+  if (!skuKey) skuKey = claim(findPartialColumnKey(keys, SKU_HEADERS, claimed))
+  if (!categoryKey) categoryKey = claim(findPartialColumnKey(keys, CATEGORY_HEADERS, claimed))
+  if (!currencyKey) currencyKey = claim(findPartialColumnKey(keys, CURRENCY_HEADERS, claimed))
+  if (!nameKey) nameKey = claim(findPartialColumnKey(keys, NAME_HEADERS, claimed))
+  if (!nameKey && descKey) {
+    nameKey = descKey
+    descKey = null
+  }
+  if (!descKey) descKey = claim(findPartialColumnKey(keys, DESC_HEADERS, claimed))
 
   if (!nameKey) {
     throw new BadRequestException(

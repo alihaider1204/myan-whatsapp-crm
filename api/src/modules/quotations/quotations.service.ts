@@ -544,13 +544,20 @@ export class QuotationsService {
   async list(orgId: string, query: any, showCost: boolean, scopedAgentId?: string) {
     const { skip, take } = paginate(query)
     const where: Prisma.QuotationWhereInput = { orgId, ...(scopedAgentId ? { createdById: scopedAgentId } : {}) }
-    if (query.status) where.status = String(query.status).toUpperCase() as any
+    if (query.status) {
+      const allowed = new Set(['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'SENT', 'ACCEPTED', 'EXPIRED'])
+      const st = String(query.status).toUpperCase()
+      if (allowed.has(st)) where.status = st as any
+      else return buildPaginatedResult([], 0, query)
+    }
     if (query.contactId) where.contactId = String(query.contactId)
     if (query.search) {
       const s = String(query.search).slice(0, 100)
       where.OR = [
         { quoteNumber: { contains: s, mode: 'insensitive' } },
+        { customerCompany: { contains: s, mode: 'insensitive' } },
         { contact: { name: { contains: s, mode: 'insensitive' } } },
+        { contact: { company: { contains: s, mode: 'insensitive' } } },
       ]
     }
     const [rows, total] = await Promise.all([

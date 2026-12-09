@@ -1,14 +1,16 @@
 'use client'
 
 import { useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   MapPin, Clock, CalendarDays, Users, Wallet, Check, X, Plus, LogIn, LogOut, Edit, Download, Calculator,
+  FileText, BellRing, Trash2, Upload, ShieldAlert,
 } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import { useAuthStore, useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
-import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, formatMoney } from '@/components/ui'
+import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatMoney } from '@/components/ui'
 
 interface EmployeeProfile {
   orgId: string
@@ -128,19 +130,31 @@ function getBrowserCoords(): Promise<{ lat: number; lng: number } | null> {
 }
 
 export default function Hr() {
+  const params = useSearchParams()
+  const initialTab = params.get('tab')
   const isOwner = useHasRole('OWNER')
   const isAdmin = useHasRole('ADMIN')
   const isManager = useHasRole('MANAGER')
-  const [tab, setTab] = useState<'my' | 'leaves' | 'team' | 'payroll'>('my')
+  const [tab, setTab] = useState<'my' | 'leaves' | 'team' | 'payroll' | 'documents'>(
+    initialTab === 'documents' || initialTab === 'leaves' || initialTab === 'payroll' || initialTab === 'team' ? initialTab : 'my',
+  )
   const [scopeAll, setScopeAll] = useState(false)
   const currentMonth = new Date().toISOString().slice(0, 7)
   const [month, setMonth] = useState(currentMonth)
+
+  const { data: docCountData } = useQuery({
+    queryKey: ['hr-docs-badge', isOwner && scopeAll],
+    queryFn: () => api.get<{ summary: { expiring60: number; expired: number } }>('/hr/documents', { params: { filter: 'expiring_60', ...(isOwner && scopeAll ? { scope: 'all' } : {}) } }).then(r => r.data),
+    staleTime: 60_000,
+    meta: { silent: true },
+  })
+  const docsAlertCount = docCountData?.summary?.expiring60 ?? 0
 
   return (
     <div className="page">
       <PageHeader
         title="HR & Attendance"
-        subtitle="GPS check-in/out, field visits, leave requests, and monthly payroll summary."
+        subtitle="GPS check-in/out, leave requests, employee document expiry alerts, and UAE payroll / WPS."
         actions={
           isOwner && tab !== 'my' ? (
             <label className="check" style={{ alignItems: 'center' }}>
@@ -158,6 +172,14 @@ export default function Hr() {
         <button type="button" role="tab" aria-selected={tab === 'leaves'} className="tab-line" onClick={() => setTab('leaves')}>
           <CalendarDays size={14} /> Leaves
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'documents'} className="tab-line" onClick={() => setTab('documents')}>
+          <FileText size={14} /> Documents
+          {docsAlertCount > 0 && (
+            <span style={{ marginLeft: 4, padding: '1px 6px', borderRadius: 99, fontSize: 11, fontWeight: 700, background: (docCountData?.summary?.expired ?? 0) > 0 ? '#DC2626' : '#D97706', color: '#fff' }}>
+              {docsAlertCount}
+            </span>
+          )}
+        </button>
         {isManager && (
           <button type="button" role="tab" aria-selected={tab === 'team'} className="tab-line" onClick={() => setTab('team')}>
             <Users size={14} /> Team Register
@@ -170,6 +192,7 @@ export default function Hr() {
 
       {tab === 'my' && <MyAttendanceTab month={month} />}
       {tab === 'leaves' && <LeavesTab isManager={isManager} scopeAll={isOwner && scopeAll} />}
+      {tab === 'documents' && <DocumentsTab isManager={isManager} scopeAll={isOwner && scopeAll} />}
       {tab === 'team' && isManager && <TeamAttendanceTab month={month} setMonth={setMonth} scopeAll={isOwner && scopeAll} />}
       {tab === 'payroll' && <PayrollTab month={month} setMonth={setMonth} isAdmin={isAdmin} scopeAll={isOwner && scopeAll} />}
     </div>
@@ -862,6 +885,392 @@ function EditEmployeeModal({ emp, onClose }: { emp: EmployeeProfile; onClose: ()
           <input className="input" type="date" value={joiningDate} onChange={e => setJoiningDate(e.target.value)} />
         </Field>
       )}
+    </Modal>
+  )
+}
+
+// ── HR Employee Document Expiry Tracker Tab ──────────────────────────────
+
+interface EmployeeDocRecord {
+  id: string
+  orgId: string
+  orgName: string
+  userId: string
+  employeeName: string
+  employeeEmail: string
+  docType: string
+  title: string
+  docNumber: string | null
+  issueDate: string | null
+  expiryDate: string
+  reminderDays: number
+  fileName: string | null
+  hasFile: boolean
+  notes: string | null
+  daysLeft: number
+  status: 'EXPIRED' | 'EXPIRING_30' | 'EXPIRING_60' | 'VALID'
+}
+
+const DOC_TYPES = [
+  { id: 'EMIRATES_ID', label: 'Emirates ID' },
+  { id: 'RESIDENCE_VISA', label: 'Residence Visa' },
+  { id: 'PASSPORT', label: 'Passport' },
+  { id: 'HEALTH_INSURANCE', label: 'Health Insurance' },
+  { id: 'LABOUR_CARD', label: 'Labour Card' },
+  { id: 'DRIVING_LICENSE', label: 'Driving License' },
+  { id: 'CONTRACT', label: 'Employment Contract' },
+  { id: 'OTHER', label: 'Other Document' },
+]
+
+function docTypeLabel(t: string) {
+  return DOC_TYPES.find(d => d.id === t)?.label || t.replace(/_/g, ' ')
+}
+
+function DocumentsTab({ isManager, scopeAll }: { isManager: boolean; scopeAll: boolean }) {
+  const qc = useQueryClient()
+  const [filter, setFilter] = useState<'all' | 'expiring_60' | 'expiring_30' | 'expired' | 'valid'>('all')
+  const [docType, setDocType] = useState('')
+  const [search, setSearch] = useState('')
+  const [editing, setEditing] = useState<EmployeeDocRecord | 'new' | null>(null)
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['hr-documents', filter, docType, search, scopeAll],
+    queryFn: () =>
+      api
+        .get<{
+          data: EmployeeDocRecord[]
+          summary: { total: number; expired: number; expiring30: number; expiring60: number; valid: number }
+        }>('/hr/documents', {
+          params: {
+            filter,
+            ...(docType ? { docType } : {}),
+            ...(search.trim() ? { search: search.trim() } : {}),
+            ...(scopeAll ? { scope: 'all' } : {}),
+          },
+        })
+        .then(r => r.data),
+  })
+
+  const { data: employees = [] } = useQuery({
+    queryKey: ['hr-employees-list-for-docs'],
+    queryFn: () => api.get<EmployeeProfile[]>('/hr/employees').then(r => r.data),
+    enabled: isManager,
+  })
+
+  const sendReminders = useMutation({
+    mutationFn: () => api.post<{ message?: string }>('/hr/documents/send-reminders', {}, { params: scopeAll ? { scope: 'all' } : undefined }).then(r => r.data),
+    onSuccess: res => toast.success(res?.message || 'Expiry reminders sent'),
+    onError: e => toast.error(e),
+  })
+
+  const removeDoc = useMutation({
+    mutationFn: (id: string) => api.delete(`/hr/documents/${id}`).then(r => r.data),
+    onSuccess: () => {
+      toast.success('Document deleted')
+      qc.invalidateQueries({ queryKey: ['hr-documents'] })
+      qc.invalidateQueries({ queryKey: ['hr-docs-badge'] })
+    },
+    onError: e => toast.error(e),
+  })
+
+  const downloadScan = async (doc: EmployeeDocRecord) => {
+    try {
+      const res = await api.get(`/hr/documents/${doc.id}/download`, { responseType: 'blob' })
+      const url = URL.createObjectURL(res.data)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = doc.fileName || `${doc.docType.toLowerCase()}.pdf`
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (e) {
+      toast.error(e, 'Could not download scan')
+    }
+  }
+
+  const rows = data?.data || []
+  const sum = data?.summary || { total: 0, expired: 0, expiring30: 0, expiring60: 0, valid: 0 }
+
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+        <div className="card" style={{ padding: 14 }}>
+          <div className="text-xs text-secondary">Total Tracked</div>
+          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }} className="tabular">{sum.total}</div>
+        </div>
+        <div className="card" style={{ padding: 14, borderColor: sum.expired > 0 ? 'rgba(220,38,38,0.35)' : undefined }}>
+          <div className="text-xs" style={{ color: '#DC2626', fontWeight: 600 }}>Expired</div>
+          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, color: sum.expired > 0 ? '#DC2626' : undefined }} className="tabular">{sum.expired}</div>
+        </div>
+        <div className="card" style={{ padding: 14 }}>
+          <div className="text-xs" style={{ color: '#D97706', fontWeight: 600 }}>Expiring ≤ 30 Days</div>
+          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, color: sum.expiring30 > 0 ? '#D97706' : undefined }} className="tabular">{sum.expiring30}</div>
+        </div>
+        <div className="card" style={{ padding: 14 }}>
+          <div className="text-xs text-secondary">Valid (&gt; 60 Days)</div>
+          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, color: '#16A34A' }} className="tabular">{sum.valid}</div>
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', flex: '1 1 320px' }}>
+          <div className="tabs">
+            {(
+              [
+                ['all', `All (${sum.total})`],
+                ['expiring_60', `Expiring 60d (${sum.expiring60})`],
+                ['expired', `Expired (${sum.expired})`],
+                ['valid', 'Valid'],
+              ] as const
+            ).map(([k, lbl]) => (
+              <button key={k} type="button" className={`tab${filter === k ? ' active' : ''}`} onClick={() => setFilter(k)}>
+                {lbl}
+              </button>
+            ))}
+          </div>
+          <select className="input input-sm" style={{ width: 160 }} value={docType} onChange={e => setDocType(e.target.value)} aria-label="Filter document type">
+            <option value="">All document types</option>
+            {DOC_TYPES.map(t => (
+              <option key={t.id} value={t.id}>{t.label}</option>
+            ))}
+          </select>
+          <input
+            className="input input-sm"
+            style={{ width: 190 }}
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search employee or doc…"
+          />
+        </div>
+        {isManager && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Button size="sm" onClick={() => sendReminders.mutate()} loading={sendReminders.isPending}>
+              <BellRing size={14} /> Send Reminders
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => setEditing('new')}>
+              <Plus size={14} /> Add Document
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {isLoading ? (
+        <Loading />
+      ) : !rows.length ? (
+        <EmptyState
+          icon={<ShieldAlert size={20} />}
+          title="No employee documents found"
+          description="Track Emirates ID, Residence Visa, Passport, and Health Insurance expiry dates with automatic renewal alerts."
+          action={isManager ? <Button variant="primary" onClick={() => setEditing('new')}><Plus size={14} /> Add Document</Button> : undefined}
+        />
+      ) : (
+        <div className="card" style={{ overflow: 'hidden' }}>
+          <div className="table-wrap">
+            <table className="table table-compact">
+              <thead>
+                <tr>
+                  <th>Employee</th>
+                  <th>Document</th>
+                  <th className="hide-mobile">Doc Number</th>
+                  <th>Expires</th>
+                  <th className="hide-mobile">Scan / File</th>
+                  {isManager && <th style={{ width: 84 }}><span className="sr-only">Actions</span></th>}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(d => {
+                  const color = d.status === 'EXPIRED' ? '#DC2626' : d.status === 'EXPIRING_30' ? '#EA580C' : d.status === 'EXPIRING_60' ? '#D97706' : '#16A34A'
+                  const label =
+                    d.daysLeft < 0
+                      ? `Expired (${Math.abs(d.daysLeft)}d ago)`
+                      : d.daysLeft === 0
+                        ? 'Expires today'
+                        : `${d.daysLeft} days left`
+                  return (
+                    <tr key={d.id}>
+                      <td>
+                        <div style={{ fontWeight: 500 }}>{d.employeeName}</div>
+                        <div className="text-xs text-secondary">{scopeAll ? d.orgName : d.employeeEmail}</div>
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 500 }}>{d.title}</div>
+                        <div className="text-xs text-secondary">{docTypeLabel(d.docType)}</div>
+                      </td>
+                      <td className="hide-mobile text-secondary tabular">{d.docNumber || '—'}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <div className="tabular" style={{ fontSize: 12, fontWeight: 600, color }}>{d.expiryDate}</div>
+                        <Badge color={color}>{label}</Badge>
+                      </td>
+                      <td className="hide-mobile">
+                        {d.hasFile ? (
+                          <Button size="sm" onClick={() => downloadScan(d)}>
+                            <Download size={13} /> {d.fileName ? d.fileName.slice(0, 22) : 'Download'}
+                          </Button>
+                        ) : (
+                          <span className="text-xs text-tertiary">No scan</span>
+                        )}
+                      </td>
+                      {isManager && (
+                        <td>
+                          <div className="table-actions">
+                            <button type="button" className="icon-btn" title="Edit document" onClick={() => setEditing(d)}>
+                              <Edit size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              style={{ color: 'var(--danger)' }}
+                              title="Delete document"
+                              onClick={async () => {
+                                const ok = await confirmDialog({ title: `Delete ${d.title}?`, message: `Remove this document record for ${d.employeeName}?`, confirmLabel: 'Delete', danger: true })
+                                if (ok) removeDoc.mutate(d.id)
+                              }}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {editing && (
+        <EmployeeDocumentModal
+          doc={editing}
+          employees={employees}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+function EmployeeDocumentModal({
+  doc,
+  employees,
+  onClose,
+}: {
+  doc: EmployeeDocRecord | 'new'
+  employees: EmployeeProfile[]
+  onClose: () => void
+}) {
+  const qc = useQueryClient()
+  const isNew = doc === 'new'
+  const [userId, setUserId] = useState(isNew ? employees[0]?.userId || '' : doc.userId)
+  const [docType, setDocType] = useState(isNew ? 'EMIRATES_ID' : doc.docType)
+  const [title, setTitle] = useState(isNew ? 'Emirates ID' : doc.title)
+  const [docNumber, setDocNumber] = useState(isNew ? '' : doc.docNumber || '')
+  const [issueDate, setIssueDate] = useState(isNew ? '' : doc.issueDate || '')
+  const [expiryDate, setExpiryDate] = useState(isNew ? '' : doc.expiryDate)
+  const [reminderDays, setReminderDays] = useState(String(isNew ? 60 : doc.reminderDays || 60))
+  const [notes, setNotes] = useState(isNew ? '' : doc.notes || '')
+  const [file, setFile] = useState<File | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const save = useMutation({
+    mutationFn: () => {
+      const fd = new FormData()
+      if (isNew) fd.append('userId', userId)
+      fd.append('docType', docType)
+      fd.append('title', title.trim() || docTypeLabel(docType))
+      if (docNumber.trim()) fd.append('docNumber', docNumber.trim())
+      if (issueDate) fd.append('issueDate', issueDate)
+      fd.append('expiryDate', expiryDate)
+      fd.append('reminderDays', reminderDays || '60')
+      if (notes.trim()) fd.append('notes', notes.trim())
+      if (file) fd.append('file', file)
+      return isNew
+        ? api.post('/hr/documents', fd, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data)
+        : api.patch(`/hr/documents/${doc.id}`, fd, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data)
+    },
+    onSuccess: () => {
+      toast.success(isNew ? 'Employee document added' : 'Employee document updated')
+      qc.invalidateQueries({ queryKey: ['hr-documents'] })
+      qc.invalidateQueries({ queryKey: ['hr-docs-badge'] })
+      onClose()
+    },
+    onError: e => setError(getErrorMessage(e)),
+  })
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={isNew ? 'Add Employee Document' : `Edit Document — ${doc.employeeName}`}
+      description="Track Emirates ID, Residence Visa, Passport, Health Insurance, or Contract expiry dates."
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={save.isPending} disabled={!expiryDate || (isNew && !userId)} onClick={() => save.mutate()}>
+            {isNew ? 'Save Document' : 'Update Document'}
+          </Button>
+        </>
+      }
+    >
+      <ErrorText>{error}</ErrorText>
+      {isNew && (
+        <Field label="Employee *">
+          <select className="input" value={userId} onChange={e => setUserId(e.target.value)}>
+            <option value="">Select employee…</option>
+            {employees.map(emp => (
+              <option key={emp.userId} value={emp.userId}>
+                {emp.user ? `${emp.user.firstName} ${emp.user.lastName}`.trim() || emp.user.email : emp.userId}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      <div className="form-row">
+        <Field label="Document Type *">
+          <select
+            className="input"
+            value={docType}
+            onChange={e => {
+              const next = e.target.value
+              setDocType(next)
+              if (isNew) setTitle(docTypeLabel(next))
+            }}
+          >
+            {DOC_TYPES.map(t => (
+              <option key={t.id} value={t.id}>{t.label}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Document Title *">
+          <input className="input" value={title} onChange={e => setTitle(e.target.value)} placeholder="Emirates ID" />
+        </Field>
+      </div>
+      <div className="form-row">
+        <Field label="Document Number">
+          <input className="input" value={docNumber} onChange={e => setDocNumber(e.target.value)} placeholder="784-1990-1234567-1" />
+        </Field>
+        <Field label="Alert Before Expiry (Days)">
+          <input className="input tabular" type="number" min={1} max={180} value={reminderDays} onChange={e => setReminderDays(e.target.value)} />
+        </Field>
+      </div>
+      <div className="form-row">
+        <Field label="Issue Date">
+          <input className="input" type="date" value={issueDate} onChange={e => setIssueDate(e.target.value)} />
+        </Field>
+        <Field label="Expiry Date *">
+          <input className="input" type="date" value={expiryDate} onChange={e => setExpiryDate(e.target.value)} />
+        </Field>
+      </div>
+      <Field label="Upload Scan (PDF, PNG, JPG — max 5 MB)">
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 12px', border: '1px dashed var(--border-strong)', borderRadius: 8, cursor: 'pointer', fontSize: 13 }}>
+          <Upload size={14} />
+          <span>{file ? file.name : !isNew && doc.fileName ? `Replace (${doc.fileName})` : 'Choose PDF or image scan…'}</span>
+          <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" style={{ display: 'none' }} onChange={e => setFile(e.target.files?.[0] || null)} />
+        </label>
+      </Field>
+      <Field label="Notes">
+        <textarea className="input" rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Renewal office, PRO contact, policy details…" />
+      </Field>
     </Modal>
   )
 }

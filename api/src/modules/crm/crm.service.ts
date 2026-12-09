@@ -193,6 +193,12 @@ export class CrmService {
     return stage
   }
 
+  private parseLostReason(value: unknown): string | null {
+    if (value == null || value === '') return null
+    const clean = String(value).trim().toUpperCase().replace(/[^A-Z0-9_]+/g, '_').slice(0, 60)
+    return clean || null
+  }
+
   async createDeal(orgId: string, body: any, scopedAgentId?: string) {
     const stage = body?.stage ? this.parseStage(body.stage) : 'new'
     const leadId = (await this.assertLead(orgId, body?.leadId, scopedAgentId)) ?? null
@@ -203,6 +209,7 @@ export class CrmService {
         title: requiredString(body?.title, 'Title', 200),
         value: this.money(body?.value) ?? null,
         stage,
+        lostReason: stage === 'lost' ? this.parseLostReason(body?.lostReason) : null,
         leadId,
         closedAt: ['won', 'lost'].includes(stage) ? new Date() : null,
       },
@@ -220,6 +227,11 @@ export class CrmService {
     if (body?.stage !== undefined) {
       data.stage = this.parseStage(body.stage)
       data.closedAt = ['won', 'lost'].includes(data.stage as string) ? before.closedAt || new Date() : null
+      if (data.stage !== 'lost') data.lostReason = null
+    }
+    if (body?.lostReason !== undefined) {
+      const effectiveStage = (data.stage as string) || before.stage
+      data.lostReason = effectiveStage === 'lost' ? this.parseLostReason(body.lostReason) : null
     }
     const leadId = await this.assertLead(orgId, body?.leadId, scopedAgentId)
     if (leadId !== undefined) {
@@ -344,5 +356,88 @@ export class CrmService {
     const result = await this.prisma.task.deleteMany({ where: { id, orgId } })
     if (!result.count) throw new NotFoundException('Task not found')
     return { message: 'Task deleted' }
+  }
+
+  // ── Monthly Sales Targets ─────────────────────
+
+  async listSalesTargets(orgId: string, rawMonth?: string, scopedAgentId?: string) {
+    const month = rawMonth && /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : new Date().toISOString().slice(0, 7)
+    const monthStart = new Date(`${month}-01T00:00:00Z`)
+    const nextMonth = new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 1))
+
+    const [org, members, targets, wonDeals] = await Promise.all([
+      this.prisma.organization.findUnique({ where: { id: orgId }, select: { currency: true, name: true } }),
+      this.prisma.membership.findMany({
+        where: { orgId, status: 'ACTIVE', ...(scopedAgentId ? { userId: scopedAgentId } : {}) },
+        include: { user: { select: { id: true, firstName: true, lastName: true, email: true, avatarUrl: true } } },
+        orderBy: { role: 'asc' },
+      }),
+      this.prisma.salesTarget.findMany({ where: { orgId, month, ...(scopedAgentId ? { userId: scopedAgentId } : {}) } }),
+      this.prisma.deal.findMany({
+        where: {
+          orgId,
+          stage: 'won',
+          OR: [
+            { closedAt: { gte: monthStart, lt: nextMonth } },
+            { closedAt: null, updatedAt: { gte: monthStart, lt: nextMonth } },
+          ],
+        },
+        include: { lead: { select: { assigneeId: true } } },
+      }),
+    ])
+
+    const targetMap = new Map(targets.map(t => [t.userId, t]))
+    const rows = members
+      .filter(m => m.role !== 'OWNER' || targetMap.has(m.userId))
+      .map(m => {
+        const t = targetMap.get(m.userId)
+        const myWon = wonDeals.filter(d => d.lead?.assigneeId === m.userId)
+        const wonAmount = myWon.reduce((sum, d) => sum + (Number(d.value) || 0), 0)
+        const wonDealsCount = myWon.length
+        const targetAmount = t?.targetAmount || 0
+        const targetDeals = t?.targetDeals || 0
+        const progressPercent = targetAmount > 0 ? Math.min(200, Math.round((wonAmount / targetAmount) * 100)) : 0
+        return {
+          userId: m.userId,
+          name: `${m.user.firstName} ${m.user.lastName}`.trim() || m.user.email,
+          email: m.user.email,
+          role: m.role,
+          month,
+          currency: org?.currency || 'AED',
+          targetAmount,
+          targetDeals,
+          wonAmount,
+          wonDeals: wonDealsCount,
+          progressPercent,
+        }
+      })
+
+    const totalTarget = rows.reduce((s, r) => s + r.targetAmount, 0)
+    const totalWon = rows.reduce((s, r) => s + r.wonAmount, 0)
+    return {
+      month,
+      currency: org?.currency || 'AED',
+      summary: {
+        totalTarget,
+        totalWon,
+        overallProgress: totalTarget > 0 ? Math.min(200, Math.round((totalWon / totalTarget) * 100)) : 0,
+      },
+      data: rows,
+    }
+  }
+
+  async upsertSalesTarget(orgId: string, body: any) {
+    const userId = String(body?.userId || '').trim()
+    if (!userId) throw new BadRequestException('Select a team member')
+    const member = await this.prisma.membership.findUnique({ where: { userId_orgId: { userId, orgId } } })
+    if (!member || member.status !== 'ACTIVE') throw new BadRequestException('Selected user is not an active company member')
+    const month = body?.month && /^\d{4}-\d{2}$/.test(String(body.month)) ? String(body.month) : new Date().toISOString().slice(0, 7)
+    const targetAmount = Math.max(0, Number(body?.targetAmount) || 0)
+    const targetDeals = Math.max(0, Math.floor(Number(body?.targetDeals) || 0))
+    return this.prisma.salesTarget.upsert({
+      where: { orgId_userId_month: { orgId, userId, month } },
+      create: { orgId, userId, month, targetAmount, targetDeals },
+      update: { targetAmount, targetDeals },
+    })
   }
 }

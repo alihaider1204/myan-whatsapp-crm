@@ -1,4 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common'
+import { ConfigService } from '@nestjs/config'
+import axios from 'axios'
 import { Prisma } from '@prisma/client'
 import { PrismaService } from '../../prisma/prisma.service'
 import { ChatGateway } from '../../gateway/chat.gateway'
@@ -28,17 +30,26 @@ export class ConversationsService {
     @Optional() private notifications?: NotificationsService,
     @Optional() private outbound?: OutboundWebhookService,
     @Optional() private whatsapp?: WhatsappService,
+    @Optional() private config?: ConfigService,
   ) {}
 
   async list(orgId: string, query: any, userId?: string, scopedAgentId?: string) {
     const { skip, take } = paginate(query)
     const where: Prisma.ConversationWhereInput = { orgId }
+    const now = new Date()
 
     const status = String(query.status || '').toUpperCase()
-    if (STATUSES.includes(status)) where.status = status as any
-    else if (status === 'ALL') {
+    if (status === 'SNOOZED') {
+      where.snoozedUntil = { gt: now }
+    } else if (STATUSES.includes(status)) {
+      where.status = status as any
+      if (status === 'OPEN') where.AND = [{ OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }] }]
+    } else if (status === 'ALL') {
       /* no status filter */
-    } else where.status = { in: ['OPEN', 'PENDING'] }
+    } else {
+      where.status = { in: ['OPEN', 'PENDING'] }
+      where.AND = [{ OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }] }]
+    }
 
     if (scopedAgentId) where.assigneeId = scopedAgentId
     else if (query.assigneeId === 'me' && userId) where.assigneeId = userId
@@ -191,6 +202,134 @@ export class ConversationsService {
 
   async pin(orgId: string, id: string, pin: boolean, scopedAgentId?: string) {
     return this.applyUpdate(orgId, id, { isPinned: !!pin }, scopedAgentId)
+  }
+
+  async snooze(orgId: string, id: string, body: { preset?: string; until?: string | null }, scopedAgentId?: string) {
+    let snoozedUntil: Date | null = null
+    const preset = String(body?.preset || '').toLowerCase()
+    if (preset === 'clear' || body?.until === null) {
+      snoozedUntil = null
+    } else if (preset === '1h') {
+      snoozedUntil = new Date(Date.now() + 3_600_000)
+    } else if (preset === '3h') {
+      snoozedUntil = new Date(Date.now() + 3 * 3_600_000)
+    } else if (preset === 'tomorrow') {
+      const t = new Date(Date.now() + 86_400_000)
+      t.setUTCHours(5, 0, 0, 0) // 09:00 Dubai (UTC+4)
+      snoozedUntil = t
+    } else if (preset === 'next_week') {
+      snoozedUntil = new Date(Date.now() + 7 * 86_400_000)
+    } else if (body?.until) {
+      const parsed = new Date(body.until)
+      if (Number.isNaN(parsed.getTime())) throw new BadRequestException('Invalid snooze date/time')
+      snoozedUntil = parsed
+    } else {
+      snoozedUntil = new Date(Date.now() + 3 * 3_600_000)
+    }
+    return this.applyUpdate(orgId, id, { snoozedUntil }, scopedAgentId)
+  }
+
+  /** 1-Click Conversation Summariser (uses OpenAI when configured, with smart deterministic fallback) */
+  async summarize(orgId: string, id: string, scopedAgentId?: string) {
+    const conv = await this.prisma.conversation.findFirst({
+      where: { id, orgId, ...(scopedAgentId ? { assigneeId: scopedAgentId } : {}) },
+      include: {
+        contact: { select: { name: true, company: true, phone: true, lifecycleStage: true } },
+        messages: { orderBy: { createdAt: 'desc' }, take: 30, select: { direction: true, body: true, type: true, createdAt: true } },
+      },
+    })
+    if (!conv) throw new NotFoundException('Conversation not found')
+
+    const ordered = [...conv.messages].reverse()
+    const inbound = ordered.filter(m => m.direction === 'INBOUND' && m.body)
+    const outbound = ordered.filter(m => m.direction === 'OUTBOUND' && m.body)
+    const contactName = conv.contact?.name || conv.contact?.phone || 'Customer'
+    const lastInbound = inbound[inbound.length - 1]?.body?.trim() || ''
+    const lastOutbound = outbound[outbound.length - 1]?.body?.trim() || ''
+
+    const transcript = ordered
+      .filter(m => m.body)
+      .map(m => `${m.direction === 'INBOUND' ? contactName : 'Agent'}: ${String(m.body).slice(0, 300)}`)
+      .join('\n')
+
+    const apiKey = this.config?.get<string>('OPENAI_API_KEY')
+    if (apiKey && transcript.length > 10) {
+      try {
+        const res = await axios.post(
+          'https://api.openai.com/v1/chat/completions',
+          {
+            model: this.config?.get('OPENAI_MODEL', 'gpt-4o-mini'),
+            response_format: { type: 'json_object' },
+            max_tokens: 280,
+            temperature: 0.2,
+            messages: [
+              {
+                role: 'system',
+                content:
+                  'Summarize this CRM WhatsApp/email chat concisely for a sales rep. Return strict JSON: {"intent": "short label", "summary": "2 concise sentences", "keyPoints": ["bullet 1", "bullet 2"], "recommendedAction": "1 clear next step"}.',
+              },
+              { role: 'user', content: transcript.slice(0, 4000) },
+            ],
+          },
+          { headers: { Authorization: `Bearer ${apiKey}` }, timeout: 15_000 },
+        )
+        const parsed = JSON.parse(res.data?.choices?.[0]?.message?.content || '{}')
+        if (parsed.summary) {
+          return {
+            conversationId: id,
+            intent: String(parsed.intent || 'Sales Inquiry').slice(0, 80),
+            summary: String(parsed.summary).slice(0, 800),
+            keyPoints: Array.isArray(parsed.keyPoints) ? parsed.keyPoints.slice(0, 5).map(String) : [],
+            recommendedAction: String(parsed.recommendedAction || 'Follow up with the customer').slice(0, 240),
+            messageCount: ordered.length,
+            source: 'ai',
+            generatedAt: new Date().toISOString(),
+          }
+        }
+      } catch {
+        // Fall back to deterministic summary cleanly
+      }
+    }
+
+    // Smart deterministic summary (always works with 0 external dependencies)
+    const allText = ordered.map(m => m.body || '').join(' ').toLowerCase()
+    const intent = /quote|quotation|price|rate|cost|proforma/.test(allText)
+      ? 'Quotation / Pricing Request'
+      : /deliver|ship|stock|available|when/.test(allText)
+        ? 'Stock & Delivery Inquiry'
+        : /pay|invoice|transfer|bank|cheque/.test(allText)
+          ? 'Payment & Invoicing'
+          : /issue|problem|broken|warranty|repair|support/.test(allText)
+            ? 'After-Sales Support'
+            : 'General Sales Inquiry'
+
+    const keyPoints: string[] = []
+    if (conv.contact?.company) keyPoints.push(`Company: ${conv.contact.company}`)
+    keyPoints.push(`Stage: ${(conv.contact?.lifecycleStage || 'NEW_LEAD').replace(/_/g, ' ')} · ${inbound.length} customer / ${outbound.length} team messages`)
+    if (lastInbound) keyPoints.push(`Latest from customer: "${lastInbound.slice(0, 140)}${lastInbound.length > 140 ? '…' : ''}"`)
+    if (lastOutbound) keyPoints.push(`Latest team reply: "${lastOutbound.slice(0, 140)}${lastOutbound.length > 140 ? '…' : ''}"`)
+
+    const recommendedAction =
+      intent === 'Quotation / Pricing Request'
+        ? 'Click "Quotation" in the header to prepare & send a branded PDF quote.'
+        : inbound.length > outbound.length || (ordered[ordered.length - 1]?.direction === 'INBOUND')
+          ? 'Reply to the customer’s latest message promptly to keep first-response SLA green.'
+          : 'Follow up or snooze this chat until the customer replies.'
+
+    const summary = ordered.length
+      ? `${contactName} (${conv.channel}) is inquiring about ${intent.toLowerCase()}. ${lastInbound ? `Most recently asked: "${lastInbound.slice(0, 160)}".` : `${ordered.length} messages exchanged so far.`}`
+      : `No messages recorded in this conversation with ${contactName} yet.`
+
+    return {
+      conversationId: id,
+      intent,
+      summary,
+      keyPoints,
+      recommendedAction,
+      messageCount: ordered.length,
+      source: 'smart',
+      generatedAt: new Date().toISOString(),
+    }
   }
 
   async addLabel(orgId: string, convId: string, labelId: string, scopedAgentId?: string) {

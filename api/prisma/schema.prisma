@@ -170,6 +170,8 @@ model User {
   employeeProfiles  EmployeeProfile[]
   attendanceRecords AttendanceRecord[]
   leaveRequests     LeaveRequest[]
+  employeeDocuments EmployeeDocument[]
+  salesTargets      SalesTarget[]
 
   @@map("users")
 }
@@ -233,6 +235,11 @@ model Organization {
   employeeProfiles  EmployeeProfile[]
   attendanceRecords AttendanceRecord[]
   leaveRequests     LeaveRequest[]
+  employeeDocuments EmployeeDocument[]
+  jobOpenings       JobOpening[]
+  candidates        Candidate[]
+  incomingLeads     IncomingLead[]
+  salesTargets      SalesTarget[]
 
   @@map("organizations")
 }
@@ -423,6 +430,7 @@ model Conversation {
   unreadCount       Int                @default(0)
   isPinned          Boolean            @default(false)
   isArchived        Boolean            @default(false)
+  snoozedUntil      DateTime?          @map("snoozed_until")
   lastMessageAt     DateTime?
   lastMessageText   String?
   lastInboundAt     DateTime?
@@ -702,6 +710,7 @@ model Deal {
   title       String
   value       Float?
   stage       String   @default("new")
+  lostReason  String?  @map("lost_reason")
   closedAt    DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -1576,4 +1585,136 @@ model PayrollSnapshot {
   @@unique([orgId, userId, month])
   @@index([orgId, month])
   @@map("payroll_snapshots")
+}
+
+// ── HR Employee Document Expiry Tracker (Emirates ID, Visa, Passport, Insurance) ──
+
+model EmployeeDocument {
+  id             String    @id @default(uuid())
+  orgId          String    @map("org_id")
+  userId         String    @map("user_id")
+  docType        String    @map("doc_type") // EMIRATES_ID | PASSPORT | RESIDENCE_VISA | HEALTH_INSURANCE | LABOUR_CARD | DRIVING_LICENSE | CONTRACT | OTHER
+  title          String
+  docNumber      String?   @map("doc_number")
+  issueDate      String?   @map("issue_date")
+  expiryDate     String    @map("expiry_date") // YYYY-MM-DD
+  reminderDays   Int       @default(60) @map("reminder_days")
+  fileName       String?   @map("file_name")
+  mimeType       String?   @map("mime_type")
+  fileData       Bytes?    @map("file_data")
+  fileSize       Int       @default(0) @map("file_size")
+  notes          String?
+  lastRemindedAt DateTime? @map("last_reminded_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, expiryDate])
+  @@index([orgId, userId])
+  @@map("employee_documents")
+}
+
+// ── Recruitment / Hiring Board & AI CV Screening ─────────────────────────────
+
+model JobOpening {
+  id             String      @id @default(uuid())
+  orgId          String      @map("org_id")
+  title          String
+  department     String?
+  location       String?
+  employmentType String      @default("FULL_TIME") @map("employment_type")
+  salaryRange    String?     @map("salary_range")
+  requirements   String?
+  description    String?
+  status         String      @default("OPEN") // OPEN | PAUSED | CLOSED
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  candidates     Candidate[]
+
+  @@index([orgId, status])
+  @@map("job_openings")
+}
+
+model Candidate {
+  id            String       @id @default(uuid())
+  orgId         String       @map("org_id")
+  jobId         String?      @map("job_id")
+  name          String
+  email         String?
+  phone         String?
+  city          String?
+  stage         String       @default("NEW") // NEW | SCREENING | INTERVIEW | ASSESSMENT | OFFER | HIRED | REJECTED
+  rating        Float?
+  aiScore       Int?         @map("ai_score")
+  aiSummary     String?      @map("ai_summary")
+  matchedSkills String[]     @default([]) @map("matched_skills")
+  cvFileName    String?      @map("cv_file_name")
+  cvMimeType    String?      @map("cv_mime_type")
+  cvData        Bytes?       @map("cv_data")
+  cvText        String?      @map("cv_text")
+  source        String       @default("DIRECT")
+  notes         String?
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  org           Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  job           JobOpening?  @relation(fields: [jobId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, stage])
+  @@index([orgId, jobId])
+  @@map("candidates")
+}
+
+// ── Incoming Leads AI Triage Queue (On hold / Approve / Reject / Spam) ───────
+
+model IncomingLead {
+  id           String       @id @default(uuid())
+  orgId        String       @map("org_id")
+  channel      String       @default("WHATSAPP") // WHATSAPP | EMAIL | META_ADS | WEBSITE_CHAT | WEBSITE_FORM | OTHER
+  sourceLabel  String?      @map("source_label")
+  contactName  String?      @map("contact_name")
+  contactPhone String?      @map("contact_phone")
+  contactEmail String?      @map("contact_email")
+  company      String?
+  message      String
+  status       String       @default("ON_HOLD") // ON_HOLD | APPROVED | REJECTED | SPAM
+  aiConfidence Int          @default(50) @map("ai_confidence")
+  aiVerdict    String       @default("UNCERTAIN") @map("ai_verdict") // LEAD | UNCERTAIN | SPAM
+  aiReason     String?      @map("ai_reason")
+  contactId    String?      @map("contact_id")
+  leadId       String?      @map("lead_id")
+  dealId       String?      @map("deal_id")
+  reviewedById String?      @map("reviewed_by_id")
+  reviewedAt   DateTime?    @map("reviewed_at")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, status, createdAt])
+  @@map("incoming_leads")
+}
+
+// ── Monthly Sales Targets per Salesman ───────────────────────────────────────
+
+model SalesTarget {
+  id           String       @id @default(uuid())
+  orgId        String       @map("org_id")
+  userId       String       @map("user_id")
+  month        String       // YYYY-MM
+  targetAmount Float        @default(0) @map("target_amount")
+  targetDeals  Int          @default(0) @map("target_deals")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId, month])
+  @@index([orgId, month])
+  @@map("sales_targets")
 }

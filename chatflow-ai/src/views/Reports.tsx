@@ -2,12 +2,24 @@
 
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { TrendingUp, Trophy, Download } from 'lucide-react'
+import { TrendingUp, Trophy, Download, Award, AlertTriangle, Clock } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import { useOrg } from '@/hooks/useOrg'
 import { Badge, Button, ErrorText, Loading, PageHeader, Field, StatCard, formatMoney } from '@/components/ui'
 
 type Report = { data: Array<{ date: string; sent: number; received: number; resolved: number }> }
+type SalesInsights = {
+  from: string
+  to: string
+  currency: string
+  avgFirstResponseMinutes: number | null
+  totalWonDeals: number
+  totalWonValue: number
+  totalLostDeals: number
+  biggestDealsWon: Array<{ id: string; title: string; customer: string; owner: string; value: number; daysToWin: number; closedAt: string }>
+  lostReasons: Array<{ reason: string; label: string; count: number; sharePercent: number; lostValue: number }>
+  agentResponseTimes: Record<string, { avgMinutes: number; replies: number }>
+}
 type FunnelData = {
   totalContacts: number
   conversionRate: number
@@ -50,16 +62,42 @@ export default function Reports() {
     queryKey: ['lifecycle-funnel'],
     queryFn: () => api.get<FunnelData>('/analytics/lifecycle-funnel').then(r => r.data),
   })
+  const { data: insights } = useQuery({
+    queryKey: ['sales-insights', range],
+    queryFn: () => api.get<SalesInsights>('/analytics/sales-insights', { params: range }).then(r => r.data),
+  })
+
+  const exportCsvFile = (fileName: string, lines: string[]) => {
+    const url = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = fileName
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 
   const download = () => {
     if (!data) return
-    const csv = ['date_utc,messages_sent,messages_received,resolutions', ...data.data.map(row => [row.date, row.sent, row.received, row.resolved].join(','))].join('\r\n')
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `activity-${range.from}-${range.to}.csv`
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    exportCsvFile(`activity-${range.from}-${range.to}.csv`, [
+      'date_utc,messages_sent,messages_received,resolutions',
+      ...data.data.map(row => [row.date, row.sent, row.received, row.resolved].join(',')),
+    ])
+  }
+
+  const downloadBiggestWon = () => {
+    if (!insights?.biggestDealsWon.length) return
+    exportCsvFile(`biggest-deals-won-${range.from}-${range.to}.csv`, [
+      'customer,owner,value,currency,days_to_win',
+      ...insights.biggestDealsWon.map(d => [`"${d.customer.replace(/"/g, '""')}"`, `"${d.owner.replace(/"/g, '""')}"`, d.value, insights.currency, d.daysToWin].join(',')),
+    ])
+  }
+
+  const downloadLostReasons = () => {
+    if (!insights?.lostReasons.length) return
+    exportCsvFile(`why-deals-lost-${range.from}-${range.to}.csv`, [
+      'reason,deals,share_percent,lost_value,currency',
+      ...insights.lostReasons.map(r => [`"${r.label.replace(/"/g, '""')}"`, r.count, r.sharePercent, r.lostValue, insights.currency].join(',')),
+    ])
   }
 
   return (
@@ -79,7 +117,7 @@ export default function Reports() {
           <div className="grid-stats">
             <StatCard label="Tracked Contacts" value={funnel.totalContacts.toLocaleString()} />
             <StatCard label="Overall Conversion Rate" value={`${funnel.conversionRate}%`} />
-            <StatCard label="Open / Drop-off Rate" value={`${funnel.dropOffRate}%`} />
+            <StatCard label="Avg First Response" icon={<Clock size={14} />} value={insights?.avgFirstResponseMinutes != null ? `${Math.round(insights.avgFirstResponseMinutes)} min` : '—'} />
             <StatCard label="Customers (Won)" value={(funnel.stages.find(s => s.stage === 'CUSTOMER')?.count ?? 0).toLocaleString()} />
           </div>
 
@@ -118,32 +156,121 @@ export default function Reports() {
                     <tr>
                       <th>#</th>
                       <th>Team Member</th>
-                      <th>Role</th>
+                      <th className="hide-mobile">Role</th>
+                      <th style={{ textAlign: 'right' }}>Avg First Resp.</th>
                       <th style={{ textAlign: 'right' }}>Resolved Chats</th>
                       <th style={{ textAlign: 'right' }}>Quotations</th>
                       <th style={{ textAlign: 'right' }}>Won Deals</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {funnel.leaderboard.map((row, idx) => (
-                      <tr key={row.userId}>
-                        <td className="tabular" style={{ fontWeight: 700, width: 40 }}>{idx + 1}</td>
-                        <td style={{ fontWeight: 500 }}>{row.name}</td>
-                        <td><Badge color="#64748B">{row.role}</Badge></td>
-                        <td className="tabular" style={{ textAlign: 'right' }}>{row.resolvedConversations}</td>
-                        <td className="tabular" style={{ textAlign: 'right' }}>
-                          {row.quotationsCount} {row.quotationsValue > 0 && <span className="text-xs text-secondary">({formatMoney(row.quotationsValue, currency)})</span>}
-                        </td>
-                        <td className="tabular" style={{ textAlign: 'right', fontWeight: 600 }}>
-                          {row.wonDealsCount} {row.wonDealsValue > 0 && <span className="text-xs text-secondary">({formatMoney(row.wonDealsValue, currency)})</span>}
-                        </td>
-                      </tr>
-                    ))}
+                    {funnel.leaderboard.map((row, idx) => {
+                      const resp = insights?.agentResponseTimes?.[row.userId]
+                      return (
+                        <tr key={row.userId}>
+                          <td className="tabular" style={{ fontWeight: 700, width: 40 }}>{idx + 1}</td>
+                          <td style={{ fontWeight: 500 }}>{row.name}</td>
+                          <td className="hide-mobile"><Badge color="#64748B">{row.role}</Badge></td>
+                          <td className="tabular text-secondary" style={{ textAlign: 'right' }}>{resp ? `${Math.round(resp.avgMinutes)} min` : '—'}</td>
+                          <td className="tabular" style={{ textAlign: 'right' }}>{row.resolvedConversations}</td>
+                          <td className="tabular" style={{ textAlign: 'right' }}>
+                            {row.quotationsCount} {row.quotationsValue > 0 && <span className="text-xs text-secondary">({formatMoney(row.quotationsValue, currency)})</span>}
+                          </td>
+                          <td className="tabular" style={{ textAlign: 'right', fontWeight: 600 }}>
+                            {row.wonDealsCount} {row.wonDealsValue > 0 && <span className="text-xs text-secondary">({formatMoney(row.wonDealsValue, currency)})</span>}
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
             </div>
           )}
+
+          {/* Biggest Deals Won + Why Deals Were Lost */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+            <div className="card" style={{ overflow: 'hidden' }}>
+              <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 14 }}>
+                  <Award size={15} color="#16A34A" /> Biggest Deals Won
+                </span>
+                <Button size="sm" onClick={downloadBiggestWon} disabled={!insights?.biggestDealsWon?.length}>
+                  <Download size={12} /> CSV
+                </Button>
+              </div>
+              {insights?.biggestDealsWon?.length ? (
+                <div className="table-wrap">
+                  <table className="table table-compact">
+                    <thead>
+                      <tr>
+                        <th>Customer / Deal</th>
+                        <th className="hide-mobile">Owner</th>
+                        <th style={{ textAlign: 'right' }}>Value</th>
+                        <th style={{ textAlign: 'right' }}>Days to Win</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {insights.biggestDealsWon.slice(0, 8).map(d => (
+                        <tr key={d.id}>
+                          <td style={{ fontWeight: 500 }}>{d.customer}</td>
+                          <td className="hide-mobile text-secondary">{d.owner}</td>
+                          <td className="tabular" style={{ textAlign: 'right', fontWeight: 600, color: '#16A34A' }}>{formatMoney(d.value, insights.currency)}</td>
+                          <td className="tabular text-secondary" style={{ textAlign: 'right' }}>{d.daysToWin}d</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="text-xs text-secondary" style={{ padding: 20 }}>No won deals in this date range yet.</div>
+              )}
+            </div>
+
+            <div className="card" style={{ overflow: 'hidden' }}>
+              <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 14 }}>
+                  <AlertTriangle size={15} color="#DC2626" /> Why Deals Were Lost
+                </span>
+                <Button size="sm" onClick={downloadLostReasons} disabled={!insights?.lostReasons?.length}>
+                  <Download size={12} /> CSV
+                </Button>
+              </div>
+              {insights?.lostReasons?.length ? (
+                <div className="table-wrap">
+                  <table className="table table-compact">
+                    <thead>
+                      <tr>
+                        <th>Loss Reason</th>
+                        <th style={{ textAlign: 'right' }}>Deals</th>
+                        <th style={{ minWidth: 110 }}>Share</th>
+                        <th className="hide-mobile" style={{ textAlign: 'right' }}>Lost Value</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {insights.lostReasons.map(r => (
+                        <tr key={r.reason}>
+                          <td style={{ fontWeight: 500 }}>{r.label}</td>
+                          <td className="tabular" style={{ textAlign: 'right' }}>{r.count}</td>
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <div className="progress" style={{ flex: 1 }}>
+                                <span style={{ width: `${Math.max(6, r.sharePercent)}%`, background: '#DC2626' }} />
+                              </div>
+                              <span className="text-xs tabular" style={{ minWidth: 30 }}>{r.sharePercent}%</span>
+                            </div>
+                          </td>
+                          <td className="hide-mobile tabular text-secondary" style={{ textAlign: 'right' }}>{formatMoney(r.lostValue, insights.currency)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="text-xs text-secondary" style={{ padding: 20 }}>No lost deals recorded in this range. When a deal is marked Lost in CRM, select a Loss Reason to track it here.</div>
+              )}
+            </div>
+          </div>
         </div>
       )}
 

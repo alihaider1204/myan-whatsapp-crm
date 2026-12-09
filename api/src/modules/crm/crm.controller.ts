@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Patch, Delete, Body, Param, Query, ParseUUIDPipe } from '@nestjs/common'
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger'
 import { CrmService } from './crm.service'
+import { IncomingLeadsService } from './incoming-leads.service'
 import { OrgId } from '../../common/decorators/org-id.decorator'
 import { CurrentUser } from '../../common/decorators/current-user.decorator'
 import { AllowApiKey } from '../../common/decorators/allow-api-key.decorator'
@@ -11,7 +12,7 @@ import { agentScopeUserId } from '../../common/utils/agent-scope.util'
 @ApiBearerAuth()
 @Controller('crm')
 export class CrmController {
-  constructor(private crm: CrmService) {}
+  constructor(private crm: CrmService, private incoming: IncomingLeadsService) {}
 
   @Get('leads') listLeads(@OrgId() o: string, @Query() q: any, @CurrentUser() u: any) { return this.crm.listLeads(o, q, agentScopeUserId(u)) }
   @Get('leads/:id') findLead(@OrgId() o: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: any) { return this.crm.findLead(o, id, agentScopeUserId(u)) }
@@ -28,4 +29,15 @@ export class CrmController {
   @Post('tasks') createTask(@OrgId() o: string, @Body() b: any, @CurrentUser() u: any) { return this.crm.createTask(o, b, u.id || undefined, agentScopeUserId(u)) }
   @Patch('tasks/:id') updateTask(@OrgId() o: string, @Param('id', ParseUUIDPipe) id: string, @Body() b: any, @CurrentUser() u: any) { return this.crm.updateTask(o, id, b, agentScopeUserId(u), u.id || undefined) }
   @Delete('tasks/:id') @Roles('MANAGER') deleteTask(@OrgId() o: string, @Param('id', ParseUUIDPipe) id: string) { return this.crm.deleteTask(o, id) }
+
+  // ── Incoming Leads AI Triage Queue ────────────
+  @Get('incoming-leads') listIncoming(@OrgId() o: string, @Query() q: any) { return this.incoming.list(o, q) }
+  @Post('incoming-leads') @AllowApiKey() ingestIncoming(@OrgId() o: string, @Body() b: any, @CurrentUser() u: any) { return this.incoming.ingest(o, b, u?.id) }
+  @Post('incoming-leads/:id/approve') approveIncoming(@OrgId() o: string, @Param('id', ParseUUIDPipe) id: string, @Body() b: any, @CurrentUser() u: any) { return this.incoming.approve(o, id, u?.id, b) }
+  @Post('incoming-leads/:id/reject') rejectIncoming(@OrgId() o: string, @Param('id', ParseUUIDPipe) id: string, @Body() b: any, @CurrentUser() u: any) { return this.incoming.reject(o, id, u?.id, !!b?.asSpam) }
+  @Delete('incoming-leads/:id') @Roles('MANAGER') deleteIncoming(@OrgId() o: string, @Param('id', ParseUUIDPipe) id: string) { return this.incoming.delete(o, id) }
+
+  // ── Monthly Sales Targets ─────────────────────
+  @Get('sales-targets') listSalesTargets(@OrgId() o: string, @Query('month') month: string, @CurrentUser() u: any) { return this.crm.listSalesTargets(o, month, agentScopeUserId(u)) }
+  @Post('sales-targets') @Roles('MANAGER') upsertSalesTarget(@OrgId() o: string, @Body() b: any) { return this.crm.upsertSalesTarget(o, b) }
 }

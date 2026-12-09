@@ -63,6 +63,16 @@ export class ConversationsController {
     return this.convos.pin(orgId, id, !!body?.pin, agentScopeUserId(user))
   }
 
+  @Patch(':id/snooze')
+  snooze(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @Body() body: { preset?: string; until?: string | null }, @CurrentUser() user: any) {
+    return this.convos.snooze(orgId, id, body || {}, agentScopeUserId(user))
+  }
+
+  @Post(':id/summarize')
+  summarize(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: any) {
+    return this.convos.summarize(orgId, id, agentScopeUserId(user))
+  }
+
   @Patch(':id/read')
   markRead(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: any) {
     return this.convos.markRead(orgId, id, agentScopeUserId(user))

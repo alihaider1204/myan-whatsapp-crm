@@ -41,6 +41,7 @@ import { QuotationsModule } from './modules/quotations/quotations.module'
 import { LeadSheetsModule } from './modules/lead-sheets/lead-sheets.module'
 import { MailboxModule } from './modules/mailbox/mailbox.module'
 import { HrModule } from './modules/hr/hr.module'
+import { RecruitmentModule } from './modules/recruitment/recruitment.module'
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard'
 import { RolesGuard } from './common/guards/roles.guard'
 import { SubscriptionGuard } from './common/guards/subscription.guard'
@@ -134,6 +135,7 @@ import { AuditInterceptor } from './common/interceptors/audit.interceptor'
     LeadSheetsModule,
     MailboxModule,
     HrModule,
+    RecruitmentModule,
   ],
   providers: [
     // Order matters: rate limit → authenticate → authorise role → check subscription

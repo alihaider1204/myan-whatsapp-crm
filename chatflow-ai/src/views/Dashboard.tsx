@@ -4,7 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
-import { MessageSquare, Inbox, UserPlus, Send, CheckCircle2, Clock, Megaphone, Circle, CheckCircle, ArrowUpRight } from 'lucide-react'
+import { MessageSquare, Inbox, UserPlus, CheckCircle2, Clock, Megaphone, Circle, CheckCircle, ArrowUpRight, FileWarning, Sparkles } from 'lucide-react'
 import { useDashboardAnalytics, AnalyticsRange } from '@/hooks/useAnalytics'
 import { useConversations } from '@/hooks/useConversations'
 import { useWhatsappAccounts, useMetaPages, useMembers } from '@/hooks/useOrg'
@@ -74,17 +74,17 @@ export default function Dashboard() {
   const { data, isLoading, isFetching } = useDashboardAnalytics(range)
   const recent = useConversations({})
   const recentConvos = (recent.data?.pages?.[0]?.data ?? []).slice(0, 6)
-  const k: Partial<DashboardAnalytics['kpis']> = data?.kpis ?? {}
+  const k: Partial<DashboardAnalytics['kpis'] & { documentsExpiring30?: number; incomingLeadsOnHold?: number }> = data?.kpis ?? {}
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
 
   const kpis = [
     { label: 'Open conversations', value: k.openConversations, sub: `${k.unassignedOpen ?? 0} unassigned`, icon: Inbox, href: '/inbox' },
-    { label: 'New conversations', value: k.newConversations, icon: MessageSquare, href: '/inbox' },
+    { label: 'Incoming leads on hold', value: k.incomingLeadsOnHold ?? 0, sub: 'AI triage waiting review', icon: Sparkles, href: '/crm?tab=incoming' },
+    { label: 'Documents to renew', value: k.documentsExpiring30 ?? 0, sub: 'Expired or within 30 days', icon: FileWarning, href: '/hr?tab=documents' },
+    { label: 'Avg. first response', value: k.avgFirstResponseMinutes == null ? '—' : k.avgFirstResponseMinutes < 60 ? `${Math.round(k.avgFirstResponseMinutes)} min` : `${(k.avgFirstResponseMinutes / 60).toFixed(1)} h`, icon: Clock, href: '/reports' },
     { label: 'Resolved', value: k.resolvedConversations, icon: CheckCircle2, href: '/inbox' },
-    { label: 'Messages received', value: k.messagesReceived, icon: MessageSquare, href: '/inbox' },
-    { label: 'Messages sent', value: k.messagesSent, icon: Send, href: '/inbox' },
-    { label: 'Avg. first response', value: k.avgFirstResponseMinutes == null ? '—' : k.avgFirstResponseMinutes < 60 ? `${Math.round(k.avgFirstResponseMinutes)} min` : `${(k.avgFirstResponseMinutes / 60).toFixed(1)} h`, icon: Clock, href: '/analytics' },
+    { label: 'Messages received', value: k.messagesReceived, sub: `${(k.messagesSent ?? 0).toLocaleString()} sent`, icon: MessageSquare, href: '/inbox' },
     { label: 'New contacts', value: k.newContacts, sub: `${(k.contactsTotal ?? 0).toLocaleString()} total`, icon: UserPlus, href: '/contacts' },
     { label: 'Campaign messages', value: data?.campaigns?.sentCount ?? 0, sub: `${k.campaignsRunning ?? 0} sending now`, icon: Megaphone, href: '/campaigns' },
   ]

@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useMemo, useCallback, Fragment } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Send, Paperclip, PanelRight, Star, Tag, UserCheck, Check, CheckCheck, Bot, X, Plus,
   AlertCircle, Clock, FileText, StickyNote, ArrowLeft, Sparkles, MessageSquare, Lock, ExternalLink, RotateCcw,
@@ -28,12 +28,13 @@ import type { Contact, Conversation, Message, Note } from '@/types/api'
 
 const WINDOW_MS = 24 * 60 * 60 * 1000
 
-type Filter = 'open' | 'mine' | 'unassigned' | 'unread' | 'resolved' | 'all'
+type Filter = 'open' | 'mine' | 'unassigned' | 'unread' | 'snoozed' | 'resolved' | 'all'
 const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: 'open', label: 'Open' },
   { id: 'mine', label: 'Mine' },
   { id: 'unassigned', label: 'Unassigned' },
   { id: 'unread', label: 'Unread' },
+  { id: 'snoozed', label: 'Snoozed' },
   { id: 'resolved', label: 'Resolved' },
   { id: 'all', label: 'All' },
 ]
@@ -128,6 +129,7 @@ export default function Inbox() {
     if (channel !== 'all') p.channel = channel
     if (lifecycle !== 'all') p.lifecycleStage = lifecycle
     if (filter === 'resolved') p.status = 'RESOLVED'
+    else if (filter === 'snoozed') p.status = 'SNOOZED'
     else if (filter === 'all') p.status = 'ALL'
     if (filter === 'mine') p.assigneeId = 'me'
     if (filter === 'unassigned') p.assigneeId = 'unassigned'
@@ -278,9 +280,12 @@ export default function Inbox() {
                       <span className="conv-preview truncate">{conv.lastMessageText || 'No messages yet'}</span>
                       {unread > 0 && <span className="unread-pill">{unread > 99 ? '99+' : unread}</span>}
                     </div>
-                    {(conv.status === 'RESOLVED' || !!conv.labels?.length || conv.assignee) && (
+                    {(conv.status === 'RESOLVED' || Boolean(conv.snoozedUntil) || !!conv.labels?.length || conv.assignee) && (
                       <div className="conv-tags">
                         {conv.status === 'RESOLVED' && <Badge color="#64748B">Resolved</Badge>}
+                        {conv.snoozedUntil && (
+                          <Badge color="#D97706"><Clock size={10} /> Snoozed</Badge>
+                        )}
                         {(conv.labels || []).slice(0, 2).map(cl => (
                           <Badge key={cl.labelId} color={cl.label?.color || '#6366F1'}>{cl.label?.name}</Badge>
                         ))}
@@ -398,10 +403,38 @@ function ChatWindow({
 
   const [input, setInput] = useState('')
   const [mode, setMode] = useState<'reply' | 'note'>('reply')
-  const [menu, setMenu] = useState<'assign' | 'labels' | null>(null)
+  const [menu, setMenu] = useState<'assign' | 'labels' | 'snooze' | null>(null)
   const [templateOpen, setTemplateOpen] = useState(false)
   const [suggestions, setSuggestions] = useState<string[]>([])
   const [typing, setTyping] = useState<string | null>(null)
+  const [summaryCard, setSummaryCard] = useState<{
+    conversationId: string
+    intent: string
+    summary: string
+    keyPoints: string[]
+    recommendedAction: string
+    messageCount: number
+  } | null>(null)
+  const qc = useQueryClient()
+  const activeSummary = summaryCard?.conversationId === conversationId ? summaryCard : null
+  const isSnoozed = Boolean(conv?.snoozedUntil)
+
+  const snoozeMut = useMutation({
+    mutationFn: (preset: string) => api.patch(`/conversations/${conversationId}/snooze`, { preset }).then(r => r.data),
+    onSuccess: (_d, preset) => {
+      toast.success(preset === 'clear' ? 'Conversation unsnoozed' : 'Conversation snoozed')
+      setMenu(null)
+      qc.invalidateQueries({ queryKey: ['conversations'] })
+      qc.invalidateQueries({ queryKey: ['conversation', conversationId] })
+    },
+    onError: e => toast.error(e),
+  })
+
+  const summarizeMut = useMutation({
+    mutationFn: () => api.post(`/conversations/${conversationId}/summarize`).then(r => r.data),
+    onSuccess: data => setSummaryCard({ ...data, conversationId }),
+    onError: e => toast.error(e, 'Could not summarize conversation'),
+  })
   const scrollRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -601,6 +634,26 @@ function ChatWindow({
                 <UserCheck size={16} />
               </button>
             )}
+            <button
+              type="button"
+              className="icon-btn"
+              title="Summarise conversation"
+              aria-label="Summarise conversation"
+              onClick={() => summarizeMut.mutate()}
+              disabled={summarizeMut.isPending}
+            >
+              <Sparkles size={16} color={activeSummary ? 'var(--primary)' : undefined} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              title={isSnoozed && conv?.snoozedUntil ? `Snoozed until ${formatDateTime(conv.snoozedUntil)}` : 'Snooze conversation'}
+              aria-label="Snooze conversation"
+              aria-expanded={menu === 'snooze'}
+              onClick={() => setMenu(menu === 'snooze' ? null : 'snooze')}
+            >
+              <Clock size={16} color={isSnoozed ? '#D97706' : undefined} />
+            </button>
             <button type="button" className="icon-btn hide-mobile" title="Labels" aria-label="Labels" aria-expanded={menu === 'labels'} onClick={() => setMenu(menu === 'labels' ? null : 'labels')}>
               <Tag size={16} />
             </button>
@@ -669,8 +722,50 @@ function ChatWindow({
                 </button>
               </div>
             )}
+            {menu === 'snooze' && (
+              <div className="dropdown" style={{ top: 'calc(100% + 6px)', right: 0, width: 210 }}>
+                <div className="dropdown-label">Snooze chat until</div>
+                <button type="button" className="dropdown-item" onClick={() => snoozeMut.mutate('1h')}><Clock size={13} /> In 1 hour</button>
+                <button type="button" className="dropdown-item" onClick={() => snoozeMut.mutate('3h')}><Clock size={13} /> In 3 hours</button>
+                <button type="button" className="dropdown-item" onClick={() => snoozeMut.mutate('tomorrow')}><Clock size={13} /> Tomorrow 9:00 AM</button>
+                <button type="button" className="dropdown-item" onClick={() => snoozeMut.mutate('next_week')}><Clock size={13} /> Next week</button>
+                {isSnoozed && (
+                  <>
+                    <div className="dropdown-sep" />
+                    <button type="button" className="dropdown-item" onClick={() => snoozeMut.mutate('clear')}>
+                      <RotateCcw size={13} /> Unsnooze now
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         </div>
+
+        {activeSummary && (
+          <div style={{ padding: '10px 16px', background: 'var(--bg-subtle)', borderBottom: '1px solid var(--border)', display: 'grid', gap: 6 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 12.5 }}>
+                <Sparkles size={14} color="var(--primary)" /> Chat Summary
+                <Badge color="#2563EB">{activeSummary.intent}</Badge>
+              </span>
+              <button type="button" className="icon-btn" aria-label="Close summary" onClick={() => setSummaryCard(null)}>
+                <X size={14} />
+              </button>
+            </div>
+            <div className="text-xs" style={{ lineHeight: 1.5, color: 'var(--text-primary)' }}>{activeSummary.summary}</div>
+            {activeSummary.keyPoints?.length > 0 && (
+              <ul className="text-xs text-secondary" style={{ margin: 0, paddingLeft: 16, display: 'grid', gap: 2 }}>
+                {activeSummary.keyPoints.map((kp, i) => <li key={i}>{kp}</li>)}
+              </ul>
+            )}
+            {activeSummary.recommendedAction && (
+              <div className="text-xs" style={{ color: 'var(--primary)', fontWeight: 600 }}>
+                Next step: {activeSummary.recommendedAction}
+              </div>
+            )}
+          </div>
+        )}
 
         <ConversationAutomation key={conversationId} conversationId={conversationId} />
         {/* Messages */}

@@ -1,7 +1,9 @@
-import { Controller, Get, Post, Patch, Body, Param, Query, Res, ParseUUIDPipe } from '@nestjs/common'
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, Res, ParseUUIDPipe, UploadedFile, UseInterceptors } from '@nestjs/common'
+import { FileInterceptor } from '@nestjs/platform-express'
 import { Response } from 'express'
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger'
 import { HrService } from './hr.service'
+import { HrDocumentsService } from './hr-documents.service'
 import { CheckInOutDto, CreateLeaveRequestDto, ReviewLeaveDto, UpdateEmployeeProfileDto } from './dto/hr.dto'
 import { Roles } from '../../common/decorators/roles.decorator'
 import { OrgId } from '../../common/decorators/org-id.decorator'
@@ -11,7 +13,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator'
 @ApiBearerAuth()
 @Controller('hr')
 export class HrController {
-  constructor(private hr: HrService) {}
+  constructor(private hr: HrService, private hrDocs: HrDocumentsService) {}
 
   @Get('me')
   getMyDashboard(@OrgId() orgId: string, @CurrentUser() user: any) {
@@ -98,5 +100,71 @@ export class HrController {
       'Content-Disposition': `attachment; filename="${sif.fileName}"`,
     })
     res.send(sif.content)
+  }
+
+  // ── Employee Documents & Expiry Tracking ──────
+
+  @Get('documents')
+  listDocuments(
+    @OrgId() orgId: string,
+    @CurrentUser() user: any,
+    @Query('filter') filter?: string,
+    @Query('docType') docType?: string,
+    @Query('userId') userId?: string,
+    @Query('search') search?: string,
+    @Query('scope') scope?: string,
+  ) {
+    return this.hrDocs.list(orgId, user, { filter, docType, userId, search, scope })
+  }
+
+  @Post('documents')
+  @Roles('MANAGER')
+  @UseInterceptors(FileInterceptor('file'))
+  createDocument(
+    @OrgId() orgId: string,
+    @Body() body: any,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    return this.hrDocs.create(orgId, body, file)
+  }
+
+  @Patch('documents/:id')
+  @Roles('MANAGER')
+  @UseInterceptors(FileInterceptor('file'))
+  updateDocument(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: any,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    return this.hrDocs.update(orgId, id, body, file)
+  }
+
+  @Get('documents/:id/download')
+  async downloadDocument(
+    @OrgId() orgId: string,
+    @CurrentUser() user: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() res: Response,
+  ) {
+    const file = await this.hrDocs.download(orgId, user, id)
+    res.set({
+      'Content-Type': file.mimeType,
+      'Content-Disposition': `inline; filename="${file.fileName}"`,
+      'Cache-Control': 'private, max-age=3600',
+    })
+    res.send(file.data)
+  }
+
+  @Delete('documents/:id')
+  @Roles('MANAGER')
+  deleteDocument(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.hrDocs.delete(orgId, id)
+  }
+
+  @Post('documents/send-reminders')
+  @Roles('MANAGER')
+  sendDocumentReminders(@OrgId() orgId: string, @CurrentUser() user: any, @Query('scope') scope?: string) {
+    return this.hrDocs.sendExpiryReminders(orgId, user, scope)
   }
 }

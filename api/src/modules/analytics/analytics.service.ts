@@ -46,10 +46,12 @@ export class AnalyticsService {
       this.prisma.conversation.groupBy({ by: ['channel'], where: { orgId, createdAt: { gte: from } }, _count: { _all: true } }),
     ])
 
-    const [daily, topAgents, responseTime] = await Promise.all([
+    const [daily, topAgents, responseTime, docsExpiring30, incomingOnHold] = await Promise.all([
       this.getDailyMessages(orgId, from, tz),
       this.getTopAgents(orgId, from),
       this.getAvgFirstResponse(orgId, from),
+      this.countDocsExpiringWithinDays(orgId, 30),
+      this.prisma.incomingLead.count({ where: { orgId, status: 'ON_HOLD' } }).catch(() => 0),
     ])
 
     return {
@@ -66,6 +68,8 @@ export class AnalyticsService {
         contactsTotal,
         campaignsRunning,
         avgFirstResponseMinutes: responseTime,
+        documentsExpiring30: docsExpiring30,
+        incomingLeadsOnHold: incomingOnHold,
         // Backwards-compatible names
         totalConversations: newConversations,
         messagesToday: sent + received,
@@ -434,6 +438,150 @@ export class AnalyticsService {
       dropOffRate,
       stages,
       leaderboard,
+    }
+  }
+
+  private async countDocsExpiringWithinDays(orgId: string, days: number): Promise<number> {
+    try {
+      const cutoff = new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)
+      return await this.prisma.employeeDocument.count({ where: { orgId, expiryDate: { lte: cutoff } } })
+    } catch {
+      return 0
+    }
+  }
+
+  /** Sales Insights: Biggest Deals Won, Why Deals Were Lost, Avg First Response Time (org & per agent) */
+  async getSalesInsights(orgId: string, fromStr?: string, toStr?: string) {
+    const tz = await this.timezone(orgId)
+    const today = localTimeParts(tz).date
+    const defaultFrom = new Date(Date.parse(`${today}T00:00:00Z`) - 30 * 86_400_000).toISOString().slice(0, 10)
+    const fKey = fromStr && /^\d{4}-\d{2}-\d{2}$/.test(fromStr) ? fromStr : defaultFrom
+    const tKey = toStr && /^\d{4}-\d{2}-\d{2}$/.test(toStr) ? toStr : today
+    const from = startOfLocalDay(fKey, tz)
+    const to = new Date(startOfLocalDay(tKey, tz).getTime() + 86_400_000)
+
+    const [org, wonDeals, lostDeals, avgFirstResponseMinutes, agentRespRows, docsExpiring30, incomingOnHold] = await Promise.all([
+      this.prisma.organization.findUnique({ where: { id: orgId }, select: { currency: true } }),
+      this.prisma.deal.findMany({
+        where: {
+          orgId,
+          stage: 'won',
+          OR: [{ closedAt: { gte: from, lt: to } }, { closedAt: null, updatedAt: { gte: from, lt: to } }],
+        },
+        include: {
+          lead: {
+            select: {
+              assigneeId: true,
+              contact: { select: { name: true, company: true, phone: true } },
+            },
+          },
+        },
+        orderBy: [{ value: 'desc' }, { updatedAt: 'desc' }],
+        take: 25,
+      }),
+      this.prisma.deal.findMany({
+        where: {
+          orgId,
+          stage: 'lost',
+          OR: [{ closedAt: { gte: from, lt: to } }, { closedAt: null, updatedAt: { gte: from, lt: to } }],
+        },
+        select: { id: true, value: true, lostReason: true },
+      }),
+      this.getAvgFirstResponse(orgId, from),
+      this.prisma.$queryRaw<Array<{ senderId: string; avg_min: number; replies: bigint }>>`
+        WITH first_in AS (
+          SELECT "conversationId", MIN("createdAt") AS t_in
+          FROM "messages"
+          WHERE "orgId" = ${orgId} AND "direction" = 'INBOUND' AND "createdAt" >= ${from} AND "createdAt" < ${to}
+          GROUP BY "conversationId"
+        ),
+        first_out AS (
+          SELECT m."conversationId", m."senderId", MIN(m."createdAt") AS t_out
+          FROM "messages" m
+          JOIN first_in fi ON fi."conversationId" = m."conversationId"
+          WHERE m."orgId" = ${orgId} AND m."direction" = 'OUTBOUND' AND m."senderId" IS NOT NULL AND m."createdAt" > fi.t_in
+          GROUP BY m."conversationId", m."senderId"
+        )
+        SELECT fo."senderId",
+               ROUND(AVG(EXTRACT(EPOCH FROM (fo.t_out - fi.t_in)) / 60.0)::numeric, 1)::float AS avg_min,
+               COUNT(*) AS replies
+        FROM first_out fo
+        JOIN first_in fi ON fi."conversationId" = fo."conversationId"
+        GROUP BY fo."senderId"
+      `.catch(() => []),
+      this.countDocsExpiringWithinDays(orgId, 30),
+      this.prisma.incomingLead.count({ where: { orgId, status: 'ON_HOLD' } }).catch(() => 0),
+    ])
+
+    const ownerIds = [...new Set(wonDeals.map(d => d.lead?.assigneeId).filter(Boolean) as string[])]
+    const owners = ownerIds.length
+      ? await this.prisma.user.findMany({ where: { id: { in: ownerIds } }, select: { id: true, firstName: true, lastName: true, email: true } })
+      : []
+    const ownerMap = new Map(owners.map(u => [u.id, `${u.firstName} ${u.lastName}`.trim() || u.email]))
+
+    const biggestDealsWon = wonDeals.map(d => {
+      const closed = d.closedAt || d.updatedAt
+      const daysToWin = Math.max(0, Math.round((closed.getTime() - d.createdAt.getTime()) / 86_400_000))
+      return {
+        id: d.id,
+        title: d.title,
+        customer: d.lead?.contact?.company || d.lead?.contact?.name || d.lead?.contact?.phone || d.title,
+        owner: (d.lead?.assigneeId && ownerMap.get(d.lead.assigneeId)) || 'Unassigned',
+        value: Number(d.value || 0),
+        daysToWin,
+        closedAt: closed.toISOString(),
+      }
+    })
+
+    const REASON_LABELS: Record<string, string> = {
+      PRICE: 'Price / Budget',
+      NOT_INTERESTED: 'Not interested',
+      COMPETITOR: 'Went with a competitor',
+      NO_RESPONSE: 'No response',
+      NOT_ELIGIBLE: 'Not eligible',
+      WRONG_CONTACT: 'Wrong contact details',
+      DELIVERY_TIME: 'Delivery / stock timing',
+      OTHER: 'Other / Unspecified',
+    }
+    const reasonAgg = new Map<string, { count: number; lostValue: number }>()
+    for (const d of lostDeals) {
+      const key = d.lostReason && REASON_LABELS[d.lostReason] ? d.lostReason : d.lostReason || 'OTHER'
+      const cur = reasonAgg.get(key) || { count: 0, lostValue: 0 }
+      cur.count += 1
+      cur.lostValue = Number((cur.lostValue + Number(d.value || 0)).toFixed(2))
+      reasonAgg.set(key, cur)
+    }
+    const totalLost = lostDeals.length
+    const lostReasons = [...reasonAgg.entries()]
+      .map(([reason, stat]) => ({
+        reason,
+        label: REASON_LABELS[reason] || reason.replace(/_/g, ' '),
+        count: stat.count,
+        sharePercent: totalLost > 0 ? Math.round((stat.count / totalLost) * 100) : 0,
+        lostValue: stat.lostValue,
+      }))
+      .sort((a, b) => b.count - a.count)
+
+    const agentResponseTimes: Record<string, { avgMinutes: number; replies: number }> = {}
+    for (const r of agentRespRows) {
+      if (r.senderId) {
+        agentResponseTimes[r.senderId] = { avgMinutes: Number(r.avg_min) || 0, replies: Number(r.replies) || 0 }
+      }
+    }
+
+    return {
+      from: fKey,
+      to: tKey,
+      currency: org?.currency || 'AED',
+      avgFirstResponseMinutes,
+      totalWonDeals: wonDeals.length,
+      totalWonValue: Number(wonDeals.reduce((s, d) => s + Number(d.value || 0), 0).toFixed(2)),
+      totalLostDeals: totalLost,
+      documentsExpiring30: docsExpiring30,
+      incomingLeadsOnHold: incomingOnHold,
+      biggestDealsWon,
+      lostReasons,
+      agentResponseTimes,
     }
   }
 }

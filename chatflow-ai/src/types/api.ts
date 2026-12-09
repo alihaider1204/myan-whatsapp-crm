@@ -358,6 +358,7 @@ export interface Conversation {
   status: ConversationStatus
   unreadCount: number
   isPinned: boolean
+  snoozedUntil?: string | null
   lastMessageAt: string | null
   lastMessageText: string | null
   lastInboundAt: string | null
@@ -522,6 +523,7 @@ export interface Deal {
   title: string
   value: number | null
   stage: string
+  lostReason?: string | null
   closedAt: string | null
   updatedAt: string
   lead?: { id: string; title: string; contact: ContactSummary | null } | null

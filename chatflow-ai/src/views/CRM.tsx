@@ -3,7 +3,11 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { Plus, Trash2, Edit, CheckCircle2, Circle, Briefcase, ListTodo, Target, CalendarClock, User, FileText } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Plus, Trash2, Edit, CheckCircle2, Circle, Briefcase, ListTodo, Target, CalendarClock, User, FileText,
+  Inbox as InboxIcon, Check, X, ShieldAlert, Award, Sparkles,
+} from 'lucide-react'
 import {
   useDeals, useCreateDeal, useUpdateDeal, useDeleteDeal, useLeads, useCreateLead, useUpdateLead, useDeleteLead,
   useTasks, useCreateTask, useUpdateTask, useDeleteTask,
@@ -13,14 +17,24 @@ import { useContacts, useContact } from '@/hooks/useContacts'
 import { useAuthStore, useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
 import {
-  Avatar, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, Pagination, Tabs, confirmDialog, formatDate, formatMoney, formatPhone,
+  Avatar, Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, Pagination, Tabs, confirmDialog, formatDate, formatMoney, formatPhone,
 } from '@/components/ui'
-import { getErrorMessage } from '@/lib/api'
+import api, { getErrorMessage } from '@/lib/api'
 import type { Deal, Lead, LeadStatus, Task } from '@/types/api'
 
 const DEAL_STAGES = ['new', 'qualified', 'proposal', 'negotiation', 'won', 'lost']
+const LOST_REASONS = [
+  { id: 'PRICE', label: 'Price / Budget' },
+  { id: 'NOT_INTERESTED', label: 'Not interested' },
+  { id: 'COMPETITOR', label: 'Went with a competitor' },
+  { id: 'NO_RESPONSE', label: 'No response' },
+  { id: 'NOT_ELIGIBLE', label: 'Not eligible' },
+  { id: 'WRONG_CONTACT', label: 'Wrong contact details' },
+  { id: 'DELIVERY_TIME', label: 'Delivery / stock timing' },
+  { id: 'OTHER', label: 'Other' },
+]
 const LEAD_STATUSES: LeadStatus[] = ['NEW', 'QUALIFIED', 'NURTURING', 'WON', 'LOST']
-const TABS = ['deals', 'leads', 'tasks'] as const
+const TABS = ['deals', 'leads', 'incoming', 'targets', 'tasks'] as const
 type CrmTab = (typeof TABS)[number]
 const isTab = (v: string | null): v is CrmTab => TABS.includes(v as CrmTab)
 const STAGE_COLORS: Record<string, string> = { new: '#64748B', qualified: '#2563EB', proposal: '#7C3AED', negotiation: '#D97706', won: '#16A34A', lost: '#DC2626' }
@@ -28,6 +42,8 @@ const LEAD_COLORS: Record<string, string> = { NEW: '#64748B', QUALIFIED: '#2563E
 const TAB_META: Record<CrmTab, { label: string; icon: typeof Target }> = {
   deals: { label: 'Deals', icon: Target },
   leads: { label: 'Leads', icon: Briefcase },
+  incoming: { label: 'Incoming Leads', icon: InboxIcon },
+  targets: { label: 'Sales Targets', icon: Award },
   tasks: { label: 'Tasks', icon: ListTodo },
 }
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase()
@@ -48,30 +64,51 @@ export default function CRM() {
   const [taskModal, setTaskModal] = useState<Task | 'new' | null>(null)
   const { data: org } = useOrg()
   const currency = org?.currency || 'USD'
+  const [incomingOpen, setIncomingOpen] = useState(false)
+  const { data: incomingCountData } = useQuery({
+    queryKey: ['crm-incoming-badge'],
+    queryFn: () => api.get<{ counts: { onHold: number } }>('/crm/incoming-leads', { params: { status: 'ON_HOLD' } }).then(r => r.data),
+    staleTime: 60_000,
+    meta: { silent: true },
+  })
+  const onHoldCount = incomingCountData?.counts?.onHold ?? 0
 
   return (
     <div className="page" style={{ maxWidth: tab === 'deals' ? 1480 : undefined }}>
       <PageHeader
         title="CRM"
-        subtitle="Track leads, deals and follow-up tasks"
+        subtitle="Track leads, deals, AI incoming lead triage, sales targets, and follow-up tasks"
         actions={
-          <Button variant="primary" onClick={() => (tab === 'deals' ? setDealModal('new') : tab === 'leads' ? setLeadModal('new') : setTaskModal('new'))}>
-            <Plus size={15} /> New {tab.slice(0, -1)}
-          </Button>
+          tab === 'incoming' ? (
+            <Button variant="primary" onClick={() => setIncomingOpen(true)}>
+              <Plus size={15} /> Log / Test Inquiry
+            </Button>
+          ) : tab === 'targets' ? undefined : (
+            <Button variant="primary" onClick={() => (tab === 'deals' ? setDealModal('new') : tab === 'leads' ? setLeadModal('new') : setTaskModal('new'))}>
+              <Plus size={15} /> New {tab.slice(0, -1)}
+            </Button>
+          )
         }
       />
-      <div role="tablist" className="tabs-line" style={{ marginBottom: 20 }}>
+      <div role="tablist" className="tabs-line" style={{ marginBottom: 20, overflowX: 'auto' }}>
         {TABS.map(t => {
           const Icon = TAB_META[t].icon
           return (
             <button key={t} type="button" role="tab" className="tab-line" aria-selected={tab === t} onClick={() => setTab(t)}>
               <Icon size={14} /> {TAB_META[t].label}
+              {t === 'incoming' && onHoldCount > 0 && (
+                <span style={{ marginLeft: 4, padding: '1px 6px', borderRadius: 99, fontSize: 11, fontWeight: 700, background: '#D97706', color: '#fff' }}>
+                  {onHoldCount}
+                </span>
+              )}
             </button>
           )
         })}
       </div>
       {tab === 'deals' && <DealsBoard currency={currency} onEdit={setDealModal} />}
       {tab === 'leads' && <LeadsTable currency={currency} onEdit={setLeadModal} />}
+      {tab === 'incoming' && <IncomingLeadsTab openModal={incomingOpen} onCloseModal={() => setIncomingOpen(false)} />}
+      {tab === 'targets' && <SalesTargetsTab currency={currency} />}
       {tab === 'tasks' && <TasksList onEdit={setTaskModal} />}
 
       {dealModal && <DealModal key={dealModal === 'new' ? 'new' : dealModal.id} deal={dealModal} currency={currency} onClose={() => setDealModal(null)} />}
@@ -463,12 +500,20 @@ function DealModal({ deal, currency, onClose }: { deal: Deal | 'new'; currency: 
   const del = useDeleteDeal()
   const { data: leads } = useLeads({ limit: 100 })
   const [form, setForm] = useState(() =>
-    deal !== 'new' ? { title: deal.title, value: deal.value != null ? String(deal.value) : '', stage: deal.stage, leadId: deal.leadId || '' } : { title: '', value: '', stage: 'new', leadId: '' },
+    deal !== 'new'
+      ? { title: deal.title, value: deal.value != null ? String(deal.value) : '', stage: deal.stage, lostReason: deal.lostReason || '', leadId: deal.leadId || '' }
+      : { title: '', value: '', stage: 'new', lostReason: '', leadId: '' },
   )
   const [error, setError] = useState<string | null>(null)
   const save = () => {
     const chosenLeadId = form.leadId || (!isManager && leads?.data?.[0]?.id ? leads.data[0].id : '')
-    const payload = { title: form.title, value: form.value === '' ? null : Number(form.value), stage: form.stage, leadId: chosenLeadId || null }
+    const payload = {
+      title: form.title,
+      value: form.value === '' ? null : Number(form.value),
+      stage: form.stage,
+      lostReason: form.stage === 'lost' ? form.lostReason || 'OTHER' : null,
+      leadId: chosenLeadId || null,
+    }
     const opts = { onSuccess: () => { toast.success(deal === 'new' ? 'Deal created' : 'Deal updated'); onClose() }, onError: (e: unknown) => setError(getErrorMessage(e)) }
     if (deal === 'new') create.mutate(payload, opts)
     else update.mutate({ id: deal.id, ...payload }, opts)
@@ -501,6 +546,14 @@ function DealModal({ deal, currency, onClose }: { deal: Deal | 'new'; currency: 
           </select>
         </Field>
       </div>
+      {form.stage === 'lost' && (
+        <Field label="Why was this deal lost?" hint="Tracked in Reports → Why Deals Were Lost">
+          <select className="input" value={form.lostReason} onChange={e => setForm({ ...form, lostReason: e.target.value })}>
+            <option value="">Select reason…</option>
+            {LOST_REASONS.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
+          </select>
+        </Field>
+      )}
       <Field label="Lead" hint={isManager ? 'Optional' : 'Required — select one of your assigned leads'}>
         <select className="input" value={effectiveLeadId} onChange={e => setForm({ ...form, leadId: e.target.value })}>
           {isManager ? <option value="">No lead</option> : !(leads?.data?.length) && <option value="">Create a lead first…</option>}
@@ -599,5 +652,426 @@ function TaskModal({ task, onClose }: { task: Task | 'new'; onClose: () => void 
         )}
       </div>
     </Modal>
+  )
+}
+
+// ── Incoming Leads AI Triage Tab ────────────────────────────────────────
+
+interface IncomingLeadRecord {
+  id: string
+  channel: string
+  sourceLabel: string | null
+  contactName: string | null
+  contactPhone: string | null
+  contactEmail: string | null
+  company: string | null
+  message: string
+  status: 'ON_HOLD' | 'APPROVED' | 'REJECTED' | 'SPAM'
+  aiConfidence: number
+  aiVerdict: 'LEAD' | 'UNCERTAIN' | 'SPAM'
+  aiReason: string | null
+  leadId: string | null
+  dealId: string | null
+  createdAt: string
+}
+
+const CHANNEL_COLOR: Record<string, string> = {
+  WHATSAPP: '#16A34A',
+  EMAIL: '#D97706',
+  META_ADS: '#2563EB',
+  WEBSITE_CHAT: '#0891B2',
+  WEBSITE_FORM: '#7C3AED',
+  OTHER: '#64748B',
+}
+
+function IncomingLeadsTab({ openModal, onCloseModal }: { openModal: boolean; onCloseModal: () => void }) {
+  const qc = useQueryClient()
+  const isManager = useHasRole('MANAGER')
+  const [status, setStatus] = useState<'ALL' | 'ON_HOLD' | 'APPROVED' | 'REJECTED' | 'SPAM'>('ALL')
+  const [search, setSearch] = useState('')
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['crm-incoming-leads', status, search],
+    queryFn: () =>
+      api
+        .get<{
+          data: IncomingLeadRecord[]
+          counts: { all: number; onHold: number; approved: number; rejected: number; spam: number }
+        }>('/crm/incoming-leads', {
+          params: { status, ...(search.trim() ? { search: search.trim() } : {}) },
+        })
+        .then(r => r.data),
+  })
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ['crm-incoming-leads'] })
+    qc.invalidateQueries({ queryKey: ['crm-incoming-badge'] })
+    qc.invalidateQueries({ queryKey: ['leads'] })
+    qc.invalidateQueries({ queryKey: ['deals'] })
+    qc.invalidateQueries({ queryKey: ['contacts'] })
+  }
+
+  const approve = useMutation({
+    mutationFn: (id: string) => api.post(`/crm/incoming-leads/${id}/approve`, { createDeal: true }).then(r => r.data),
+    onSuccess: () => {
+      toast.success('Approved — Contact, Lead & Deal created in CRM')
+      invalidate()
+    },
+    onError: e => toast.error(e),
+  })
+
+  const reject = useMutation({
+    mutationFn: ({ id, asSpam }: { id: string; asSpam: boolean }) => api.post(`/crm/incoming-leads/${id}/reject`, { asSpam }).then(r => r.data),
+    onSuccess: (_d, vars) => {
+      toast.success(vars.asSpam ? 'Marked as Spam' : 'Inquiry rejected')
+      invalidate()
+    },
+    onError: e => toast.error(e),
+  })
+
+  const remove = useMutation({
+    mutationFn: (id: string) => api.delete(`/crm/incoming-leads/${id}`).then(r => r.data),
+    onSuccess: () => {
+      toast.success('Entry deleted')
+      invalidate()
+    },
+    onError: e => toast.error(e),
+  })
+
+  const rows = data?.data || []
+  const counts = data?.counts || { all: 0, onHold: 0, approved: 0, rejected: 0, spam: 0 }
+
+  return (
+    <div style={{ display: 'grid', gap: 14 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <div className="tabs">
+          {(
+            [
+              ['ALL', `All (${counts.all})`],
+              ['ON_HOLD', `On hold (${counts.onHold})`],
+              ['APPROVED', `In CRM (${counts.approved})`],
+              ['REJECTED', `Rejected (${counts.rejected})`],
+              ['SPAM', `Spam (${counts.spam})`],
+            ] as const
+          ).map(([k, lbl]) => (
+            <button key={k} type="button" className={`tab${status === k ? ' active' : ''}`} onClick={() => setStatus(k)}>
+              {lbl}
+            </button>
+          ))}
+        </div>
+        <input
+          className="input input-sm"
+          style={{ width: 220 }}
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          placeholder="Search sender, company, text…"
+        />
+      </div>
+
+      {isLoading ? (
+        <Loading />
+      ) : !rows.length ? (
+        <EmptyState
+          icon={<Sparkles size={20} />}
+          title="Incoming lead triage queue is clear"
+          description="AI automatically classifies WhatsApp, Email, Meta Ads, and Website inquiries — holding uncertain messages here for 1-click Approve or Reject."
+        />
+      ) : (
+        <div className="card" style={{ overflow: 'hidden' }}>
+          <div className="table-wrap">
+            <table className="table table-compact">
+              <thead>
+                <tr>
+                  <th className="hide-mobile">Received</th>
+                  <th>Channel</th>
+                  <th>Contact &amp; Message</th>
+                  <th className="hide-mobile">AI Triage</th>
+                  <th>Status</th>
+                  <th style={{ width: 170 }}><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(r => {
+                  const stColor = r.status === 'APPROVED' ? '#16A34A' : r.status === 'ON_HOLD' ? '#D97706' : r.status === 'SPAM' ? '#DC2626' : '#64748B'
+                  const aiColor = r.aiVerdict === 'LEAD' ? '#16A34A' : r.aiVerdict === 'SPAM' ? '#DC2626' : '#D97706'
+                  return (
+                    <tr key={r.id}>
+                      <td className="hide-mobile text-xs text-secondary" style={{ whiteSpace: 'nowrap' }}>{formatDate(r.createdAt)}</td>
+                      <td>
+                        <Badge color={CHANNEL_COLOR[r.channel] || '#64748B'}>{r.channel.replace(/_/g, ' ')}</Badge>
+                      </td>
+                      <td style={{ maxWidth: 320 }}>
+                        <div style={{ fontWeight: 500 }}>{r.contactName || r.company || r.contactPhone || r.contactEmail || 'Unknown sender'}</div>
+                        <div className="text-xs text-secondary truncate">{[r.company, r.contactPhone, r.contactEmail].filter(Boolean).join(' · ')}</div>
+                        <div className="text-xs" style={{ marginTop: 3, color: 'var(--text-primary)', opacity: 0.9 }}>{r.message.slice(0, 120)}{r.message.length > 120 ? '…' : ''}</div>
+                      </td>
+                      <td className="hide-mobile" style={{ maxWidth: 220 }}>
+                        <Badge color={aiColor}>{r.aiConfidence}% {r.aiVerdict}</Badge>
+                        {r.aiReason && <div className="text-xs text-secondary" style={{ marginTop: 3 }}>{r.aiReason}</div>}
+                      </td>
+                      <td>
+                        <Badge color={stColor}>{r.status === 'APPROVED' ? 'In CRM' : r.status === 'ON_HOLD' ? 'On hold' : cap(r.status)}</Badge>
+                      </td>
+                      <td>
+                        <div className="table-actions" style={{ gap: 4 }}>
+                          {r.status !== 'APPROVED' && (
+                            <Button size="sm" variant="primary" loading={approve.isPending && approve.variables === r.id} onClick={() => approve.mutate(r.id)}>
+                              <Check size={12} /> Approve
+                            </Button>
+                          )}
+                          {r.status === 'ON_HOLD' && (
+                            <>
+                              <button type="button" className="icon-btn" title="Reject" onClick={() => reject.mutate({ id: r.id, asSpam: false })}>
+                                <X size={14} />
+                              </button>
+                              <button type="button" className="icon-btn" style={{ color: 'var(--danger)' }} title="Mark as Spam" onClick={() => reject.mutate({ id: r.id, asSpam: true })}>
+                                <ShieldAlert size={14} />
+                              </button>
+                            </>
+                          )}
+                          {isManager && (
+                            <button type="button" className="icon-btn" style={{ color: 'var(--danger)' }} title="Delete" onClick={() => remove.mutate(r.id)}>
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {openModal && <LogIncomingInquiryModal onClose={onCloseModal} onSuccess={invalidate} />}
+    </div>
+  )
+}
+
+function LogIncomingInquiryModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const [channel, setChannel] = useState('WHATSAPP')
+  const [contactName, setContactName] = useState('')
+  const [company, setCompany] = useState('')
+  const [contactPhone, setContactPhone] = useState('')
+  const [contactEmail, setContactEmail] = useState('')
+  const [message, setMessage] = useState('')
+  const [autoApprove, setAutoApprove] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const submit = useMutation({
+    mutationFn: () =>
+      api.post('/crm/incoming-leads', { channel, contactName, company, contactPhone, contactEmail, message, autoApprove }).then(r => r.data),
+    onSuccess: (res: IncomingLeadRecord) => {
+      toast.success(`AI classified: ${res.aiVerdict} (${res.aiConfidence}% confidence)`)
+      onSuccess()
+      onClose()
+    },
+    onError: e => setError(getErrorMessage(e)),
+  })
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Log / Test Incoming Inquiry"
+      description="AI analyzes the message to classify Lead vs Uncertain vs Spam before adding to your pipeline."
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={submit.isPending} disabled={!message.trim()} onClick={() => submit.mutate()}>
+            <Sparkles size={14} /> Classify &amp; Queue
+          </Button>
+        </>
+      }
+    >
+      <ErrorText>{error}</ErrorText>
+      <div className="form-row">
+        <Field label="Channel">
+          <select className="input" value={channel} onChange={e => setChannel(e.target.value)}>
+            <option value="WHATSAPP">WhatsApp</option>
+            <option value="EMAIL">Email</option>
+            <option value="META_ADS">Meta Lead Ads</option>
+            <option value="WEBSITE_CHAT">Website Chat</option>
+            <option value="WEBSITE_FORM">Website Form</option>
+          </select>
+        </Field>
+        <Field label="Sender Name"><input className="input" value={contactName} onChange={e => setContactName(e.target.value)} placeholder="Rashid Al Ameri" /></Field>
+      </div>
+      <div className="form-row">
+        <Field label="Company"><input className="input" value={company} onChange={e => setCompany(e.target.value)} placeholder="Al Noor Contracting LLC" /></Field>
+        <Field label="Phone"><input className="input" value={contactPhone} onChange={e => setContactPhone(e.target.value)} placeholder="+971 50 123 4567" /></Field>
+      </div>
+      <Field label="Email"><input className="input" type="email" value={contactEmail} onChange={e => setContactEmail(e.target.value)} placeholder="rashid@company.ae" /></Field>
+      <Field label="Inquiry Message *">
+        <textarea className="input" rows={3} value={message} onChange={e => setMessage(e.target.value)} placeholder="Hi, we need a quotation for 2 CNC hydraulic press machines delivered to Sharjah..." />
+      </Field>
+      <label className="check">
+        <input type="checkbox" checked={autoApprove} onChange={e => setAutoApprove(e.target.checked)} />
+        <span className="text-xs">Auto-approve &amp; create CRM Deal if AI confidence &ge; 75%</span>
+      </label>
+    </Modal>
+  )
+}
+
+// ── Monthly Sales Targets Tab ───────────────────────────────────────────
+
+interface SalesTargetRow {
+  userId: string
+  name: string
+  email: string
+  role: string
+  month: string
+  currency: string
+  targetAmount: number
+  targetDeals: number
+  wonAmount: number
+  wonDeals: number
+  progressPercent: number
+}
+
+function SalesTargetsTab({ currency }: { currency: string }) {
+  const qc = useQueryClient()
+  const isManager = useHasRole('MANAGER')
+  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7))
+  const [editing, setEditing] = useState<SalesTargetRow | null>(null)
+  const [amountInput, setAmountInput] = useState('')
+  const [dealsInput, setDealsInput] = useState('')
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['crm-sales-targets', month],
+    queryFn: () =>
+      api
+        .get<{
+          month: string
+          currency: string
+          summary: { totalTarget: number; totalWon: number; overallProgress: number }
+          data: SalesTargetRow[]
+        }>('/crm/sales-targets', { params: { month } })
+        .then(r => r.data),
+  })
+
+  const saveTarget = useMutation({
+    mutationFn: () =>
+      api
+        .post('/crm/sales-targets', {
+          userId: editing?.userId,
+          month,
+          targetAmount: Number(amountInput) || 0,
+          targetDeals: Number(dealsInput) || 0,
+        })
+        .then(r => r.data),
+    onSuccess: () => {
+      toast.success('Sales target updated')
+      qc.invalidateQueries({ queryKey: ['crm-sales-targets'] })
+      setEditing(null)
+    },
+    onError: e => toast.error(e),
+  })
+
+  const rows = data?.data || []
+  const sum = data?.summary || { totalTarget: 0, totalWon: 0, overallProgress: 0 }
+  const cur = data?.currency || currency
+
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, flex: 1 }}>
+          <div className="card" style={{ padding: 14 }}>
+            <div className="text-xs text-secondary">Team Monthly Target</div>
+            <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4 }} className="tabular">{formatMoney(sum.totalTarget, cur)}</div>
+          </div>
+          <div className="card" style={{ padding: 14 }}>
+            <div className="text-xs text-secondary">Won This Month</div>
+            <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4, color: '#16A34A' }} className="tabular">{formatMoney(sum.totalWon, cur)}</div>
+          </div>
+          <div className="card" style={{ padding: 14 }}>
+            <div className="text-xs text-secondary">Attainment</div>
+            <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4, color: sum.overallProgress >= 100 ? '#16A34A' : '#2563EB' }} className="tabular">{sum.overallProgress}%</div>
+          </div>
+        </div>
+        <input className="input input-sm" type="month" style={{ width: 160 }} value={month} onChange={e => setMonth(e.target.value)} aria-label="Target month" />
+      </div>
+
+      {isLoading ? (
+        <Loading />
+      ) : (
+        <div className="card" style={{ overflow: 'hidden' }}>
+          <div className="table-wrap">
+            <table className="table table-compact">
+              <thead>
+                <tr>
+                  <th>Sales Member</th>
+                  <th>Target Revenue</th>
+                  <th>Won Revenue</th>
+                  <th className="hide-mobile">Deals (Won / Target)</th>
+                  <th style={{ minWidth: 140 }}>Progress</th>
+                  {isManager && <th style={{ width: 88 }}><span className="sr-only">Edit</span></th>}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(r => (
+                  <tr key={r.userId}>
+                    <td>
+                      <div style={{ fontWeight: 500 }}>{r.name}</div>
+                      <div className="text-xs text-secondary">{cap(r.role)}</div>
+                    </td>
+                    <td className="tabular">{r.targetAmount > 0 ? formatMoney(r.targetAmount, cur) : <span className="text-tertiary">Not set</span>}</td>
+                    <td className="tabular" style={{ fontWeight: 600, color: r.wonAmount > 0 ? '#16A34A' : undefined }}>{formatMoney(r.wonAmount, cur)}</td>
+                    <td className="hide-mobile tabular">{r.wonDeals} / {r.targetDeals || '—'}</td>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <div className="progress" style={{ flex: 1 }}>
+                          <span style={{ width: `${Math.min(100, r.progressPercent)}%`, background: r.progressPercent >= 100 ? '#16A34A' : undefined }} />
+                        </div>
+                        <span className="text-xs tabular" style={{ minWidth: 34, fontWeight: 600 }}>{r.progressPercent}%</span>
+                      </div>
+                    </td>
+                    {isManager && (
+                      <td>
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setEditing(r)
+                            setAmountInput(String(r.targetAmount || ''))
+                            setDealsInput(String(r.targetDeals || ''))
+                          }}
+                        >
+                          <Edit size={12} /> Set
+                        </Button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {editing && (
+        <Modal
+          open
+          onClose={() => setEditing(null)}
+          title={`Set Target — ${editing.name} (${month})`}
+          footer={
+            <>
+              <Button onClick={() => setEditing(null)}>Cancel</Button>
+              <Button variant="primary" loading={saveTarget.isPending} onClick={() => saveTarget.mutate()}>Save Target</Button>
+            </>
+          }
+        >
+          <div className="form-row">
+            <Field label={`Monthly Revenue Target (${cur})`}>
+              <input className="input tabular" type="number" min={0} step={500} value={amountInput} onChange={e => setAmountInput(e.target.value)} placeholder="150000" />
+            </Field>
+            <Field label="Target Closed Deals">
+              <input className="input tabular" type="number" min={0} step={1} value={dealsInput} onChange={e => setDealsInput(e.target.value)} placeholder="8" />
+            </Field>
+          </div>
+        </Modal>
+      )}
+    </div>
   )
 }

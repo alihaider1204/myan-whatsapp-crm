@@ -279,7 +279,7 @@ function MyAttendanceTab({ month }: { month: string }) {
   const checkedOut = !!att?.checkOutAt
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 16 }}>
       <div className="card" style={{ padding: 20 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
           <div>
@@ -991,7 +991,7 @@ function DocumentsTab({ isManager, scopeAll }: { isManager: boolean; scopeAll: b
   const sum = data?.summary || { total: 0, expired: 0, expiring30: 0, expiring60: 0, valid: 0 }
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 16 }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
         <div className="card" style={{ padding: 14 }}>
           <div className="text-xs text-secondary">Total Tracked</div>
@@ -1011,8 +1011,8 @@ function DocumentsTab({ isManager, scopeAll }: { isManager: boolean; scopeAll: b
         </div>
       </div>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', flex: '1 1 320px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', maxWidth: '100%' }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', flex: '1 1 260px', minWidth: 0, maxWidth: '100%' }}>
           <div className="tabs">
             {(
               [
@@ -1069,11 +1069,11 @@ function DocumentsTab({ isManager, scopeAll }: { isManager: boolean; scopeAll: b
               <thead>
                 <tr>
                   <th>Employee</th>
-                  <th>Document</th>
+                  <th className="hide-mobile">Document</th>
                   <th className="hide-mobile">Doc Number</th>
                   <th>Expires</th>
                   <th className="hide-mobile">Scan / File</th>
-                  {isManager && <th style={{ width: 84 }}><span className="sr-only">Actions</span></th>}
+                  {isManager && <th style={{ width: 64 }}><span className="sr-only">Actions</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -1087,11 +1087,12 @@ function DocumentsTab({ isManager, scopeAll }: { isManager: boolean; scopeAll: b
                         : `${d.daysLeft} days left`
                   return (
                     <tr key={d.id}>
-                      <td>
-                        <div style={{ fontWeight: 500 }}>{d.employeeName}</div>
-                        <div className="text-xs text-secondary">{scopeAll ? d.orgName : d.employeeEmail}</div>
+                      <td style={{ maxWidth: 165 }}>
+                        <div className="truncate" style={{ fontWeight: 500 }}>{d.employeeName}</div>
+                        <div className="text-xs text-secondary truncate hide-mobile">{scopeAll ? d.orgName : d.employeeEmail}</div>
+                        <div className="text-xs text-secondary truncate show-mobile">{d.title}</div>
                       </td>
-                      <td>
+                      <td className="hide-mobile">
                         <div style={{ fontWeight: 500 }}>{d.title}</div>
                         <div className="text-xs text-secondary">{docTypeLabel(d.docType)}</div>
                       </td>

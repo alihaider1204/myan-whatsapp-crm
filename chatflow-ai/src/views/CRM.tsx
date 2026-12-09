@@ -742,7 +742,7 @@ function IncomingLeadsTab({ openModal, onCloseModal }: { openModal: boolean; onC
   const counts = data?.counts || { all: 0, onHold: 0, approved: 0, rejected: 0, spam: 0 }
 
   return (
-    <div style={{ display: 'grid', gap: 14 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 14 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <div className="tabs">
           {(
@@ -783,11 +783,11 @@ function IncomingLeadsTab({ openModal, onCloseModal }: { openModal: boolean; onC
               <thead>
                 <tr>
                   <th className="hide-mobile">Received</th>
-                  <th>Channel</th>
+                  <th className="hide-mobile">Channel</th>
                   <th>Contact &amp; Message</th>
                   <th className="hide-mobile">AI Triage</th>
                   <th>Status</th>
-                  <th style={{ width: 170 }}><span className="sr-only">Actions</span></th>
+                  <th style={{ width: 110 }}><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -797,10 +797,10 @@ function IncomingLeadsTab({ openModal, onCloseModal }: { openModal: boolean; onC
                   return (
                     <tr key={r.id}>
                       <td className="hide-mobile text-xs text-secondary" style={{ whiteSpace: 'nowrap' }}>{formatDate(r.createdAt)}</td>
-                      <td>
+                      <td className="hide-mobile">
                         <Badge color={CHANNEL_COLOR[r.channel] || '#64748B'}>{r.channel.replace(/_/g, ' ')}</Badge>
                       </td>
-                      <td style={{ maxWidth: 320 }}>
+                      <td style={{ maxWidth: 260 }}>
                         <div style={{ fontWeight: 500 }}>{r.contactName || r.company || r.contactPhone || r.contactEmail || 'Unknown sender'}</div>
                         <div className="text-xs text-secondary truncate">{[r.company, r.contactPhone, r.contactEmail].filter(Boolean).join(' · ')}</div>
                         <div className="text-xs" style={{ marginTop: 3, color: 'var(--text-primary)', opacity: 0.9 }}>{r.message.slice(0, 120)}{r.message.length > 120 ? '…' : ''}</div>
@@ -975,9 +975,9 @@ function SalesTargetsTab({ currency }: { currency: string }) {
   const cur = data?.currency || currency
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, flex: 1 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12, flex: '1 1 260px', minWidth: 0 }}>
           <div className="card" style={{ padding: 14 }}>
             <div className="text-xs text-secondary">Team Monthly Target</div>
             <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4 }} className="tabular">{formatMoney(sum.totalTarget, cur)}</div>
@@ -1003,11 +1003,11 @@ function SalesTargetsTab({ currency }: { currency: string }) {
               <thead>
                 <tr>
                   <th>Sales Member</th>
-                  <th>Target Revenue</th>
-                  <th>Won Revenue</th>
+                  <th className="hide-mobile">Target Revenue</th>
+                  <th>Won / Target</th>
                   <th className="hide-mobile">Deals (Won / Target)</th>
-                  <th style={{ minWidth: 140 }}>Progress</th>
-                  {isManager && <th style={{ width: 88 }}><span className="sr-only">Edit</span></th>}
+                  <th style={{ minWidth: 96 }}>Progress</th>
+                  {isManager && <th style={{ width: 64 }}><span className="sr-only">Edit</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -1017,8 +1017,11 @@ function SalesTargetsTab({ currency }: { currency: string }) {
                       <div style={{ fontWeight: 500 }}>{r.name}</div>
                       <div className="text-xs text-secondary">{cap(r.role)}</div>
                     </td>
-                    <td className="tabular">{r.targetAmount > 0 ? formatMoney(r.targetAmount, cur) : <span className="text-tertiary">Not set</span>}</td>
-                    <td className="tabular" style={{ fontWeight: 600, color: r.wonAmount > 0 ? '#16A34A' : undefined }}>{formatMoney(r.wonAmount, cur)}</td>
+                    <td className="hide-mobile tabular">{r.targetAmount > 0 ? formatMoney(r.targetAmount, cur) : <span className="text-tertiary">Not set</span>}</td>
+                    <td className="tabular">
+                      <div style={{ fontWeight: 600, color: r.wonAmount > 0 ? '#16A34A' : undefined }}>{formatMoney(r.wonAmount, cur)}</div>
+                      {r.targetAmount > 0 && <div className="text-xs text-secondary show-mobile">Goal: {formatMoney(r.targetAmount, cur)}</div>}
+                    </td>
                     <td className="hide-mobile tabular">{r.wonDeals} / {r.targetDeals || '—'}</td>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

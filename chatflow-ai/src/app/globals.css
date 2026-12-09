@@ -359,7 +359,8 @@ a.list-row:hover, button.list-row:hover { background: var(--muted); }
 .table tbody tr:hover td { background: color-mix(in srgb, var(--muted) 55%, transparent); }
 .table-compact th { padding: 9px 10px; }
 .table-compact td { padding: 10px 10px; }
-.table-wrap { overflow-x: auto; max-width: 100%; }
+.table-wrap { overflow-x: auto; max-width: 100%; min-width: 0; }
+.card { min-width: 0; max-width: 100%; }
 .table-actions { display: flex; gap: 2px; justify-content: flex-end; }
 .table-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); }
 
@@ -430,7 +431,7 @@ html.dark .banner-danger { background: rgba(220, 38, 38, 0.12); color: #FCA5A5; 
 .page-subtitle { font-size: 13px; color: var(--text-secondary); margin-top: 3px; }
 .page-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
-.tabs { display: inline-flex; gap: 2px; background: var(--muted); border-radius: var(--radius); padding: 2px; flex-wrap: wrap; }
+.tabs { display: inline-flex; gap: 2px; background: var(--muted); border-radius: var(--radius); padding: 2px; flex-wrap: wrap; max-width: 100%; }
 .tab {
   height: 28px; padding: 0 12px; border-radius: var(--radius-sm); border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
   font-size: 13px; font-weight: 500; background: transparent; color: var(--text-secondary); white-space: nowrap;
@@ -441,10 +442,10 @@ html.dark .banner-danger { background: rgba(220, 38, 38, 0.12); color: #FCA5A5; 
 .tab-count { font-size: 11px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
 
 /* Underlined tabs for section navigation */
-.tabs-line { display: flex; gap: 4px; border-bottom: 1px solid var(--border); }
+.tabs-line { display: flex; gap: 4px; border-bottom: 1px solid var(--border); max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .tab-line {
   height: 38px; padding: 0 12px; border: none; background: transparent; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--text-secondary);
-  border-bottom: 2px solid transparent; margin-bottom: -1px; display: inline-flex; align-items: center; gap: 6px;
+  border-bottom: 2px solid transparent; margin-bottom: -1px; display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; white-space: nowrap;
 }
 .tab-line:hover { color: var(--text-primary); }
 .tab-line[aria-selected='true'] { color: var(--text-primary); border-bottom-color: var(--text-primary); }

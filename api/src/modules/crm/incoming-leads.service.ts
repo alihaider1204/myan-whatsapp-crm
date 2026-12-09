@@ -131,9 +131,8 @@ export class IncomingLeadsService {
     const message = String(body?.message || '').trim().slice(0, 4000)
     if (!message) throw new BadRequestException('Inquiry message is required')
 
-    const channel = INCOMING_CHANNELS.includes(String(body?.channel || 'WHATSAPP').toUpperCase() as any)
-      ? String(body.channel).toUpperCase()
-      : 'WHATSAPP'
+    const rawChannel = String(body?.channel || 'WHATSAPP').toUpperCase()
+    const channel = INCOMING_CHANNELS.includes(rawChannel as any) ? rawChannel : 'WHATSAPP'
     const contactName = body?.contactName ? String(body.contactName).trim().slice(0, 120) : null
     const contactPhone = body?.contactPhone ? String(body.contactPhone).trim().slice(0, 40) : null
     const contactEmail = body?.contactEmail ? String(body.contactEmail).trim().slice(0, 160) : null

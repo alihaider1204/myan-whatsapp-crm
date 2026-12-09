@@ -133,12 +133,10 @@ export class RecruitmentService {
   async createJob(orgId: string, body: any) {
     const title = String(body?.title || '').trim().slice(0, 160)
     if (!title) throw new BadRequestException('Job title is required')
-    const employmentType = EMPLOYMENT_TYPES.includes(String(body?.employmentType || 'FULL_TIME').toUpperCase() as any)
-      ? String(body.employmentType).toUpperCase()
-      : 'FULL_TIME'
-    const status = JOB_STATUSES.includes(String(body?.status || 'OPEN').toUpperCase() as any)
-      ? String(body.status).toUpperCase()
-      : 'OPEN'
+    const rawEmpType = String(body?.employmentType || 'FULL_TIME').toUpperCase()
+    const employmentType = EMPLOYMENT_TYPES.includes(rawEmpType as any) ? rawEmpType : 'FULL_TIME'
+    const rawStatus = String(body?.status || 'OPEN').toUpperCase()
+    const status = JOB_STATUSES.includes(rawStatus as any) ? rawStatus : 'OPEN'
 
     return this.prisma.jobOpening.create({
       data: {
@@ -249,12 +247,10 @@ export class RecruitmentService {
       jobId = job.id
     }
 
-    const stage = CANDIDATE_STAGES.includes(String(body?.stage || 'NEW').toUpperCase() as any)
-      ? String(body.stage).toUpperCase()
-      : 'NEW'
-    const source = CANDIDATE_SOURCES.includes(String(body?.source || 'DIRECT').toUpperCase() as any)
-      ? String(body.source).toUpperCase()
-      : 'DIRECT'
+    const rawStage = String(body?.stage || 'NEW').toUpperCase()
+    const stage = CANDIDATE_STAGES.includes(rawStage as any) ? rawStage : 'NEW'
+    const rawSource = String(body?.source || 'DIRECT').toUpperCase()
+    const source = CANDIDATE_SOURCES.includes(rawSource as any) ? rawSource : 'DIRECT'
     const uploaded = validateCvFile(file)
     const combinedCvText = [body?.cvText ? String(body.cvText).trim() : '', uploaded?.extractedText || '']
       .filter(Boolean)

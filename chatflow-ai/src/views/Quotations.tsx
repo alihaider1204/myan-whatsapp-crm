@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileText, Plus, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X, Images, Upload, UserPlus, FileSpreadsheet } from 'lucide-react'
+import { FileText, Plus, PlusCircle, ChevronDown, Search, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X, Images, Upload, UserPlus, FileSpreadsheet } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import { useContacts, useCreateContact } from '@/hooks/useContacts'
 import { useOrg } from '@/hooks/useOrg'
@@ -489,6 +489,7 @@ function QuotationsTab({ currency, orgName, isManager }: { currency: string; org
           orgName={orgName}
           products={products}
           contacts={contacts}
+          quotations={rows}
           availablePages={pages}
           onClose={closeBuilder}
         />
@@ -752,16 +753,22 @@ function AttachmentPagePickerModal({
 }
 
 function AddNewPartyModal({
+  initialQuery = '',
+  submitLabel = 'Save & Make a Quotation',
   onCreated,
   onClose,
 }: {
+  initialQuery?: string
+  submitLabel?: string
   onCreated: (party: Contact) => void
   onClose: () => void
 }) {
   const createContact = useCreateContact()
+  const trimmedInit = initialQuery.trim()
+  const initIsPhone = /^[\d+\s()-]{5,}$/.test(trimmedInit)
   const [name, setName] = useState('')
-  const [company, setCompany] = useState('')
-  const [phone, setPhone] = useState('')
+  const [company, setCompany] = useState(initIsPhone ? '' : trimmedInit)
+  const [phone, setPhone] = useState(initIsPhone ? trimmedInit : '')
   const [email, setEmail] = useState('')
   const [error, setError] = useState<string | null>(null)
 
@@ -779,7 +786,7 @@ function AddNewPartyModal({
       },
       {
         onSuccess: party => {
-          toast.success(`Party "${party.name || party.company}" created`)
+          toast.success(`Party "${party.company || party.name}" created`)
           onCreated(party)
         },
         onError: e => setError(getErrorMessage(e)),
@@ -792,12 +799,12 @@ function AddNewPartyModal({
       open
       onClose={onClose}
       title="Add New Party"
-      description="Enter the customer's details and company name, then proceed directly to Make a Quotation."
+      description="Enter the customer's details and company name to save the party and attach it to your quotation."
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" loading={createContact.isPending} onClick={handleSave}>
-            <FileText size={14} /> Save &amp; Make a Quotation
+            <FileText size={14} /> {submitLabel}
           </Button>
         </>
       }
@@ -808,18 +815,446 @@ function AddNewPartyModal({
           <input className="input" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Tariq Al-Mansoor" autoFocus />
         </Field>
         <Field label="Company Name *">
-          <input className="input" value={company} onChange={e => setCompany(e.target.value)} placeholder="e.g. Al-Noor Contracting LLC" />
+          <input className="input" value={company} onChange={e => setCompany(e.target.value)} placeholder="e.g. 360 Wellness LLC" />
         </Field>
       </div>
       <div className="form-row">
         <Field label="Phone Number *" hint="Include country code (+92 / +971 / +968)">
-          <input className="input" type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+971501234567" />
+          <input className="input" type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+971526119533" />
         </Field>
         <Field label="Email">
           <input className="input" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="buyer@company.com" />
         </Field>
       </div>
     </Modal>
+  )
+}
+
+type PartyQuoteStat = { count: number; total: number; currency: string }
+
+function partyPrimaryLabel(c: Contact) {
+  return c.company?.trim() || c.name?.trim() || c.phone || 'Unnamed Party'
+}
+
+function PartyCombobox({
+  contacts,
+  selectedContact,
+  selectedId,
+  quoteStatsByContact,
+  onSelect,
+  onRequestAddParty,
+}: {
+  contacts: Contact[]
+  selectedContact: Contact | null
+  selectedId: string
+  quoteStatsByContact: Map<string, PartyQuoteStat>
+  onSelect: (contact: Contact | null) => void
+  onRequestAddParty: (initialQuery: string) => void
+}) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [debouncedQuery, setDebouncedQuery] = useState('')
+  const [activeIndex, setActiveIndex] = useState(0)
+
+  // Debounce server-side contact search for large directories (>100 contacts)
+  useEffect(() => {
+    const trimmed = query.trim()
+    if (!open || trimmed.length < 2) {
+      const id = setTimeout(() => setDebouncedQuery(''), 0)
+      return () => clearTimeout(id)
+    }
+    const id = setTimeout(() => setDebouncedQuery(trimmed), 220)
+    return () => clearTimeout(id)
+  }, [query, open])
+
+  const { data: remoteRes, isFetching: remoteFetching } = useContacts(
+    { search: debouncedQuery, limit: 30 },
+    open && debouncedQuery.length >= 2,
+  )
+
+  // Close on outside click
+  useEffect(() => {
+    if (!open) return
+    const onDocDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false)
+        setQuery('')
+      }
+    }
+    document.addEventListener('mousedown', onDocDown)
+    return () => document.removeEventListener('mousedown', onDocDown)
+  }, [open])
+
+  const filteredContacts = useMemo(() => {
+    const byId = new Map<string, Contact>()
+    for (const c of contacts) byId.set(c.id, c)
+    if (selectedContact) byId.set(selectedContact.id, selectedContact)
+    for (const c of remoteRes?.data ?? []) byId.set(c.id, c)
+
+    const all = Array.from(byId.values())
+    const q = query.trim().toLowerCase()
+    const digits = q.replace(/\D/g, '')
+
+    const matched = q
+      ? all.filter(c => {
+          const company = (c.company || '').toLowerCase()
+          const name = (c.name || '').toLowerCase()
+          const email = (c.email || '').toLowerCase()
+          const phone = (c.phone || '').toLowerCase()
+          const phoneDigits = phone.replace(/\D/g, '')
+          return (
+            company.includes(q) ||
+            name.includes(q) ||
+            email.includes(q) ||
+            phone.includes(q) ||
+            (digits.length >= 3 && phoneDigits.includes(digits))
+          )
+        })
+      : all
+
+    // Sort: selected first when idle, otherwise prioritize prefix matches on company/name
+    return matched.sort((a, b) => {
+      if (!q) {
+        if (a.id === selectedId) return -1
+        if (b.id === selectedId) return 1
+        return partyPrimaryLabel(a).localeCompare(partyPrimaryLabel(b))
+      }
+      const aStarts = partyPrimaryLabel(a).toLowerCase().startsWith(q) ? 0 : 1
+      const bStarts = partyPrimaryLabel(b).toLowerCase().startsWith(q) ? 0 : 1
+      if (aStarts !== bStarts) return aStarts - bStarts
+      return partyPrimaryLabel(a).localeCompare(partyPrimaryLabel(b))
+    })
+  }, [contacts, selectedContact, remoteRes, query, selectedId])
+
+  const clampedIndex = filteredContacts.length > 0 ? Math.min(activeIndex, filteredContacts.length - 1) : -1
+
+  // Scroll highlighted option into view
+  useEffect(() => {
+    if (!open || clampedIndex < 0 || !listRef.current) return
+    const opt = listRef.current.querySelector<HTMLElement>(`[data-party-index="${clampedIndex}"]`)
+    opt?.scrollIntoView({ block: 'nearest' })
+  }, [open, clampedIndex])
+
+  const commitSelection = (c: Contact) => {
+    onSelect(c)
+    setOpen(false)
+    setQuery('')
+  }
+
+  const triggerAddParty = () => {
+    const q = query.trim()
+    setOpen(false)
+    setQuery('')
+    onRequestAddParty(q)
+  }
+
+  const displayValue = open ? query : selectedContact ? partyPrimaryLabel(selectedContact) : ''
+
+  return (
+    <div ref={containerRef} style={{ position: 'relative', width: '100%' }}>
+      <div
+        style={{
+          position: 'relative',
+          display: 'flex',
+          alignItems: 'center',
+        }}
+      >
+        <Search
+          size={14}
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            left: 10,
+            color: open ? 'var(--primary)' : 'var(--icon-color)',
+            pointerEvents: 'none',
+          }}
+        />
+        <input
+          ref={inputRef}
+          type="text"
+          role="combobox"
+          aria-expanded={open}
+          aria-autocomplete="list"
+          aria-controls="party-combobox-listbox"
+          aria-label="Search or select party"
+          className="input"
+          value={displayValue}
+          placeholder={selectedContact ? partyPrimaryLabel(selectedContact) : 'Search party by company, name, or phone…'}
+          style={{
+            paddingLeft: 32,
+            paddingRight: selectedId || query ? 54 : 32,
+            borderColor: open ? 'var(--primary)' : undefined,
+            boxShadow: open ? '0 0 0 3px var(--ring)' : undefined,
+          }}
+          onFocus={() => {
+            setOpen(true)
+            setActiveIndex(0)
+          }}
+          onClick={() => {
+            if (!open) {
+              setOpen(true)
+              setActiveIndex(0)
+            }
+          }}
+          onChange={e => {
+            setQuery(e.target.value)
+            setActiveIndex(0)
+            if (!open) setOpen(true)
+          }}
+          onKeyDown={e => {
+            if (e.key === 'ArrowDown') {
+              e.preventDefault()
+              if (!open) {
+                setOpen(true)
+                setActiveIndex(0)
+              } else if (filteredContacts.length > 0) {
+                setActiveIndex(i => (i + 1) % filteredContacts.length)
+              }
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault()
+              if (open && filteredContacts.length > 0) {
+                setActiveIndex(i => (i - 1 + filteredContacts.length) % filteredContacts.length)
+              }
+            } else if (e.key === 'Enter' && open) {
+              e.preventDefault()
+              if (clampedIndex >= 0 && filteredContacts[clampedIndex]) {
+                commitSelection(filteredContacts[clampedIndex])
+              } else {
+                triggerAddParty()
+              }
+            } else if (e.key === 'Escape' && open) {
+              e.preventDefault()
+              e.stopPropagation()
+              setOpen(false)
+              setQuery('')
+              inputRef.current?.blur()
+            }
+          }}
+        />
+        <div
+          style={{
+            position: 'absolute',
+            right: 6,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 2,
+          }}
+        >
+          {(selectedId || query) && (
+            <button
+              type="button"
+              aria-label="Clear party"
+              title="Clear party"
+              onMouseDown={e => e.preventDefault()}
+              onClick={() => {
+                setQuery('')
+                onSelect(null)
+                inputRef.current?.focus()
+                setOpen(true)
+              }}
+              style={{
+                background: 'none',
+                border: 'none',
+                padding: 4,
+                display: 'flex',
+                alignItems: 'center',
+                color: 'var(--icon-color)',
+                cursor: 'pointer',
+                borderRadius: 4,
+              }}
+            >
+              <X size={13} />
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label={open ? 'Close party list' : 'Open party list'}
+            tabIndex={-1}
+            onMouseDown={e => e.preventDefault()}
+            onClick={() => {
+              if (open) {
+                setOpen(false)
+                setQuery('')
+              } else {
+                setOpen(true)
+                setActiveIndex(0)
+                inputRef.current?.focus()
+              }
+            }}
+            style={{
+              background: 'none',
+              border: 'none',
+              padding: 4,
+              display: 'flex',
+              alignItems: 'center',
+              color: 'var(--icon-color)',
+              cursor: 'pointer',
+              borderRadius: 4,
+            }}
+          >
+            <ChevronDown size={15} style={{ transform: open ? 'rotate(180deg)' : undefined, transition: 'transform 0.15s ease' }} />
+          </button>
+        </div>
+      </div>
+
+      {open && (
+        <div
+          id="party-combobox-listbox"
+          role="listbox"
+          aria-label="Party list"
+          style={{
+            position: 'absolute',
+            top: 'calc(100% + 4px)',
+            left: 0,
+            right: 0,
+            zIndex: 60,
+            background: 'var(--card)',
+            border: '1px solid var(--border-strong)',
+            borderRadius: 'var(--radius-md)',
+            boxShadow: 'var(--shadow-lg)',
+            overflow: 'hidden',
+          }}
+        >
+          {/* Sticky top bar: + Add Party on left, Total Quoted column header on right */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              padding: '8px 12px',
+              borderBottom: '1px solid var(--border)',
+              background: 'var(--muted)',
+            }}
+          >
+            <button
+              type="button"
+              onMouseDown={e => e.preventDefault()}
+              onClick={triggerAddParty}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                background: 'none',
+                border: 'none',
+                padding: '2px 4px',
+                borderRadius: 6,
+                color: 'var(--primary-text)',
+                fontWeight: 600,
+                fontSize: 13,
+                cursor: 'pointer',
+              }}
+            >
+              <PlusCircle size={15} />
+              <span>Add Party</span>
+            </button>
+            <span className="text-xs" style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>
+              Total Quoted
+            </span>
+          </div>
+
+          {/* Scrollable options list */}
+          <div ref={listRef} style={{ maxHeight: 248, overflowY: 'auto' }}>
+            {filteredContacts.length === 0 ? (
+              <div style={{ padding: '16px 12px', textAlign: 'center' }}>
+                <div className="text-xs text-secondary" style={{ marginBottom: 8 }}>
+                  {remoteFetching
+                    ? 'Searching parties…'
+                    : query.trim()
+                      ? `No party matching "${query.trim()}"`
+                      : 'No saved parties yet'}
+                </div>
+                {!remoteFetching && (
+                  <Button size="sm" variant="secondary" type="button" onMouseDown={e => e.preventDefault()} onClick={triggerAddParty}>
+                    <UserPlus size={13} />
+                    {query.trim() ? `Add "${query.trim()}" as New Party` : 'Add New Party'}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              filteredContacts.map((c, idx) => {
+                const isSelected = c.id === selectedId
+                const isHighlighted = idx === clampedIndex
+                const stat = quoteStatsByContact.get(c.id)
+                const primary = partyPrimaryLabel(c)
+                const hasCompanyAndName = Boolean(c.company?.trim() && c.name?.trim() && c.company.trim() !== c.name.trim())
+                const secondaryParts = [c.phone, hasCompanyAndName ? c.name : null].filter(Boolean)
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    data-party-index={idx}
+                    onMouseDown={e => e.preventDefault()}
+                    onMouseEnter={() => setActiveIndex(idx)}
+                    onClick={() => commitSelection(c)}
+                    style={{
+                      width: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      padding: '9px 12px',
+                      border: 'none',
+                      borderBottom: '1px solid var(--border)',
+                      background: isSelected
+                        ? 'var(--primary-soft)'
+                        : isHighlighted
+                          ? 'var(--muted)'
+                          : 'transparent',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div
+                        className="truncate"
+                        style={{
+                          fontWeight: 600,
+                          fontSize: 13.5,
+                          color: 'var(--text-primary)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        <span className="truncate">{primary}</span>
+                        {isSelected && <Check size={13} style={{ color: 'var(--primary)', flexShrink: 0 }} />}
+                      </div>
+                      {secondaryParts.length > 0 && (
+                        <div className="text-xs truncate" style={{ color: 'var(--text-secondary)', marginTop: 2 }}>
+                          {secondaryParts.join(' · ')}
+                        </div>
+                      )}
+                    </div>
+                    <div style={{ flexShrink: 0, textAlign: 'right' }} className="tabular">
+                      <div
+                        style={{
+                          fontSize: 13,
+                          fontWeight: stat ? 600 : 500,
+                          color: stat ? 'var(--text-primary)' : 'var(--text-tertiary)',
+                        }}
+                      >
+                        {stat ? formatMoney(stat.total, stat.currency) : '0'}
+                      </div>
+                      {stat && (
+                        <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                          {stat.count} {stat.count === 1 ? 'quote' : 'quotes'}
+                        </div>
+                      )}
+                    </div>
+                  </button>
+                )
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -834,6 +1269,7 @@ function QuotationBuilderModal({
   orgName,
   products,
   contacts,
+  quotations,
   availablePages,
   onClose,
 }: {
@@ -847,19 +1283,21 @@ function QuotationBuilderModal({
   orgName: string
   products: ProductItem[]
   contacts: Contact[]
+  quotations: QuotationRecord[]
   availablePages: QuotationAttachmentPage[]
   onClose: () => void
 }) {
   const qc = useQueryClient()
   const initialContactId = quote?.contactId || prefillContactId || ''
-  const matchedInitial = prefillContact || contacts.find(c => c.id === initialContactId)
+  const matchedInitial = prefillContact || contacts.find(c => c.id === initialContactId) || null
 
   const [contactId, setContactId] = useState(initialContactId)
+  const [selectedContactObj, setSelectedContactObj] = useState<Contact | null>(matchedInitial)
   const [customerName, setCustomerName] = useState(quote?.contact?.name || matchedInitial?.name || prefillName || '')
   const [customerCompany, setCustomerCompany] = useState(quote?.customerCompany || quote?.contact?.company || matchedInitial?.company || '')
   const [customerPhone, setCustomerPhone] = useState(quote?.contact?.phone || matchedInitial?.phone || '')
   const [customerEmail, setCustomerEmail] = useState(quote?.contact?.email || matchedInitial?.email || '')
-  const [inlineAddParty, setInlineAddParty] = useState(false)
+  const [inlineAddParty, setInlineAddParty] = useState<string | null>(null)
   const [quoteCurrency, setQuoteCurrency] = useState(quote?.currency || defaultCurrency)
   const [discountPercent, setDiscountPercent] = useState(String(quote?.discountPercent ?? 0))
   const [validUntil, setValidUntil] = useState(quote?.validUntil ? quote.validUntil.slice(0, 10) : '')
@@ -874,6 +1312,26 @@ function QuotationBuilderModal({
   )
   const [error, setError] = useState<string | null>(null)
 
+  const quoteStatsByContact = useMemo(() => {
+    const map = new Map<string, PartyQuoteStat>()
+    for (const q of quotations) {
+      if (!q.contactId) continue
+      const prev = map.get(q.contactId)
+      if (prev) {
+        prev.count += 1
+        prev.total += Number(q.total || 0)
+      } else {
+        map.set(q.contactId, { count: 1, total: Number(q.total || 0), currency: q.currency || defaultCurrency })
+      }
+    }
+    return map
+  }, [quotations, defaultCurrency])
+
+  const resolvedSelectedContact = useMemo(
+    () => (contactId ? contacts.find(c => c.id === contactId) || (selectedContactObj?.id === contactId ? selectedContactObj : null) : null),
+    [contactId, contacts, selectedContactObj],
+  )
+
   // When contacts finish loading for a URL-prefilled contactId, sync their details once
   const hydratedContactRef = useRef(!!matchedInitial)
   useEffect(() => {
@@ -882,6 +1340,7 @@ function QuotationBuilderModal({
     if (!found) return
     hydratedContactRef.current = true
     queueMicrotask(() => {
+      setSelectedContactObj(found)
       setCustomerName(prev => prev || found.name || '')
       setCustomerCompany(prev => prev || found.company || '')
       setCustomerPhone(prev => prev || found.phone || '')
@@ -889,14 +1348,14 @@ function QuotationBuilderModal({
     })
   }, [contactId, contacts])
 
-  const selectParty = (id: string) => {
-    setContactId(id)
-    const c = contacts.find(x => x.id === id)
-    if (c) {
-      setCustomerName(c.name || '')
-      setCustomerCompany(c.company || '')
-      setCustomerPhone(c.phone || '')
-      setCustomerEmail(c.email || '')
+  const selectParty = (party: Contact | null) => {
+    setContactId(party?.id || '')
+    setSelectedContactObj(party)
+    if (party) {
+      setCustomerName(party.name || '')
+      setCustomerCompany(party.company || '')
+      setCustomerPhone(party.phone || '')
+      setCustomerEmail(party.email || '')
     }
   }
 
@@ -971,20 +1430,15 @@ function QuotationBuilderModal({
         <ErrorText>{error}</ErrorText>
         <div className="form-row">
           {mode === 'new' && (
-            <Field label="Party / Customer">
-              <div style={{ display: 'flex', gap: 6 }}>
-                <select className="input" value={contactId} aria-label="Party or customer" onChange={e => selectParty(e.target.value)} style={{ flex: 1 }}>
-                  <option value="">Select party / customer…</option>
-                  {contacts.map(c => (
-                    <option key={c.id} value={c.id}>
-                      {c.name || c.phone || c.id}{c.company ? ` — ${c.company}` : ''}
-                    </option>
-                  ))}
-                </select>
-                <Button size="sm" variant="secondary" type="button" title="Add New Party" onClick={() => setInlineAddParty(true)} style={{ whiteSpace: 'nowrap' }}>
-                  <UserPlus size={13} /> New Party
-                </Button>
-              </div>
+            <Field label="Party *">
+              <PartyCombobox
+                contacts={contacts}
+                selectedContact={resolvedSelectedContact}
+                selectedId={contactId}
+                quoteStatsByContact={quoteStatsByContact}
+                onSelect={selectParty}
+                onRequestAddParty={q => setInlineAddParty(q)}
+              />
             </Field>
           )}
           <Field label="Currency">
@@ -1185,17 +1639,15 @@ function QuotationBuilderModal({
         </div>
       </Modal>
 
-      {inlineAddParty && (
+      {inlineAddParty !== null && (
         <AddNewPartyModal
+          initialQuery={inlineAddParty}
+          submitLabel="Save & Select Party"
           onCreated={party => {
-            setContactId(party.id)
-            setCustomerName(party.name || '')
-            setCustomerCompany(party.company || '')
-            setCustomerPhone(party.phone || '')
-            setCustomerEmail(party.email || '')
-            setInlineAddParty(false)
+            selectParty(party)
+            setInlineAddParty(null)
           }}
-          onClose={() => setInlineAddParty(false)}
+          onClose={() => setInlineAddParty(null)}
         />
       )}
 

@@ -21,10 +21,10 @@ const STATUS_COLORS: Record<string, string> = {
 }
 
 const CURRENCY_OPTIONS = [
-  { code: 'AED', label: 'AED — UAE Dirham (Dubai / UAE)' },
-  { code: 'PKR', label: 'PKR — Pakistani Rupee (Pakistan)' },
-  { code: 'OMR', label: 'OMR — Omani Rial (Oman)' },
-  { code: 'SAR', label: 'SAR — Saudi Riyal (Saudi Arabia)' },
+  { code: 'AED', label: 'AED — UAE Dirham' },
+  { code: 'PKR', label: 'PKR — Pakistani Rupee' },
+  { code: 'OMR', label: 'OMR — Omani Rial' },
+  { code: 'SAR', label: 'SAR — Saudi Riyal' },
   { code: 'USD', label: 'USD — US Dollar' },
   { code: 'EUR', label: 'EUR — Euro' },
   { code: 'GBP', label: 'GBP — British Pound' },
@@ -1109,7 +1109,9 @@ function PartyCombobox({
             position: 'absolute',
             top: 'calc(100% + 4px)',
             left: 0,
-            right: 0,
+            minWidth: 'min(360px, calc(100vw - 48px))',
+            maxWidth: 'calc(100vw - 48px)',
+            width: '100%',
             zIndex: 60,
             background: 'var(--card)',
             border: '1px solid var(--border-strong)',
@@ -1356,6 +1358,11 @@ function QuotationBuilderModal({
       setCustomerCompany(party.company || '')
       setCustomerPhone(party.phone || '')
       setCustomerEmail(party.email || '')
+    } else {
+      setCustomerName('')
+      setCustomerCompany('')
+      setCustomerPhone('')
+      setCustomerEmail('')
     }
   }
 
@@ -1428,18 +1435,23 @@ function QuotationBuilderModal({
         }
       >
         <ErrorText>{error}</ErrorText>
-        <div className="form-row">
+        <div
+          className="form-row"
+          style={mode === 'new' ? { gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))' } : undefined}
+        >
           {mode === 'new' && (
-            <Field label="Party *">
-              <PartyCombobox
-                contacts={contacts}
-                selectedContact={resolvedSelectedContact}
-                selectedId={contactId}
-                quoteStatsByContact={quoteStatsByContact}
-                onSelect={selectParty}
-                onRequestAddParty={q => setInlineAddParty(q)}
-              />
-            </Field>
+            <div style={{ gridColumn: 'span 1' }}>
+              <Field label="Party *">
+                <PartyCombobox
+                  contacts={contacts}
+                  selectedContact={resolvedSelectedContact}
+                  selectedId={contactId}
+                  quoteStatsByContact={quoteStatsByContact}
+                  onSelect={selectParty}
+                  onRequestAddParty={q => setInlineAddParty(q)}
+                />
+              </Field>
+            </div>
           )}
           <Field label="Currency">
             <select className="input" value={quoteCurrency} aria-label="Quotation currency" onChange={e => setQuoteCurrency(e.target.value)}>

@@ -222,7 +222,7 @@ export function Select({
   const [query, setQuery] = useState('')
   const [highlightIdx, setHighlightIdx] = useState(0)
   const [uncontrolled, setUncontrolled] = useState(() => (defaultValue != null ? String(defaultValue) : ''))
-  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; minWidth: number; maxWidth: number }>({
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; left?: number; right?: number; minWidth: number; maxWidth: number }>({
     top: 0,
     left: 0,
     minWidth: 160,
@@ -254,10 +254,19 @@ export function Select({
     const spaceBelow = vh - rect.bottom
     const spaceAbove = rect.top
     const flipUp = spaceBelow < 220 && spaceAbove > spaceBelow
-    const maxWidth = Math.max(160, vw - 24)
-    const minWidth = Math.min(Math.max(rect.width, 140), maxWidth)
-    const left = Math.max(12, Math.min(rect.left, vw - minWidth - 12))
-    setPos(flipUp ? { bottom: vh - rect.top + 4, left, minWidth, maxWidth } : { top: rect.bottom + 4, left, minWidth, maxWidth })
+    const vwCap = Math.max(150, vw - 24)
+    const minWidth = Math.min(Math.max(rect.width, 150), vwCap)
+    const alignRight = rect.left > vw / 2 && rect.right - 12 >= minWidth
+    const vertical = flipUp ? { bottom: vh - rect.top + 4 } : { top: rect.bottom + 4 }
+    if (alignRight) {
+      const right = Math.max(12, vw - rect.right)
+      const maxWidth = Math.max(minWidth, Math.min(vwCap, vw - right - 12))
+      setPos({ ...vertical, right, minWidth, maxWidth })
+    } else {
+      const left = Math.max(12, Math.min(rect.left, vw - minWidth - 12))
+      const maxWidth = Math.max(minWidth, Math.min(vwCap, vw - left - 12))
+      setPos({ ...vertical, left, minWidth, maxWidth })
+    }
   }
 
   useEffect(() => {
@@ -268,12 +277,22 @@ export function Select({
       setOpen(false)
       setQuery('')
     }
+    const onDocKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      setOpen(false)
+      setQuery('')
+      triggerRef.current?.focus()
+    }
     const onWindowChange = () => updatePosition()
     document.addEventListener('mousedown', onDocMouseDown)
+    window.addEventListener('keydown', onDocKeyDown, true)
     window.addEventListener('resize', onWindowChange)
     window.addEventListener('scroll', onWindowChange, true)
     return () => {
       document.removeEventListener('mousedown', onDocMouseDown)
+      window.removeEventListener('keydown', onDocKeyDown, true)
       window.removeEventListener('resize', onWindowChange)
       window.removeEventListener('scroll', onWindowChange, true)
     }
@@ -403,6 +422,7 @@ export function Select({
               top: pos.top,
               bottom: pos.bottom,
               left: pos.left,
+              right: pos.right,
               minWidth: pos.minWidth,
               maxWidth: pos.maxWidth,
             }}
@@ -553,6 +573,8 @@ export function Tabs<T extends string>({ value, onChange, items, ariaLabel, styl
 
 // ── Modal ───────────────────────────────────────
 
+const openModalStack: string[] = []
+
 export function Modal({
   open,
   onClose,
@@ -570,12 +592,25 @@ export function Modal({
   footer?: ReactNode
   width?: number
 }) {
+  const modalId = useId()
+
   useEffect(() => {
     if (!open) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    openModalStack.push(modalId)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (document.querySelector('.ui-select-menu')) return
+      if (openModalStack[openModalStack.length - 1] !== modalId) return
+      e.preventDefault()
+      onClose()
+    }
     document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      const idx = openModalStack.lastIndexOf(modalId)
+      if (idx !== -1) openModalStack.splice(idx, 1)
+    }
+  }, [open, onClose, modalId])
 
   if (!open) return null
   return (

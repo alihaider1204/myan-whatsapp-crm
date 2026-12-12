@@ -189,7 +189,7 @@ function OrganizationForm({ org }: { org: Organization }) {
         <Field label="Default VAT Rate (%)" hint="Applied on new quotations (e.g. 5 for UAE VAT)">
           <input className="input tabular" type="number" min={0} max={100} step={0.5} value={form.vatRate} onChange={e => setForm({ ...form, vatRate: e.target.value })} />
         </Field>
-        <Field label={`1 AED in ${form.currency}`} hint="Used to convert this company to AED in All-Companies view (1 for AED)">
+        <Field label={form.currency === 'AED' ? 'Exchange Rate to AED (Base = 1)' : `1 AED in ${form.currency}`} hint="Used to convert this company to AED in All-Companies view (1 for AED)">
           <input className="input tabular" type="number" min={0.0001} step="0.001" value={form.exchangeRateToAed} onChange={e => setForm({ ...form, exchangeRateToAed: e.target.value })} />
         </Field>
       </div>

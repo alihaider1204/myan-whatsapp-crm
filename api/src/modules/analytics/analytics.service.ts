@@ -647,16 +647,29 @@ export class AnalyticsService {
       this.prisma.slaTransferLog.count({ where: { orgId: { in: orgIds }, transferredAt: { gte: sixMonthsAgo } } }),
     ])
 
-    // Default FX fallback for common MYAN currencies if exchangeRateToAed is still 1 for non-AED
-    const toDisplayAmount = (amount: number, qOrgId: string): number => {
+    // Convert any currency to AED when scope === 'all' (respects both q.currency and org.exchangeRateToAed)
+    const fallbackPerAed: Record<string, number> = {
+      AED: 1,
+      OMR: 0.1048,
+      PKR: 76.0,
+      SAR: 1.02,
+      USD: 1 / 3.6725,
+      EUR: 0.25,
+      GBP: 0.215,
+      QAR: 0.991,
+      KWD: 0.0835,
+      BHD: 0.1026,
+    }
+    const toDisplayAmount = (amount: number, qOrgId: string, qCurrency?: string | null): number => {
       if (scope !== 'all') return amount
       const o = orgMap.get(qOrgId)
-      if (!o || o.currency === 'AED') return amount
-      const configured = Number(o.exchangeRateToAed || 1)
-      if (configured !== 1) return amount / configured
-      // Sensible fallback ratios (1 AED in local currency) when admin hasn't customized yet
-      const fallbackPerAed: Record<string, number> = { OMR: 0.1048, PKR: 76.0, SAR: 1.02, USD: 0.2723, EUR: 0.25, GBP: 0.215 }
-      const rate = fallbackPerAed[o.currency.toUpperCase()] || 1
+      const cur = (qCurrency || o?.currency || 'AED').toUpperCase()
+      if (cur === 'AED') return amount
+      if (o && cur === (o.currency || '').toUpperCase()) {
+        const configured = Number(o.exchangeRateToAed || 1)
+        if (configured > 0 && configured !== 1) return amount / configured
+      }
+      const rate = fallbackPerAed[cur] || 1
       return amount / rate
     }
 
@@ -685,8 +698,8 @@ export class AnalyticsService {
     for (const o of orgs) perCompany.set(o.id, { acceptedSales: 0, acceptedCount: 0, quotationValue: 0, quotationCount: 0, profit: 0 })
 
     for (const q of quotations) {
-      const val = toDisplayAmount(Number(q.total || 0), q.orgId)
-      const prof = q.profitMargin != null ? toDisplayAmount(Number(q.profitMargin), q.orgId) : 0
+      const val = toDisplayAmount(Number(q.total || 0), q.orgId, q.currency)
+      const prof = q.profitMargin != null ? toDisplayAmount(Number(q.profitMargin), q.orgId, q.currency) : 0
       totalQuotationValue += val
       const cStat = perCompany.get(q.orgId)
       if (cStat) {

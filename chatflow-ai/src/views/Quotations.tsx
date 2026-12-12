@@ -1681,9 +1681,9 @@ function QuotationBuilderModal({
             const lineBase = Number(row.quantity || 0) * Number(row.unitPrice || 0)
             const lineVat = (lineBase * Number(row.vatRate || 0)) / 100
             return (
-              <div key={idx} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border)', marginBottom: 8, display: 'grid', gap: 6 }}>
+              <div key={idx} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border)', marginBottom: 8, display: 'grid', gap: 6, minWidth: 0 }}>
                 <div className="form-row" style={{ gap: 6 }}>
-                  <Select className="input" value={row.productId} onChange={e => pickProduct(idx, e.target.value)}>
+                  <Select className="input" aria-label="Select product" value={row.productId} onChange={e => pickProduct(idx, e.target.value)}>
                     <option value="">Select product…</option>
                     {filteredProducts.map(p => (
                       <option key={p.id} value={p.id}>
@@ -1691,11 +1691,11 @@ function QuotationBuilderModal({
                       </option>
                     ))}
                   </Select>
-                  <input className="input" placeholder="Product / Item name" value={row.name} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))} />
+                  <input className="input" style={{ minWidth: 0 }} placeholder="Product / Item name" aria-label="Product or item name" value={row.name} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))} />
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '76px minmax(0, 1fr) 112px 32px', gap: 6, alignItems: 'center' }}>
-                  <input className="input tabular" type="number" min={1} placeholder="Qty" value={row.quantity} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, quantity: Number(e.target.value) } : x)))} />
-                  <input className="input tabular" type="number" min={0} step="0.01" placeholder={`Price (${quoteCurrency})`} value={row.unitPrice} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, unitPrice: Number(e.target.value) } : x)))} />
+                <div style={{ display: 'grid', gridTemplateColumns: '72px minmax(0, 1fr) 130px 32px', gap: 6, alignItems: 'center' }}>
+                  <input className="input tabular" type="number" min={1} placeholder="Qty" aria-label="Quantity" value={row.quantity} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, quantity: Number(e.target.value) } : x)))} />
+                  <input className="input tabular" type="number" min={0} step="0.01" placeholder={`Price (${quoteCurrency})`} aria-label="Unit price" value={row.unitPrice} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, unitPrice: Number(e.target.value) } : x)))} />
                   <Select
                     className="input"
                     value={String(row.vatRate)}
@@ -1705,7 +1705,7 @@ function QuotationBuilderModal({
                     <option value={String(defaultVatRate || 5)}>{defaultVatRate || 5}% VAT</option>
                     <option value="0">No VAT (0%)</option>
                   </Select>
-                  <button type="button" className="icon-btn" disabled={items.length === 1} onClick={() => setItems(prev => prev.filter((_, i) => i !== idx))}>
+                  <button type="button" className="icon-btn" aria-label="Remove item" disabled={items.length === 1} onClick={() => setItems(prev => prev.filter((_, i) => i !== idx))}>
                     <Trash2 size={13} />
                   </button>
                 </div>

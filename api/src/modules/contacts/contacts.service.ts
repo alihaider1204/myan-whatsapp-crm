@@ -143,7 +143,10 @@ export class ContactsService {
     if (body?.country !== undefined) data.country = optionalString(body.country, 100)
     if (body?.trn !== undefined) data.trn = optionalString(body.trn, 80) ?? null
     if (body?.address !== undefined) data.address = optionalString(body.address, 500) ?? null
-    if (body?.website !== undefined) data.website = optionalString(body.website, 300) ?? null
+    if (body?.website !== undefined) {
+      const rawWeb = optionalString(body.website, 300)
+      data.website = rawWeb && /^https?:\/\//i.test(rawWeb) ? rawWeb : null
+    }
     if (body?.industry !== undefined) data.industry = optionalString(body.industry, 80) ?? null
     if (body?.customerType !== undefined) {
       const ct = String(body.customerType).toUpperCase()

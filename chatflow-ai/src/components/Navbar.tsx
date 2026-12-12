@@ -173,18 +173,28 @@ export default function Navbar({ sidebarWidth, darkMode, onDarkMode, onOpenMenu,
       <button
         type="button"
         onClick={() => setSearchOpen(true)}
+        aria-label="Search contacts or jump to a page"
         className="search"
-        style={{ flex: 1, maxWidth: 360, cursor: 'pointer', textAlign: 'left', minWidth: 0, boxShadow: 'none', background: 'var(--card)' }}
+        style={{
+          flex: isMobile ? '0 0 auto' : 1,
+          maxWidth: 360,
+          cursor: 'pointer',
+          textAlign: 'left',
+          minWidth: 0,
+          boxShadow: 'none',
+          background: 'var(--card)',
+          padding: isMobile ? '0 10px' : undefined,
+        }}
       >
         <Search size={15} />
-        <span className="truncate" style={{ fontSize: 13, color: 'var(--text-tertiary)', flex: 1 }}>Search…</span>
+        {!isMobile && <span className="truncate" style={{ fontSize: 13, color: 'var(--text-tertiary)', flex: 1 }}>Search…</span>}
         {!isMobile && <kbd className="kbd">⌘K</kbd>}
       </button>
 
       <div style={{ flex: 1 }} />
 
       <div ref={quickRef} style={{ position: 'relative' }}>
-        <button type="button" onClick={() => setQuickOpen(!quickOpen)} className="btn btn-primary" aria-expanded={quickOpen} style={{ paddingRight: 8 }}>
+        <button type="button" onClick={() => setQuickOpen(!quickOpen)} className="btn btn-primary" aria-label="Quick create" aria-expanded={quickOpen} style={{ paddingRight: 8 }}>
           <Plus size={15} />
           {!isMobile && <span>New</span>}
           <ChevronDown size={13} style={{ opacity: 0.8 }} />
@@ -300,7 +310,7 @@ export default function Navbar({ sidebarWidth, darkMode, onDarkMode, onOpenMenu,
 
       {searchOpen && (
         <div className="modal-backdrop" style={{ alignItems: 'flex-start', paddingTop: isMobile ? 16 : 96 }} onMouseDown={e => e.target === e.currentTarget && closeSearch()}>
-          <div className="modal" style={{ maxWidth: 560 }}>
+          <div className="modal" role="dialog" aria-modal="true" aria-label="Quick search" style={{ maxWidth: 560 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
               <Search size={17} color="var(--icon-color)" />
               <input

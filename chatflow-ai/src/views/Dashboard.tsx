@@ -133,7 +133,7 @@ export default function Dashboard() {
 
       {exec && (
         <div style={{ marginBottom: 20, display: 'grid', gap: 14 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
             <div
               className="card card-interactive"
               onClick={() => router.push('/quotations')}
@@ -233,7 +233,7 @@ export default function Dashboard() {
                         <tr key={c.id}>
                           <td>
                             <div style={{ fontWeight: 500 }}>{c.name}</div>
-                            <div className="text-xs text-secondary">{c.currency} · {c.quotationCount} quotes</div>
+                            <div className="text-xs text-secondary">{c.currency} · {c.quotationCount} {c.quotationCount === 1 ? 'quote' : 'quotes'}</div>
                           </td>
                           <td className="tabular" style={{ textAlign: 'right', fontWeight: 600 }}>{formatMoney(c.acceptedSales, 'AED')}</td>
                           <td className="tabular text-secondary" style={{ textAlign: 'right' }}>{formatMoney(c.quotationValue, 'AED')}</td>

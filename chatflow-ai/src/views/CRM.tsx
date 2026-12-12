@@ -631,21 +631,21 @@ function DealModal({ deal, currency, onClose }: { deal: Deal | 'new'; currency: 
 }
 
 function ContactPicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
-  const [search, setSearch] = useState('')
-  const { data } = useContacts({ search: search || undefined, limit: 10 })
+  const { data } = useContacts({ limit: 50 })
   const { data: selected } = useContact(value || null)
   const options = useMemo(() => {
     const list = data?.data || []
     return selected && !list.some(c => c.id === selected.id) ? [selected, ...list] : list
   }, [data, selected])
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 3fr)', gap: 8 }}>
-      <input className="input" placeholder="Search contacts…" value={search} onChange={e => setSearch(e.target.value)} aria-label="Search contacts" />
-      <Select className="input" value={value} onChange={e => onChange(e.target.value)} aria-label="Contact">
-        <option value="">No contact</option>
-        {options.map(c => <option key={c.id} value={c.id}>{c.name || formatPhone(c.phone)}{c.name && c.phone ? ` · ${formatPhone(c.phone)}` : ''}</option>)}
-      </Select>
-    </div>
+    <Select searchable className="input" value={value} onChange={e => onChange(e.target.value)} aria-label="Customer / Contact">
+      <option value="">No contact</option>
+      {options.map(c => (
+        <option key={c.id} value={c.id}>
+          {c.company ? `${c.company} — ` : ''}{c.name || formatPhone(c.phone)}{c.name && c.phone ? ` · ${formatPhone(c.phone)}` : ''}
+        </option>
+      ))}
+    </Select>
   )
 }
 

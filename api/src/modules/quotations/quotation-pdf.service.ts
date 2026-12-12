@@ -102,7 +102,7 @@ const ONES = [
   'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen',
 ]
 const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety']
-const SCALES = ['', 'Thousand', 'Million', 'Billion']
+const SCALES = ['', 'Thousand', 'Million', 'Billion', 'Trillion', 'Quadrillion']
 
 function integerToWords(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return 'Zero'
@@ -128,7 +128,7 @@ function integerToWords(n: number): string {
     num = Math.floor(num / 1000)
     scaleIdx++
   }
-  return parts.join(' ')
+  return parts.join(' ') || String(Math.floor(n))
 }
 
 const CURRENCY_WORD_MAP: Record<string, { major: string; minor: string }> = {
@@ -145,9 +145,10 @@ const CURRENCY_WORD_MAP: Record<string, { major: string; minor: string }> = {
 }
 
 export function amountInWords(amount: number, currency: string): string {
-  const safe = Math.max(0, Number(amount || 0))
-  const whole = Math.floor(safe)
-  const frac = Math.round((safe - whole) * 100)
+  const safe = Number.isFinite(amount) && amount > 0 ? Number(amount) : 0
+  const totalMinor = Math.round(safe * 100)
+  const whole = Math.floor(totalMinor / 100)
+  const frac = totalMinor % 100
   const meta = CURRENCY_WORD_MAP[currency.toUpperCase()] || { major: currency.toUpperCase(), minor: 'Subunits' }
   const wholeWords = integerToWords(whole)
   if (frac > 0) {

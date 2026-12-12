@@ -406,6 +406,10 @@ export class QuotationsService {
     if (sellingPrice == null || sellingPrice <= 0) throw new BadRequestException('Selling price must be greater than 0')
     const purchaseCost = showCost ? optionalNumber(body?.purchaseCost) : undefined
     if (purchaseCost != null && purchaseCost < 0) throw new BadRequestException('Purchase cost cannot be negative')
+    const weightKg = optionalNumber(body?.weightKg) ?? null
+    if (weightKg != null && weightKg < 0) throw new BadRequestException('Weight cannot be negative')
+    const rawVideo = optionalString(body?.videoUrl, 500)
+    const videoUrl = rawVideo && /^https?:\/\//i.test(rawVideo) ? rawVideo : null
     const stockQuantity = Math.max(0, Math.floor(Number(body?.stockQuantity ?? 0) || 0))
     const minStock = Math.max(0, Math.floor(Number(body?.minStock ?? 0) || 0))
     const condition = ['NEW', 'USED'].includes(String(body?.condition || '').toUpperCase()) ? String(body.condition).toUpperCase() : 'NEW'
@@ -429,9 +433,9 @@ export class QuotationsService {
         originCountry: optionalString(body?.originCountry, 80) ?? null,
         powerRequirement: optionalString(body?.powerRequirement, 120) ?? null,
         dimensions: optionalString(body?.dimensions, 120) ?? null,
-        weightKg: optionalNumber(body?.weightKg) ?? null,
+        weightKg,
         warranty: optionalString(body?.warranty, 160) ?? null,
-        videoUrl: optionalString(body?.videoUrl, 500) ?? null,
+        videoUrl,
         specs: this.parseSpecs(body?.specs),
         imageUrls: this.parseImages(body?.imageUrls),
         sellingPrice,
@@ -471,9 +475,16 @@ export class QuotationsService {
     if (body?.originCountry !== undefined) data.originCountry = optionalString(body.originCountry, 80) ?? null
     if (body?.powerRequirement !== undefined) data.powerRequirement = optionalString(body.powerRequirement, 120) ?? null
     if (body?.dimensions !== undefined) data.dimensions = optionalString(body.dimensions, 120) ?? null
-    if (body?.weightKg !== undefined) data.weightKg = optionalNumber(body.weightKg) ?? null
+    if (body?.weightKg !== undefined) {
+      const w = optionalNumber(body.weightKg) ?? null
+      if (w != null && w < 0) throw new BadRequestException('Weight cannot be negative')
+      data.weightKg = w
+    }
     if (body?.warranty !== undefined) data.warranty = optionalString(body.warranty, 160) ?? null
-    if (body?.videoUrl !== undefined) data.videoUrl = optionalString(body.videoUrl, 500) ?? null
+    if (body?.videoUrl !== undefined) {
+      const rawV = optionalString(body.videoUrl, 500)
+      data.videoUrl = rawV && /^https?:\/\//i.test(rawV) ? rawV : null
+    }
     if (body?.stockQuantity !== undefined) data.stockQuantity = Math.max(0, Math.floor(Number(body.stockQuantity) || 0))
     if (body?.minStock !== undefined) data.minStock = Math.max(0, Math.floor(Number(body.minStock) || 0))
     if (body?.stockAvailability !== undefined && ['IN_STOCK', 'ON_ORDER', 'OUT_OF_STOCK'].includes(String(body.stockAvailability).toUpperCase())) {

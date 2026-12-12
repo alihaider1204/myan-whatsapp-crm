@@ -263,39 +263,107 @@ export class CrmService {
 
   // ── Tasks ─────────────────────────────────────
 
+  private parseTaskType(v: unknown): string {
+    const s = String(v || 'CALL').toUpperCase()
+    return ['CALL', 'WHATSAPP', 'MEETING', 'EMAIL', 'FOLLOW_UP'].includes(s) ? s : 'CALL'
+  }
+
+  private parseTaskPriority(v: unknown): string {
+    const s = String(v || 'MEDIUM').toUpperCase()
+    return ['HIGH', 'MEDIUM', 'LOW'].includes(s) ? s : 'MEDIUM'
+  }
+
   async listTasks(orgId: string, query: any, userId?: string, scopedAgentId?: string) {
     const pagination = { ...query, limit: query.limit || 100 }
     const { skip, take } = paginate(pagination)
     const where: Prisma.TaskWhereInput = { orgId }
-    if (query.status === 'open') where.isDone = false
-    if (query.status === 'done') where.isDone = true
+    const now = new Date()
+    if (query.status === 'open' || query.status === 'pending') where.isDone = false
+    else if (query.status === 'done' || query.status === 'completed') where.isDone = true
+    else if (query.status === 'overdue') {
+      where.isDone = false
+      where.dueAt = { lt: now }
+    }
+    if (query.taskType) where.taskType = String(query.taskType).toUpperCase()
+    if (query.priority) where.priority = String(query.priority).toUpperCase()
+    if (query.search) {
+      const s = String(query.search).slice(0, 100)
+      where.OR = [
+        { title: { contains: s, mode: 'insensitive' } },
+        { description: { contains: s, mode: 'insensitive' } },
+        { contact: { name: { contains: s, mode: 'insensitive' } } },
+        { contact: { company: { contains: s, mode: 'insensitive' } } },
+      ]
+    }
     if (scopedAgentId) where.assigneeId = scopedAgentId
     else if (query.assigneeId === 'me' && userId) where.assigneeId = userId
     else if (query.assigneeId) where.assigneeId = String(query.assigneeId)
     if (query.leadId) where.leadId = String(query.leadId)
-    const [data, total] = await Promise.all([
+    if (query.contactId) where.contactId = String(query.contactId)
+    if (query.quotationId) where.quotationId = String(query.quotationId)
+
+    const [rows, total] = await Promise.all([
       this.prisma.task.findMany({
         where,
-        include: { lead: { select: { id: true, title: true } } },
+        include: {
+          lead: { select: { id: true, title: true } },
+          contact: { select: { id: true, name: true, company: true, phone: true } },
+          quotation: { select: { id: true, quoteNumber: true, total: true, currency: true } },
+        },
         orderBy: [{ isDone: 'asc' }, { dueAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }],
         skip,
         take,
       }),
       this.prisma.task.count({ where }),
     ])
+
+    const assigneeIds = [...new Set(rows.map(r => r.assigneeId).filter(Boolean) as string[])]
+    const assignees = assigneeIds.length
+      ? await this.prisma.user.findMany({ where: { id: { in: assigneeIds } }, select: { id: true, firstName: true, lastName: true, email: true } })
+      : []
+    const assigneeMap = new Map(assignees.map(u => [u.id, { id: u.id, name: `${u.firstName} ${u.lastName}`.trim() || u.email, email: u.email }]))
+
+    const data = rows.map(r => {
+      const overdue = !r.isDone && !!r.dueAt && r.dueAt.getTime() < now.getTime()
+      return {
+        ...r,
+        status: r.isDone ? 'COMPLETED' : overdue ? 'OVERDUE' : 'PENDING',
+        isOverdue: overdue,
+        assignee: r.assigneeId ? assigneeMap.get(r.assigneeId) || null : null,
+      }
+    })
     return buildPaginatedResult(data, total, pagination)
   }
 
   async createTask(orgId: string, body: any, creatorId?: string, scopedAgentId?: string) {
     const assigneeId = scopedAgentId ?? ((await this.assertMember(orgId, body?.assigneeId === undefined ? creatorId : body.assigneeId)) ?? null)
+    const contactId = body?.contactId ? (await this.assertContact(orgId, body.contactId, scopedAgentId)) ?? null : null
+    let quotationId: string | null = null
+    if (body?.quotationId) {
+      const q = await this.prisma.quotation.findFirst({ where: { id: String(body.quotationId), orgId }, select: { id: true } })
+      if (!q) throw new BadRequestException('Quotation not found')
+      quotationId = q.id
+    }
     const task = await this.prisma.task.create({
       data: {
         orgId,
         title: requiredString(body?.title, 'Title', 300),
+        taskType: this.parseTaskType(body?.taskType),
+        priority: this.parseTaskPriority(body?.priority),
+        status: 'PENDING',
+        description: optionalString(body?.description, 2000) ?? null,
         dueAt: optionalDate(body?.dueAt) ?? null,
+        reminderAt: optionalDate(body?.reminderAt) ?? null,
         leadId: (await this.assertLead(orgId, body?.leadId, scopedAgentId)) ?? null,
+        contactId,
+        quotationId,
         assigneeId,
         createdById: creatorId ?? null,
+      },
+      include: {
+        lead: { select: { id: true, title: true } },
+        contact: { select: { id: true, name: true, company: true, phone: true } },
+        quotation: { select: { id: true, quoteNumber: true, total: true, currency: true } },
       },
     })
     if (assigneeId && assigneeId !== creatorId && this.notifications) {
@@ -311,13 +379,44 @@ export class CrmService {
     if (!before) throw new NotFoundException('Task not found')
     const data: Prisma.TaskUncheckedUpdateInput = {}
     if (body?.title !== undefined) data.title = requiredString(body.title, 'Title', 300)
-    if (body?.isDone !== undefined) data.isDone = !!body.isDone
+    if (body?.taskType !== undefined) data.taskType = this.parseTaskType(body.taskType)
+    if (body?.priority !== undefined) data.priority = this.parseTaskPriority(body.priority)
+    if (body?.description !== undefined) data.description = optionalString(body.description, 2000) ?? null
+    if (body?.completionNotes !== undefined) data.completionNotes = optionalString(body.completionNotes, 2000) ?? null
+    if (body?.isDone !== undefined) {
+      data.isDone = !!body.isDone
+      data.status = body.isDone ? 'COMPLETED' : 'PENDING'
+    } else if (body?.status !== undefined) {
+      const st = String(body.status).toUpperCase()
+      if (st === 'COMPLETED') {
+        data.isDone = true
+        data.status = 'COMPLETED'
+      } else if (['PENDING', 'OVERDUE'].includes(st)) {
+        data.isDone = false
+        data.status = 'PENDING'
+      }
+    }
     if (body?.dueAt !== undefined) {
       data.dueAt = optionalDate(body.dueAt)
       data.remindedAt = null
     }
+    if (body?.reminderAt !== undefined) {
+      data.reminderAt = optionalDate(body.reminderAt)
+    }
     const leadId = await this.assertLead(orgId, body?.leadId, scopedAgentId)
     if (leadId !== undefined) data.leadId = leadId
+    if (body?.contactId !== undefined) {
+      data.contactId = body.contactId ? (await this.assertContact(orgId, body.contactId, scopedAgentId)) ?? null : null
+    }
+    if (body?.quotationId !== undefined) {
+      if (!body.quotationId) {
+        data.quotationId = null
+      } else {
+        const q = await this.prisma.quotation.findFirst({ where: { id: String(body.quotationId), orgId }, select: { id: true } })
+        if (!q) throw new BadRequestException('Quotation not found')
+        data.quotationId = q.id
+      }
+    }
     if (!scopedAgentId) {
       const assigneeId = await this.assertMember(orgId, body?.assigneeId)
       if (assigneeId !== undefined) {
@@ -325,7 +424,15 @@ export class CrmService {
         data.remindedAt = null
       }
     }
-    const updated = await this.prisma.task.update({ where: { id }, data, include: { lead: { select: { id: true, title: true } } } })
+    const updated = await this.prisma.task.update({
+      where: { id },
+      data,
+      include: {
+        lead: { select: { id: true, title: true } },
+        contact: { select: { id: true, name: true, company: true, phone: true } },
+        quotation: { select: { id: true, quoteNumber: true, total: true, currency: true } },
+      },
+    })
 
     // Notify task assigner (or org owner fallback) when an assigned task is marked completed
     if (!before.isDone && updated.isDone && this.notifications) {

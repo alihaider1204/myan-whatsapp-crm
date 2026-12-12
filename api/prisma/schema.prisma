@@ -177,17 +177,25 @@ model User {
 }
 
 model Organization {
-  id              String    @id @default(uuid())
-  name            String
-  slug            String    @unique
-  logoUrl         String?
-  website         String?
-  timezone        String    @default("UTC")
-  language        String    @default("en")
-  currency        String    @default("USD")
-  businessHours   Json?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  id                 String    @id @default(uuid())
+  name               String
+  slug               String    @unique
+  logoUrl            String?
+  website            String?
+  timezone           String    @default("UTC")
+  language           String    @default("en")
+  currency           String    @default("USD")
+  tradeLicenseNumber String?   @map("trade_license_number")
+  trn                String?
+  phone              String?
+  email              String?
+  address            String?
+  vatRate            Float     @default(5) @map("vat_rate")
+  exchangeRateToAed  Float     @default(1) @map("exchange_rate_to_aed")
+  bankDetails        String?   @map("bank_details")
+  businessHours      Json?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   memberships       Membership[]
   wabaAccounts      WabaAccount[]
@@ -253,9 +261,17 @@ model Membership {
   inviteToken  String?      @unique
   inviteEmail        String?
   inviteExpiresAt    DateTime?
-  presence           AgentPresence @default(OFFLINE)
-  maxDiscountPercent Float         @default(5)
-  createdAt          DateTime      @default(now())
+  presence                     AgentPresence @default(OFFLINE)
+  maxDiscountPercent           Float         @default(5)
+  maxDiscountAmount            Float?        @map("max_discount_amount")
+  approvalRequiredAbovePercent Float?        @map("approval_required_above_percent")
+  approverLevel                String        @default("OWNER") @map("approver_level")
+  canViewCostPrice             Boolean?      @map("can_view_cost_price")
+  canViewProfitMargin          Boolean?      @map("can_view_profit_margin")
+  canDeleteRecords             Boolean?      @map("can_delete_records")
+  employeeCode                 String?       @map("employee_code")
+  branch                       String?
+  createdAt                    DateTime      @default(now())
   updatedAt    DateTime     @updatedAt
 
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -368,9 +384,17 @@ model Contact {
   company      String?
   email        String?
   avatarUrl    String?
-  city         String?
-  country      String?
-  tags         String[] @default([])
+  city             String?
+  country          String?
+  trn              String?
+  address          String?
+  website          String?
+  industry         String?
+  customerType     String   @default("COMPANY") @map("customer_type")
+  customerCategory String?  @map("customer_category")
+  creditTerms      String?  @map("credit_terms")
+  paymentTerms     String?  @map("payment_terms")
+  tags             String[] @default([])
   notes          String?
   lifecycleStage String   @default("NEW_LEAD")
   metadata       Json?
@@ -383,6 +407,7 @@ model Contact {
   conversations Conversation[]
   identities   ContactIdentity[]
   leads        Lead[]
+  tasks        Task[]
   campaignContacts CampaignContact[]
   sequenceEnrollments SequenceEnrollment[]
   quotations   Quotation[]
@@ -723,21 +748,33 @@ model Deal {
 }
 
 model Task {
-  id          String   @id @default(uuid())
-  orgId       String
-  leadId      String?
-  assigneeId  String?
-  createdById String?
-  title       String
-  dueAt       DateTime?
-  isDone      Boolean  @default(false)
-  remindedAt  DateTime?
-  createdAt   DateTime @default(now())
+  id              String    @id @default(uuid())
+  orgId           String
+  leadId          String?
+  contactId       String?   @map("contact_id")
+  quotationId     String?   @map("quotation_id")
+  assigneeId      String?
+  createdById     String?
+  title           String
+  taskType        String    @default("CALL") @map("task_type")
+  priority        String    @default("MEDIUM")
+  status          String    @default("PENDING")
+  description     String?
+  dueAt           DateTime?
+  reminderAt      DateTime? @map("reminder_at")
+  isDone          Boolean   @default(false)
+  completionNotes String?   @map("completion_notes")
+  remindedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at")
 
-  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  lead        Lead?        @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  org             Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  lead            Lead?        @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  contact         Contact?     @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  quotation       Quotation?   @relation(fields: [quotationId], references: [id], onDelete: SetNull)
 
   @@index([orgId, isDone, dueAt])
+  @@index([orgId, status, dueAt])
   @@map("tasks")
 }
 
@@ -1241,6 +1278,8 @@ enum QuotationStatus {
   APPROVED
   REJECTED
   SENT
+  ACCEPTED
+  DECLINED
 }
 
 model QuotationTemplate {
@@ -1282,20 +1321,34 @@ model QuotationAttachmentPage {
 }
 
 model Product {
-  id           String   @id @default(uuid())
-  orgId        String
-  sku          String
-  name         String
-  category     String?
-  description  String?
-  specs        Json     @default("[]")
-  imageUrls    String[] @default([])
-  sellingPrice Float
-  purchaseCost Float?
-  currency     String   @default("AED")
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                String   @id @default(uuid())
+  orgId             String
+  sku               String
+  name              String
+  brand             String?
+  category          String?
+  condition         String   @default("NEW")
+  description       String?
+  modelNumber       String?  @map("model_number")
+  machineType       String?  @map("machine_type")
+  manufacturer      String?
+  originCountry     String?  @map("origin_country")
+  powerRequirement  String?  @map("power_requirement")
+  dimensions        String?
+  weightKg          Float?   @map("weight_kg")
+  warranty          String?
+  videoUrl          String?  @map("video_url")
+  specs             Json     @default("[]")
+  imageUrls         String[] @default([])
+  sellingPrice      Float
+  purchaseCost      Float?
+  stockQuantity     Int      @default(0) @map("stock_quantity")
+  minStock          Int      @default(0) @map("min_stock")
+  stockAvailability String   @default("IN_STOCK") @map("stock_availability")
+  currency          String   @default("AED")
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
@@ -1310,6 +1363,9 @@ model Quotation {
   quoteNumber     String
   contactId       String?
   customerCompany String?
+  customerTrn     String?         @map("customer_trn")
+  customerAddress String?         @map("customer_address")
+  paymentTerms    String?         @map("payment_terms")
   leadId          String?
   conversationId  String?
   createdById     String
@@ -1318,6 +1374,8 @@ model Quotation {
   subtotal                 Float           @default(0)
   discountPercent          Float           @default(0)
   discountAmount           Float           @default(0)
+  totalExclVat             Float           @default(0) @map("total_excl_vat")
+  vatAmount                Float           @default(0) @map("vat_amount")
   total                    Float           @default(0)
   totalCost                Float?
   profitMargin             Float?
@@ -1326,6 +1384,9 @@ model Quotation {
   approvedById             String?
   approvedAt               DateTime?
   approvalNote             String?
+  acceptedAt               DateTime?       @map("accepted_at")
+  declinedAt               DateTime?       @map("declined_at")
+  declineReason            String?         @map("decline_reason")
   validUntil               DateTime?
   notes           String?
   currentRevision   Int             @default(1)
@@ -1342,6 +1403,7 @@ model Quotation {
   lead            Lead?               @relation(fields: [leadId], references: [id], onDelete: SetNull)
   createdBy       User                @relation("QuotationCreator", fields: [createdById], references: [id])
   revisions       QuotationRevision[]
+  tasks           Task[]
 
   @@unique([orgId, quoteNumber])
   @@index([orgId, createdAt])
@@ -1359,6 +1421,8 @@ model QuotationRevision {
   subtotal        Float
   discountPercent Float
   discountAmount  Float
+  totalExclVat    Float    @default(0) @map("total_excl_vat")
+  vatAmount       Float    @default(0) @map("vat_amount")
   total           Float
   totalCost       Float?
   profitMargin    Float?

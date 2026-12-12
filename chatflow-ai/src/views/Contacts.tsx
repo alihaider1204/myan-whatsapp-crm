@@ -19,8 +19,44 @@ import {
 import { getErrorMessage } from '@/lib/api'
 import type { Contact, ImportResult } from '@/types/api'
 
-type Form = { phone: string; name: string; company: string; email: string; city: string; country: string; tags: string; notes: string; subscribed: boolean }
-const emptyForm: Form = { phone: '', name: '', company: '', email: '', city: '', country: '', tags: '', notes: '', subscribed: true }
+type Form = {
+  phone: string
+  name: string
+  company: string
+  email: string
+  city: string
+  country: string
+  trn: string
+  address: string
+  website: string
+  industry: string
+  customerType: string
+  customerCategory: string
+  creditTerms: string
+  paymentTerms: string
+  tags: string
+  notes: string
+  subscribed: boolean
+}
+const emptyForm: Form = {
+  phone: '',
+  name: '',
+  company: '',
+  email: '',
+  city: '',
+  country: '',
+  trn: '',
+  address: '',
+  website: '',
+  industry: '',
+  customerType: 'COMPANY',
+  customerCategory: '',
+  creditTerms: '',
+  paymentTerms: '',
+  tags: '',
+  notes: '',
+  subscribed: true,
+}
 
 // Muted palette; Badge tints these with a hex alpha, so they must stay hex
 const TAG_COLORS = ['#2563EB', '#7C3AED', '#0891B2', '#059669', '#D97706', '#DB2777', '#4F46E5', '#64748B']
@@ -306,6 +342,14 @@ function formFrom(contact: Contact): Form {
     email: contact.email || '',
     city: contact.city || '',
     country: contact.country || '',
+    trn: contact.trn || '',
+    address: contact.address || '',
+    website: contact.website || '',
+    industry: contact.industry || '',
+    customerType: contact.customerType || 'COMPANY',
+    customerCategory: contact.customerCategory || '',
+    creditTerms: contact.creditTerms || '',
+    paymentTerms: contact.paymentTerms || '',
     tags: (contact.tags || []).join(', '),
     notes: contact.notes || '',
     subscribed: contact.subscribed,
@@ -319,7 +363,7 @@ function ContactForm({ contact, onClose }: { contact: Contact | 'new'; onClose: 
   const [error, setError] = useState<string | null>(null)
   const isNew = contact === 'new'
 
-  const set = (k: keyof Form) => (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+  const set = (k: keyof Form) => (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const t = e.target
     setForm(f => ({ ...f, [k]: t instanceof HTMLInputElement && t.type === 'checkbox' ? t.checked : t.value }))
   }
@@ -333,6 +377,14 @@ function ContactForm({ contact, onClose }: { contact: Contact | 'new'; onClose: 
       email: form.email,
       city: form.city,
       country: form.country,
+      trn: form.trn.trim() || null,
+      address: form.address.trim() || null,
+      website: form.website.trim() || null,
+      industry: form.industry || null,
+      customerType: form.customerType || 'COMPANY',
+      customerCategory: form.customerCategory || null,
+      creditTerms: form.creditTerms || null,
+      paymentTerms: form.paymentTerms || null,
       notes: form.notes,
       tags: form.tags.split(',').map(t => t.trim()).filter(Boolean),
       subscribed: form.subscribed,
@@ -366,15 +418,74 @@ function ContactForm({ contact, onClose }: { contact: Contact | 'new'; onClose: 
     >
       <div onKeyDown={e => e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT' && submit()}>
         <ErrorText>{error}</ErrorText>
-        <Field label={`Phone number${phoneRequired ? ' *' : ''}`} hint="Include the country code, e.g. +44 7700 900123">
-          <input className="input" type="tel" value={form.phone} onChange={set('phone')} placeholder="+1 415 555 0100" autoFocus={isNew} />
-        </Field>
-        <Field label="Name"><input className="input" value={form.name} onChange={set('name')} maxLength={120} /></Field>
-        <Field label="Company Name"><input className="input" value={form.company} onChange={set('company')} maxLength={160} placeholder="e.g. Al-Noor Engineering LLC" /></Field>
-        <Field label="Email"><input className="input" type="email" value={form.email} onChange={set('email')} /></Field>
+        <div className="form-row">
+          <Field label={`Phone number${phoneRequired ? ' *' : ''}`} hint="Include country code (+971 / +968 / +92)">
+            <input className="input" type="tel" value={form.phone} onChange={set('phone')} placeholder="+971 50 123 4567" autoFocus={isNew} />
+          </Field>
+          <Field label="Customer Type">
+            <select className="input" value={form.customerType} onChange={set('customerType')}>
+              <option value="COMPANY">Company</option>
+              <option value="INDIVIDUAL">Individual</option>
+            </select>
+          </Field>
+        </div>
+        <div className="form-row">
+          <Field label="Contact Name"><input className="input" value={form.name} onChange={set('name')} maxLength={120} /></Field>
+          <Field label="Company Name"><input className="input" value={form.company} onChange={set('company')} maxLength={160} placeholder="e.g. Al-Noor Engineering LLC" /></Field>
+        </div>
+        <div className="form-row">
+          <Field label="Email"><input className="input" type="email" value={form.email} onChange={set('email')} /></Field>
+          <Field label="Tax Registration # (TRN)"><input className="input" value={form.trn} onChange={set('trn')} placeholder="100456789000003" /></Field>
+        </div>
+        <div className="form-row">
+          <Field label="Customer Category">
+            <select className="input" value={form.customerCategory} onChange={set('customerCategory')}>
+              <option value="">Select category…</option>
+              <option value="END_USER">End User</option>
+              <option value="DEALER">Dealer</option>
+              <option value="DISTRIBUTOR">Distributor</option>
+            </select>
+          </Field>
+          <Field label="Industry">
+            <select className="input" value={form.industry} onChange={set('industry')}>
+              <option value="">Select industry…</option>
+              <option value="Woodworking">Woodworking</option>
+              <option value="Furniture">Furniture</option>
+              <option value="Construction">Construction</option>
+              <option value="Interiors">Interiors</option>
+              <option value="Trading">Trading</option>
+              <option value="Manufacturing">Manufacturing</option>
+              <option value="Other">Other</option>
+            </select>
+          </Field>
+        </div>
+        <div className="form-row">
+          <Field label="Credit Terms">
+            <select className="input" value={form.creditTerms} onChange={set('creditTerms')}>
+              <option value="">Default / None</option>
+              <option value="Cash">Cash</option>
+              <option value="15 Days">15 Days</option>
+              <option value="30 Days">30 Days</option>
+              <option value="60 Days">60 Days</option>
+            </select>
+          </Field>
+          <Field label="Payment Terms">
+            <select className="input" value={form.paymentTerms} onChange={set('paymentTerms')}>
+              <option value="">Default / None</option>
+              <option value="Advance">100% Advance</option>
+              <option value="50% Advance, 50% On Delivery">50% Advance, 50% On Delivery</option>
+              <option value="On Delivery">On Delivery</option>
+              <option value="Credit">Credit</option>
+            </select>
+          </Field>
+        </div>
         <div className="form-row">
           <Field label="City"><input className="input" value={form.city} onChange={set('city')} /></Field>
           <Field label="Country"><input className="input" value={form.country} onChange={set('country')} /></Field>
+        </div>
+        <div className="form-row">
+          <Field label="Address"><input className="input" value={form.address} onChange={set('address')} placeholder="Street / Industrial Area" /></Field>
+          <Field label="Website"><input className="input" value={form.website} onChange={set('website')} placeholder="https://company.com" /></Field>
         </div>
         <Field label="Tags" hint="Comma separated"><input className="input" value={form.tags} onChange={set('tags')} placeholder="vip, newsletter" /></Field>
         <Field label="Notes"><textarea className="input" value={form.notes} onChange={set('notes')} rows={3} /></Field>
@@ -530,7 +641,15 @@ function ContactDrawer({
             <>
             {[
               ['Company', c.company || '—'],
+              ['Customer Type', c.customerType === 'INDIVIDUAL' ? 'Individual' : 'Company'],
+              ['Category', c.customerCategory ? c.customerCategory.replace(/_/g, ' ') : '—'],
+              ['Industry', c.industry || '—'],
+              ['TRN', c.trn || '—'],
+              ['Credit Terms', c.creditTerms || '—'],
+              ['Payment Terms', c.paymentTerms || '—'],
               ['Email', c.email || '—'],
+              ['Website', c.website || '—'],
+              ['Address', c.address || '—'],
               ['Location', [c.city, c.country].filter(Boolean).join(', ') || '—'],
               ['Marketing', c.subscribed ? 'Subscribed' : 'Opted out'],
               ['Last seen', c.lastSeenAt ? formatDateTime(c.lastSeenAt) : '—'],

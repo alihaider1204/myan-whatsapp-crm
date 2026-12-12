@@ -1,8 +1,9 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { UserPlus, Trash2, Mail, Crown, Shuffle, Plus, Users } from 'lucide-react'
+import { UserPlus, Trash2, Mail, Crown, Shuffle, Plus, Users, ShieldCheck, SlidersHorizontal, Check, Minus } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import {
   useMembers, useInviteMember, useRemoveMember, useUpdateMemberRole, useResendInvite, useTransferOwnership,
@@ -11,31 +12,43 @@ import { useSubscription } from '@/hooks/useBilling'
 import { useAuthStore, hasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
 import { Avatar, Button, Badge, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatDate } from '@/components/ui'
-import type { AssignmentRule, Member, Paginated, Role, SlaTransferLog } from '@/types/api'
+import type { AssignmentRule, Member, Paginated, PermissionsMatrix, Role, SlaTransferLog } from '@/types/api'
 
 const ROLE_INFO: Record<Role, string> = {
-  OWNER: 'Full access including billing and ownership',
-  ADMIN: 'Manage team, channels, integrations and settings',
-  MANAGER: 'Run campaigns, templates, chatbots and automations',
-  AGENT: 'Handle conversations, contacts and CRM',
+  OWNER: 'Full access including billing, All-Companies rollup, cost/profit & ownership',
+  ADMIN: 'Manage team, tax/bank settings, cost/profit, integrations and audit logs',
+  MANAGER: 'Manage leads, products, discount approvals, campaigns and automations',
+  AGENT: 'Handle assigned conversations, contacts, quotations and follow-up tasks',
 }
 const LEVEL: Record<string, number> = { OWNER: 4, ADMIN: 3, MANAGER: 2, AGENT: 1 }
 const ROLES = Object.keys(ROLE_INFO) as Role[]
 const PRESENCE_COLOR: Record<string, string> = { ONLINE: '#16A34A', BUSY: '#D97706', AWAY: '#94A3B8', OFFLINE: '#CBD5E1' }
 
 export default function Teams() {
-  const [tab, setTab] = useState<'members' | 'assignment'>('members')
+  const router = useRouter()
+  const params = useSearchParams()
+  const qTab = params.get('tab')
+  const [tab, setTab] = useState<'members' | 'assignment' | 'security'>(
+    qTab === 'assignment' ? 'assignment' : qTab === 'security' ? 'security' : 'members',
+  )
+  const switchTab = (next: 'members' | 'assignment' | 'security') => {
+    setTab(next)
+    router.replace(next === 'members' ? '/teams' : `/teams?tab=${next}`, { scroll: false })
+  }
   return (
     <div className="page">
       <PageHeader
-        title="Team"
-        subtitle="Invite teammates, manage roles and control how conversations are assigned"
+        title="Team, Discount Rules & Security"
+        subtitle="Manage teammates, per-user cost/margin permissions, salesman discount limits, auto-assignment, and role security matrix"
       />
       <div role="tablist" className="tabs-line" style={{ marginBottom: 20 }}>
-        <button type="button" role="tab" className="tab-line" aria-selected={tab === 'members'} onClick={() => setTab('members')}><Users size={14} /> Members</button>
-        <button type="button" role="tab" className="tab-line" aria-selected={tab === 'assignment'} onClick={() => setTab('assignment')}><Shuffle size={14} /> Auto-assignment</button>
+        <button type="button" role="tab" className="tab-line" aria-selected={tab === 'members'} onClick={() => switchTab('members')}><Users size={14} /> Members &amp; Discount Rules</button>
+        <button type="button" role="tab" className="tab-line" aria-selected={tab === 'assignment'} onClick={() => switchTab('assignment')}><Shuffle size={14} /> Auto-assignment</button>
+        <button type="button" role="tab" className="tab-line" aria-selected={tab === 'security'} onClick={() => switchTab('security')}><ShieldCheck size={14} /> Security &amp; Permissions</button>
       </div>
-      {tab === 'members' ? <Members /> : <AssignmentRules />}
+      {tab === 'members' && <Members />}
+      {tab === 'assignment' && <AssignmentRules />}
+      {tab === 'security' && <SecurityMatrixTab />}
     </div>
   )
 }
@@ -51,6 +64,7 @@ function Members() {
   const resend = useResendInvite()
   const transfer = useTransferOwnership()
   const [inviteOpen, setInviteOpen] = useState(false)
+  const [permTarget, setPermTarget] = useState<Member | null>(null)
 
   const list = members || []
   const seats = billing?.usage?.members
@@ -142,6 +156,14 @@ function Members() {
                       {isAdmin && (
                         <td>
                           <div className="table-actions" style={{ alignItems: 'center' }}>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => setPermTarget(m)}
+                              title="Configure discount rules & per-user cost/margin permissions"
+                            >
+                              <SlidersHorizontal size={12} /> <span className="hide-mobile">Rules</span>
+                            </Button>
                             {invited && isAdmin && (
                               <Button size="sm" onClick={() => resend.mutate(m.id, { onSuccess: d => toast.success(d?.message || 'Invitation sent') })} loading={resend.isPending && resend.variables === m.id}>
                                 <Mail size={13} /> Resend
@@ -193,7 +215,178 @@ function Members() {
         </div>
       )}
       <InviteModal open={inviteOpen} onClose={() => setInviteOpen(false)} roles={grantable} />
+      {permTarget && <MemberPermissionsModal member={permTarget} onClose={() => setPermTarget(null)} />}
     </>
+  )
+}
+
+function MemberPermissionsModal({ member, onClose }: { member: Member; onClose: () => void }) {
+  const qc = useQueryClient()
+  const toTri = (v?: boolean | null) => (v === true ? 'true' : v === false ? 'false' : 'default')
+  const [maxDiscountPercent, setMaxDiscountPercent] = useState(String(member.maxDiscountPercent ?? 5))
+  const [maxDiscountAmount, setMaxDiscountAmount] = useState(member.maxDiscountAmount != null ? String(member.maxDiscountAmount) : '')
+  const [approvalRequiredAbovePercent, setApprovalRequiredAbovePercent] = useState(
+    member.approvalRequiredAbovePercent != null ? String(member.approvalRequiredAbovePercent) : '',
+  )
+  const [approverLevel, setApproverLevel] = useState(member.approverLevel || 'OWNER')
+  const [employeeCode, setEmployeeCode] = useState(member.employeeCode || '')
+  const [branch, setBranch] = useState(member.branch || '')
+  const [canViewCostPrice, setCanViewCostPrice] = useState(toTri(member.canViewCostPrice))
+  const [canViewProfitMargin, setCanViewProfitMargin] = useState(toTri(member.canViewProfitMargin))
+  const [canDeleteRecords, setCanDeleteRecords] = useState(toTri(member.canDeleteRecords))
+  const [error, setError] = useState<string | null>(null)
+
+  const save = useMutation({
+    mutationFn: () =>
+      api
+        .patch(`/orgs/me/members/${member.id}/permissions`, {
+          maxDiscountPercent: Number(maxDiscountPercent || 0),
+          maxDiscountAmount: maxDiscountAmount.trim() !== '' ? Number(maxDiscountAmount) : null,
+          approvalRequiredAbovePercent: approvalRequiredAbovePercent.trim() !== '' ? Number(approvalRequiredAbovePercent) : null,
+          approverLevel,
+          employeeCode: employeeCode.trim() || null,
+          branch: branch.trim() || null,
+          canViewCostPrice,
+          canViewProfitMargin,
+          canDeleteRecords,
+        })
+        .then(r => r.data),
+    onSuccess: () => {
+      toast.success('Member rules & permissions updated')
+      qc.invalidateQueries({ queryKey: ['members'] })
+      qc.invalidateQueries({ queryKey: ['org'] })
+      onClose()
+    },
+    onError: e => setError(getErrorMessage(e)),
+  })
+
+  const name = `${member.user.firstName} ${member.user.lastName}`.trim() || member.user.email
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Discount Rules & Permissions — ${name}`}
+      description="Override cost/profit visibility, delete rights, and quotation discount approval thresholds for this team member."
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>Save rules</Button>
+        </>
+      }
+    >
+      <ErrorText>{error}</ErrorText>
+      <div className="form-row">
+        <Field label="Employee code"><input className="input" value={employeeCode} onChange={e => setEmployeeCode(e.target.value)} placeholder="EMP-001" /></Field>
+        <Field label="Branch"><input className="input" value={branch} onChange={e => setBranch(e.target.value)} placeholder="Dubai HQ / Sharjah" /></Field>
+      </div>
+      <div style={{ padding: 12, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--muted)', marginBottom: 12 }}>
+        <div className="text-xs" style={{ fontWeight: 700, marginBottom: 8 }}>Quotation Discount Rules</div>
+        <div className="form-row">
+          <Field label="Maximum Discount (%)">
+            <input className="input tabular" type="number" min={0} max={100} step={0.5} value={maxDiscountPercent} onChange={e => setMaxDiscountPercent(e.target.value)} />
+          </Field>
+          <Field label="Max Discount Amount (optional)">
+            <input className="input tabular" type="number" min={0} step="100" value={maxDiscountAmount} onChange={e => setMaxDiscountAmount(e.target.value)} placeholder="No cap" />
+          </Field>
+        </div>
+        <div className="form-row">
+          <Field label="Approval Required Above (%)" hint="Leave blank to use Max Discount %">
+            <input className="input tabular" type="number" min={0} max={100} step={0.5} value={approvalRequiredAbovePercent} onChange={e => setApprovalRequiredAbovePercent(e.target.value)} placeholder={maxDiscountPercent} />
+          </Field>
+          <Field label="Required Approver Level">
+            <select className="input" value={approverLevel} onChange={e => setApproverLevel(e.target.value)}>
+              <option value="OWNER">CEO / Owner</option>
+              <option value="ADMIN">Admin / Accounts</option>
+              <option value="MANAGER">Sales / Branch Manager</option>
+            </select>
+          </Field>
+        </div>
+      </div>
+      <div style={{ padding: 12, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--muted)' }}>
+        <div className="text-xs" style={{ fontWeight: 700, marginBottom: 8 }}>Per-User Permission Overrides</div>
+        <div className="form-row">
+          <Field label="View cost price (P.Price)">
+            <select className="input" value={canViewCostPrice} onChange={e => setCanViewCostPrice(e.target.value)}>
+              <option value="default">Role default</option>
+              <option value="true">Yes (Allow)</option>
+              <option value="false">No (Hide)</option>
+            </select>
+          </Field>
+          <Field label="View profit margin">
+            <select className="input" value={canViewProfitMargin} onChange={e => setCanViewProfitMargin(e.target.value)}>
+              <option value="default">Role default</option>
+              <option value="true">Yes (Allow)</option>
+              <option value="false">No (Hide)</option>
+            </select>
+          </Field>
+        </div>
+        <Field label="Delete records permission">
+          <select className="input" value={canDeleteRecords} onChange={e => setCanDeleteRecords(e.target.value)}>
+            <option value="default">Role default</option>
+            <option value="true">Yes (Allow)</option>
+            <option value="false">No (Deny)</option>
+          </select>
+        </Field>
+      </div>
+    </Modal>
+  )
+}
+
+function SecurityMatrixTab() {
+  const { data, isLoading } = useQuery({
+    queryKey: ['permissions-matrix'],
+    queryFn: () => api.get<PermissionsMatrix>('/orgs/me/permissions-matrix').then(r => r.data),
+  })
+  if (isLoading || !data) return <Loading />
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <div className="card" style={{ overflow: 'hidden' }}>
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Permission</th>
+                {data.roles.map(r => (
+                  <th key={r} style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{data.roleLabels[r] || r}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {data.rows.map(row => (
+                <tr key={row.key}>
+                  <td>
+                    <span style={{ fontWeight: 500 }}>{row.label}</span>
+                    {row.overridable && (
+                      <span style={{ marginLeft: 6 }}><Badge color="#4F46E5">Per-user override *</Badge></span>
+                    )}
+                  </td>
+                  {data.roles.map(r => (
+                    <td key={r} style={{ textAlign: 'center' }}>
+                      {row.roles[r] ? (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 22, height: 22, borderRadius: '50%', background: 'var(--primary-soft)', color: 'var(--primary)' }}>
+                          <Check size={13} />
+                        </span>
+                      ) : (
+                        <Minus size={14} style={{ color: 'var(--text-tertiary)', display: 'inline' }} />
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div className="callout">
+        <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 }}>Scoped Data Access &amp; Overrides</div>
+        <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 4 }}>
+          {data.scopingNotes.map(n => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      </div>
+    </div>
   )
 }
 

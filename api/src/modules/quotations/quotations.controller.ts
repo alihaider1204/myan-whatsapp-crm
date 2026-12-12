@@ -67,8 +67,9 @@ export class QuotationsController {
   // ── Product / Machine Catalog ─────────────────
 
   @Get('products')
-  listProducts(@OrgId() orgId: string, @Query() q: any, @CurrentUser() user: any) {
-    return this.quotations.listProducts(orgId, q, canViewCostAndMargin(user?.role))
+  async listProducts(@OrgId() orgId: string, @Query() q: any, @CurrentUser() user: any) {
+    const vis = await this.quotations.resolveVisibility(orgId, user?.id, user?.role)
+    return this.quotations.listProducts(orgId, q, vis.showCost, vis.showMargin)
   }
 
   @Get('products/import-template')
@@ -94,14 +95,16 @@ export class QuotationsController {
 
   @Post('products')
   @Roles('MANAGER')
-  createProduct(@OrgId() orgId: string, @Body() body: any, @CurrentUser() user: any) {
-    return this.quotations.createProduct(orgId, body, canViewCostAndMargin(user?.role))
+  async createProduct(@OrgId() orgId: string, @Body() body: any, @CurrentUser() user: any) {
+    const vis = await this.quotations.resolveVisibility(orgId, user?.id, user?.role)
+    return this.quotations.createProduct(orgId, body, vis.showCost)
   }
 
   @Patch('products/:id')
   @Roles('MANAGER')
-  updateProduct(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @Body() body: any, @CurrentUser() user: any) {
-    return this.quotations.updateProduct(orgId, id, body, canViewCostAndMargin(user?.role))
+  async updateProduct(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @Body() body: any, @CurrentUser() user: any) {
+    const vis = await this.quotations.resolveVisibility(orgId, user?.id, user?.role)
+    return this.quotations.updateProduct(orgId, id, body, vis.showCost)
   }
 
   @Delete('products/:id')
@@ -115,33 +118,43 @@ export class QuotationsController {
   @Get('approvals')
   @Roles('OWNER')
   listApprovals(@OrgId() orgId: string, @Query() q: any, @CurrentUser() user: any) {
-    return this.quotations.listApprovals(orgId, user.id, q)
+    return this.quotations.listApprovals(orgId, user.id, q, user?.role)
   }
 
   @Get()
-  list(@OrgId() orgId: string, @Query() q: any, @CurrentUser() user: any) {
-    return this.quotations.list(orgId, q, canViewCostAndMargin(user?.role), agentScopeUserId(user))
+  async list(@OrgId() orgId: string, @Query() q: any, @CurrentUser() user: any) {
+    const vis = await this.quotations.resolveVisibility(orgId, user?.id, user?.role)
+    return this.quotations.list(orgId, q, vis.showCost, agentScopeUserId(user), vis.showMargin)
   }
 
   @Get(':id')
-  findOne(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: any) {
-    return this.quotations.findOne(orgId, id, canViewCostAndMargin(user?.role), agentScopeUserId(user))
+  async findOne(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: any) {
+    const vis = await this.quotations.resolveVisibility(orgId, user?.id, user?.role)
+    return this.quotations.findOne(orgId, id, vis.showCost, agentScopeUserId(user), vis.showMargin)
   }
 
   @Post()
-  create(@OrgId() orgId: string, @Body() body: any, @CurrentUser() user: any) {
-    return this.quotations.create(orgId, body, user.id, canViewCostAndMargin(user?.role), agentScopeUserId(user))
+  async create(@OrgId() orgId: string, @Body() body: any, @CurrentUser() user: any) {
+    const vis = await this.quotations.resolveVisibility(orgId, user?.id, user?.role)
+    return this.quotations.create(orgId, body, user.id, vis.showCost, agentScopeUserId(user), vis.showMargin)
   }
 
   @Post(':id/revisions')
-  revise(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @Body() body: any, @CurrentUser() user: any) {
-    return this.quotations.revise(orgId, id, body, user.id, canViewCostAndMargin(user?.role), agentScopeUserId(user))
+  async revise(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @Body() body: any, @CurrentUser() user: any) {
+    const vis = await this.quotations.resolveVisibility(orgId, user?.id, user?.role)
+    return this.quotations.revise(orgId, id, body, user.id, vis.showCost, agentScopeUserId(user), vis.showMargin)
+  }
+
+  @Post(':id/status')
+  async updateStatus(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @Body() body: any, @CurrentUser() user: any) {
+    const vis = await this.quotations.resolveVisibility(orgId, user?.id, user?.role)
+    return this.quotations.updateStatus(orgId, id, body, agentScopeUserId(user), vis.showCost, vis.showMargin)
   }
 
   @Post(':id/approve')
   @Roles('OWNER')
   approve(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @Body() body: any, @CurrentUser() user: any) {
-    return this.quotations.decideApproval(orgId, id, body, user.id)
+    return this.quotations.decideApproval(orgId, id, body, user.id, user?.role)
   }
 
   @Get(':id/pdf')
@@ -149,11 +162,13 @@ export class QuotationsController {
     @OrgId() orgId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Query('rev') rev: string | undefined,
+    @Query('mode') mode: string | undefined,
     @CurrentUser() user: any,
     @Res() res: Response,
   ) {
     const revNum = rev ? Number(rev) : undefined
-    const { buffer, fileName } = await this.quotations.getPdfBuffer(orgId, id, Number.isFinite(revNum) ? revNum : undefined, agentScopeUserId(user))
+    const pdfMode = mode === 'compact' ? 'compact' : 'brochure'
+    const { buffer, fileName } = await this.quotations.getPdfBuffer(orgId, id, Number.isFinite(revNum) ? revNum : undefined, agentScopeUserId(user), pdfMode)
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `inline; filename="${fileName}"`,

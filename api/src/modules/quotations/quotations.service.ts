@@ -34,26 +34,52 @@ export class QuotationsService {
 
   // ── Visibility sanitizers ────────────────────────────────────────
 
-  private sanitizeProduct<T extends Record<string, any>>(product: T, showCost: boolean) {
-    if (showCost) {
-      const margin =
-        product.purchaseCost != null && product.sellingPrice > 0
-          ? Number((((product.sellingPrice - product.purchaseCost) / product.sellingPrice) * 100).toFixed(2))
-          : null
-      return { ...product, profitMarginPercent: margin }
+  async resolveVisibility(orgId: string, userId?: string, role?: string | null): Promise<{ showCost: boolean; showMargin: boolean; canDelete: boolean }> {
+    const def = canViewCostAndMargin(role)
+    if (!userId || !this.prisma.membership?.findUnique) {
+      return { showCost: def, showMargin: def, canDelete: def }
     }
-    const { purchaseCost: _c, ...rest } = product
-    return rest
+    const m = await this.prisma.membership.findUnique({
+      where: { userId_orgId: { userId, orgId } },
+      select: { role: true, canViewCostPrice: true, canViewProfitMargin: true, canDeleteRecords: true },
+    })
+    const roleDef = canViewCostAndMargin(m?.role || role)
+    return {
+      showCost: m?.canViewCostPrice ?? roleDef,
+      showMargin: m?.canViewProfitMargin ?? roleDef,
+      canDelete: m?.canDeleteRecords ?? roleDef,
+    }
   }
 
-  private sanitizeQuotation<T extends Record<string, any>>(q: T, showCost: boolean) {
-    if (showCost) return q
-    const { totalCost: _tc, profitMargin: _pm, ...rest } = q
-    const out: Record<string, any> = { ...rest }
+  private sanitizeProduct<T extends Record<string, any>>(product: T, showCost: boolean, showMargin = showCost) {
+    const isLowStock = (product.minStock ?? 0) > 0 && (product.stockQuantity ?? 0) <= (product.minStock ?? 0)
+    const margin =
+      product.purchaseCost != null && product.sellingPrice > 0
+        ? Number((((product.sellingPrice - product.purchaseCost) / product.sellingPrice) * 100).toFixed(2))
+        : null
+    const base: Record<string, any> = { ...product, isLowStock }
+    if (!showCost) delete base.purchaseCost
+    if (showMargin) base.profitMarginPercent = margin
+    return base
+  }
+
+  private sanitizeQuotation<T extends Record<string, any>>(q: T, showCost: boolean, showMargin = showCost) {
+    const out: Record<string, any> = { ...q }
+    const baseExcl = Number(out.totalExclVat || out.total || 0)
+    if (showMargin && out.profitMargin != null && baseExcl > 0) {
+      out.marginPercent = Number(((Number(out.profitMargin) / baseExcl) * 100).toFixed(2))
+    }
+    if (!showCost) delete out.totalCost
+    if (!showMargin) {
+      delete out.profitMargin
+      delete out.marginPercent
+    }
     if (Array.isArray(out.revisions)) {
       out.revisions = out.revisions.map((r: any) => {
-        const { totalCost: _rtc, profitMargin: _rpm, ...revRest } = r
-        return revRest
+        const revOut: Record<string, any> = { ...r }
+        if (!showCost) delete revOut.totalCost
+        if (!showMargin) delete revOut.profitMargin
+        return revOut
       })
     }
     return out
@@ -64,10 +90,34 @@ export class QuotationsService {
   async getTemplate(orgId: string) {
     const [existing, org] = await Promise.all([
       this.prisma.quotationTemplate.findUnique({ where: { orgId } }),
-      this.prisma.organization.findUnique({ where: { id: orgId }, select: { name: true, website: true, currency: true } }),
+      this.prisma.organization.findUnique({
+        where: { id: orgId },
+        select: {
+          name: true,
+          website: true,
+          currency: true,
+          tradeLicenseNumber: true,
+          trn: true,
+          phone: true,
+          email: true,
+          address: true,
+          vatRate: true,
+          bankDetails: true,
+        },
+      }),
     ])
     const currency = org?.currency || 'AED'
-    if (existing) return { ...existing, currency }
+    const orgMeta = {
+      currency,
+      vatRate: org?.vatRate ?? 5,
+      tradeLicenseNumber: org?.tradeLicenseNumber ?? null,
+      trn: org?.trn ?? null,
+      companyPhone: org?.phone ?? null,
+      companyEmail: org?.email ?? null,
+      companyAddress: org?.address ?? null,
+      bankDetails: org?.bankDetails ?? null,
+    }
+    if (existing) return { ...existing, ...orgMeta }
     return {
       id: null,
       orgId,
@@ -82,7 +132,7 @@ export class QuotationsService {
       backCoverTitle: 'Thank You for Your Business',
       backCoverContact: org?.website || '',
       footerText: `${org?.name || 'Company'} · Commercial Quotation`,
-      currency,
+      ...orgMeta,
     }
   }
 
@@ -208,7 +258,7 @@ export class QuotationsService {
       .slice(0, 10)
   }
 
-  async listProducts(orgId: string, query: any, showCost: boolean) {
+  async listProducts(orgId: string, query: any, showCost: boolean, showMargin = showCost) {
     const fetchAll = query?.all === 'true'
     const { skip, take } = fetchAll ? { skip: 0, take: 2000 } : paginate(query)
     const where: Prisma.ProductWhereInput = { orgId }
@@ -219,14 +269,16 @@ export class QuotationsService {
       where.OR = [
         { name: { contains: s, mode: 'insensitive' } },
         { sku: { contains: s, mode: 'insensitive' } },
+        { brand: { contains: s, mode: 'insensitive' } },
         { category: { contains: s, mode: 'insensitive' } },
+        { modelNumber: { contains: s, mode: 'insensitive' } },
       ]
     }
     const [rows, total] = await Promise.all([
       this.prisma.product.findMany({ where, orderBy: [{ category: 'asc' }, { name: 'asc' }], skip, take }),
       this.prisma.product.count({ where }),
     ])
-    const sanitized = rows.map(r => this.sanitizeProduct(r, showCost))
+    const sanitized = rows.map(r => this.sanitizeProduct(r, showCost, showMargin))
     if (fetchAll) {
       return { data: sanitized, total, page: 1, limit: sanitized.length || 1, totalPages: 1 }
     }
@@ -354,6 +406,12 @@ export class QuotationsService {
     if (sellingPrice == null || sellingPrice <= 0) throw new BadRequestException('Selling price must be greater than 0')
     const purchaseCost = showCost ? optionalNumber(body?.purchaseCost) : undefined
     if (purchaseCost != null && purchaseCost < 0) throw new BadRequestException('Purchase cost cannot be negative')
+    const stockQuantity = Math.max(0, Math.floor(Number(body?.stockQuantity ?? 0) || 0))
+    const minStock = Math.max(0, Math.floor(Number(body?.minStock ?? 0) || 0))
+    const condition = ['NEW', 'USED'].includes(String(body?.condition || '').toUpperCase()) ? String(body.condition).toUpperCase() : 'NEW'
+    const stockAvailability = ['IN_STOCK', 'ON_ORDER', 'OUT_OF_STOCK'].includes(String(body?.stockAvailability || '').toUpperCase())
+      ? String(body.stockAvailability).toUpperCase()
+      : 'IN_STOCK'
     const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { currency: true } })
 
     const created = await this.prisma.product.create({
@@ -361,12 +419,26 @@ export class QuotationsService {
         orgId,
         sku,
         name: requiredString(body?.name, 'Name', 160),
+        brand: optionalString(body?.brand, 80) ?? null,
         category: optionalString(body?.category, 80) ?? null,
+        condition,
         description: optionalString(body?.description, 2000) ?? null,
+        modelNumber: optionalString(body?.modelNumber, 80) ?? null,
+        machineType: optionalString(body?.machineType, 40) ?? null,
+        manufacturer: optionalString(body?.manufacturer, 100) ?? null,
+        originCountry: optionalString(body?.originCountry, 80) ?? null,
+        powerRequirement: optionalString(body?.powerRequirement, 120) ?? null,
+        dimensions: optionalString(body?.dimensions, 120) ?? null,
+        weightKg: optionalNumber(body?.weightKg) ?? null,
+        warranty: optionalString(body?.warranty, 160) ?? null,
+        videoUrl: optionalString(body?.videoUrl, 500) ?? null,
         specs: this.parseSpecs(body?.specs),
         imageUrls: this.parseImages(body?.imageUrls),
         sellingPrice,
         ...(purchaseCost !== undefined ? { purchaseCost } : {}),
+        stockQuantity,
+        minStock,
+        stockAvailability,
         currency: optionalString(body?.currency, 10) || org?.currency || 'AED',
         isActive: body?.isActive !== false,
       },
@@ -387,8 +459,26 @@ export class QuotationsService {
       data.sku = sku
     }
     if (body?.name !== undefined) data.name = requiredString(body.name, 'Name', 160)
+    if (body?.brand !== undefined) data.brand = optionalString(body.brand, 80) ?? null
     if (body?.category !== undefined) data.category = optionalString(body.category, 80) ?? null
+    if (body?.condition !== undefined && ['NEW', 'USED'].includes(String(body.condition).toUpperCase())) {
+      data.condition = String(body.condition).toUpperCase()
+    }
     if (body?.description !== undefined) data.description = optionalString(body.description, 2000) ?? null
+    if (body?.modelNumber !== undefined) data.modelNumber = optionalString(body.modelNumber, 80) ?? null
+    if (body?.machineType !== undefined) data.machineType = optionalString(body.machineType, 40) ?? null
+    if (body?.manufacturer !== undefined) data.manufacturer = optionalString(body.manufacturer, 100) ?? null
+    if (body?.originCountry !== undefined) data.originCountry = optionalString(body.originCountry, 80) ?? null
+    if (body?.powerRequirement !== undefined) data.powerRequirement = optionalString(body.powerRequirement, 120) ?? null
+    if (body?.dimensions !== undefined) data.dimensions = optionalString(body.dimensions, 120) ?? null
+    if (body?.weightKg !== undefined) data.weightKg = optionalNumber(body.weightKg) ?? null
+    if (body?.warranty !== undefined) data.warranty = optionalString(body.warranty, 160) ?? null
+    if (body?.videoUrl !== undefined) data.videoUrl = optionalString(body.videoUrl, 500) ?? null
+    if (body?.stockQuantity !== undefined) data.stockQuantity = Math.max(0, Math.floor(Number(body.stockQuantity) || 0))
+    if (body?.minStock !== undefined) data.minStock = Math.max(0, Math.floor(Number(body.minStock) || 0))
+    if (body?.stockAvailability !== undefined && ['IN_STOCK', 'ON_ORDER', 'OUT_OF_STOCK'].includes(String(body.stockAvailability).toUpperCase())) {
+      data.stockAvailability = String(body.stockAvailability).toUpperCase()
+    }
     if (body?.specs !== undefined) data.specs = this.parseSpecs(body.specs)
     if (body?.imageUrls !== undefined) data.imageUrls = this.parseImages(body.imageUrls)
     if (body?.sellingPrice !== undefined) {
@@ -416,7 +506,7 @@ export class QuotationsService {
 
   // ── Quotations & Revisions ───────────────────────────────────────
 
-  private async resolveItems(orgId: string, rawItems: unknown) {
+  private async resolveItems(orgId: string, rawItems: unknown, defaultVatRate = 0) {
     if (!Array.isArray(rawItems) || !rawItems.length) throw new BadRequestException('Add at least one item to the quotation')
     if (rawItems.length > 50) throw new BadRequestException('Maximum 50 items per quotation')
 
@@ -427,6 +517,7 @@ export class QuotationsService {
     const byId = new Map(products.map(p => [p.id, p]))
 
     let subtotal = 0
+    let rawVatSum = 0
     let totalCost = 0
     let hasCost = false
     const items: QuotationPdfItem[] = []
@@ -439,8 +530,13 @@ export class QuotationsService {
       const unitPrice = raw?.unitPrice !== undefined && raw?.unitPrice !== '' ? Number(raw.unitPrice) : product?.sellingPrice
       if (unitPrice == null || !Number.isFinite(unitPrice) || unitPrice <= 0) throw new BadRequestException('Unit price must be greater than 0')
 
+      const vatRateRaw = raw?.vatRate !== undefined && raw?.vatRate !== '' ? Number(raw.vatRate) : defaultVatRate
+      const vatRate = Number.isFinite(vatRateRaw) && vatRateRaw >= 0 && vatRateRaw <= 100 ? Number(vatRateRaw.toFixed(2)) : 0
       const lineTotal = Number((quantity * unitPrice).toFixed(2))
+      const lineVat = Number(((lineTotal * vatRate) / 100).toFixed(2))
+      const netAmount = Number((lineTotal + lineVat).toFixed(2))
       subtotal += lineTotal
+      rawVatSum += lineVat
       if (product?.purchaseCost != null) {
         hasCost = true
         totalCost += Number((quantity * product.purchaseCost).toFixed(2))
@@ -457,25 +553,32 @@ export class QuotationsService {
         quantity,
         unitPrice,
         lineTotal,
+        vatRate,
+        vatAmount: lineVat,
+        netAmount,
       })
     }
 
     return {
       items,
       subtotal: Number(subtotal.toFixed(2)),
+      rawVatSum: Number(rawVatSum.toFixed(2)),
       totalCost: hasCost ? Number(totalCost.toFixed(2)) : null,
     }
   }
 
-  private computeTotals(subtotal: number, discountPercentRaw: unknown, totalCost: number | null) {
+  private computeTotals(subtotal: number, discountPercentRaw: unknown, totalCost: number | null, rawVatSum = 0) {
     const discountPercent = Number(discountPercentRaw ?? 0)
     if (!Number.isFinite(discountPercent) || discountPercent < 0 || discountPercent > 100) {
       throw new BadRequestException('Discount percentage must be between 0 and 100')
     }
     const discountAmount = Number(((subtotal * discountPercent) / 100).toFixed(2))
-    const total = Number(Math.max(0, subtotal - discountAmount).toFixed(2))
-    const profitMargin = totalCost != null ? Number((total - totalCost).toFixed(2)) : null
-    return { discountPercent, discountAmount, total, profitMargin }
+    const totalExclVat = Number(Math.max(0, subtotal - discountAmount).toFixed(2))
+    // Apply discount proportionally to taxable VAT amount
+    const vatAmount = subtotal > 0 ? Number((rawVatSum * (1 - discountPercent / 100)).toFixed(2)) : 0
+    const total = Number((totalExclVat + vatAmount).toFixed(2))
+    const profitMargin = totalCost != null ? Number((totalExclVat - totalCost).toFixed(2)) : null
+    return { discountPercent, discountAmount, totalExclVat, vatAmount, total, profitMargin }
   }
 
   private async nextQuoteNumber(orgId: string) {
@@ -505,6 +608,7 @@ export class QuotationsService {
     revisionNumber: number,
     items: QuotationPdfItem[],
     attachmentPages: QuotationPdfAttachmentPage[] = [],
+    mode: 'brochure' | 'compact' = 'brochure',
   ) {
     const [template, creator] = await Promise.all([
       this.getTemplate(orgId),
@@ -519,16 +623,27 @@ export class QuotationsService {
       subtotal: quotation.subtotal,
       discountPercent: quotation.discountPercent,
       discountAmount: quotation.discountAmount,
+      totalExclVat: quotation.totalExclVat,
+      vatAmount: quotation.vatAmount,
       total: quotation.total,
+      paymentTerms: quotation.paymentTerms || null,
       notes: quotation.notes,
+      mode,
       customer: quotation.contact
-        ? { ...quotation.contact, company: quotation.customerCompany || quotation.contact.company || null }
+        ? {
+            ...quotation.contact,
+            company: quotation.customerCompany || quotation.contact.company || null,
+            trn: quotation.customerTrn || quotation.contact.trn || null,
+            address: quotation.customerAddress || quotation.contact.address || null,
+          }
         : quotation.customerCompany || quotation.customerName || quotation.customerEmail || quotation.customerPhone
           ? {
               name: quotation.customerName || null,
               company: quotation.customerCompany || null,
               email: quotation.customerEmail || null,
               phone: quotation.customerPhone || null,
+              trn: quotation.customerTrn || null,
+              address: quotation.customerAddress || null,
             }
           : null,
       preparedBy: creator ? `${creator.firstName} ${creator.lastName}`.trim() : null,
@@ -536,16 +651,20 @@ export class QuotationsService {
       items,
       attachmentPages,
     })
-    const fileName = `${quotation.quoteNumber}-Rev${revisionNumber}.pdf`
+    const suffix = mode === 'compact' ? '-1Page' : ''
+    const fileName = `${quotation.quoteNumber}-Rev${revisionNumber}${suffix}.pdf`
+    if (mode === 'compact') {
+      return { buffer, storageKey: '', url: '', fileName }
+    }
     const stored = await this.media.store(orgId, buffer, 'application/pdf', fileName)
     return { buffer, storageKey: stored.key, url: stored.url, fileName }
   }
 
-  async list(orgId: string, query: any, showCost: boolean, scopedAgentId?: string) {
+  async list(orgId: string, query: any, showCost: boolean, scopedAgentId?: string, showMargin = showCost) {
     const { skip, take } = paginate(query)
     const where: Prisma.QuotationWhereInput = { orgId, ...(scopedAgentId ? { createdById: scopedAgentId } : {}) }
     if (query.status) {
-      const allowed = new Set(['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'SENT', 'ACCEPTED', 'EXPIRED'])
+      const allowed = new Set(['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'SENT', 'ACCEPTED', 'DECLINED'])
       const st = String(query.status).toUpperCase()
       if (allowed.has(st)) where.status = st as any
       else return buildPaginatedResult([], 0, query)
@@ -564,7 +683,7 @@ export class QuotationsService {
       this.prisma.quotation.findMany({
         where,
         include: {
-          contact: { select: { id: true, name: true, company: true, phone: true, email: true } },
+          contact: { select: { id: true, name: true, company: true, phone: true, email: true, trn: true, address: true } },
           lead: { select: { id: true, title: true } },
           createdBy: { select: { id: true, firstName: true, lastName: true } },
         },
@@ -574,41 +693,54 @@ export class QuotationsService {
       }),
       this.prisma.quotation.count({ where }),
     ])
-    return buildPaginatedResult(rows.map(r => this.sanitizeQuotation(r, showCost)), total, query)
+    return buildPaginatedResult(rows.map(r => this.sanitizeQuotation(r, showCost, showMargin)), total, query)
   }
 
-  async findOne(orgId: string, id: string, showCost: boolean, scopedAgentId?: string) {
+  async findOne(orgId: string, id: string, showCost: boolean, scopedAgentId?: string, showMargin = showCost) {
     const q = await this.prisma.quotation.findFirst({
       where: { id, orgId, ...(scopedAgentId ? { createdById: scopedAgentId } : {}) },
       include: {
-        contact: { select: { id: true, name: true, company: true, phone: true, email: true, city: true, country: true } },
+        contact: { select: { id: true, name: true, company: true, phone: true, email: true, trn: true, address: true, city: true, country: true } },
         lead: { select: { id: true, title: true } },
         createdBy: { select: { id: true, firstName: true, lastName: true } },
         revisions: { orderBy: { revisionNumber: 'desc' } },
       },
     })
     if (!q) throw new NotFoundException('Quotation not found')
-    return this.sanitizeQuotation(q, showCost)
+    return this.sanitizeQuotation(q, showCost, showMargin)
   }
 
-  private async resolveApprovalState(orgId: string, userId: string, discountPercent: number) {
-    if (discountPercent <= 0) {
-      return { requiresApproval: false, status: 'DRAFT' as const, maxDiscountPercent: 100 }
+  private async resolveApprovalState(orgId: string, userId: string, discountPercent: number, discountAmount = 0) {
+    if (discountPercent <= 0 && discountAmount <= 0) {
+      return { requiresApproval: false, status: 'DRAFT' as const, maxDiscountPercent: 100, approverLevel: 'OWNER' }
     }
     const member = this.prisma.membership?.findUnique
       ? await this.prisma.membership.findUnique({
           where: { userId_orgId: { userId, orgId } },
-          select: { role: true, maxDiscountPercent: true },
+          select: { role: true, maxDiscountPercent: true, maxDiscountAmount: true, approvalRequiredAbovePercent: true, approverLevel: true },
         })
       : null
     if (!member || member.role === 'OWNER' || member.role === 'ADMIN') {
-      return { requiresApproval: false, status: 'DRAFT' as const, maxDiscountPercent: 100 }
+      return { requiresApproval: false, status: 'DRAFT' as const, maxDiscountPercent: 100, approverLevel: 'OWNER' }
     }
-    const limit = typeof member.maxDiscountPercent === 'number' ? member.maxDiscountPercent : 5
-    if (discountPercent > limit) {
-      return { requiresApproval: true, status: 'PENDING_APPROVAL' as const, maxDiscountPercent: limit }
+    const pctLimit =
+      typeof member.approvalRequiredAbovePercent === 'number'
+        ? member.approvalRequiredAbovePercent
+        : typeof member.maxDiscountPercent === 'number'
+          ? member.maxDiscountPercent
+          : 5
+    const maxPct = typeof member.maxDiscountPercent === 'number' ? member.maxDiscountPercent : 5
+    const effectivePctLimit = Math.min(pctLimit, maxPct)
+    const exceedsAmount = typeof member.maxDiscountAmount === 'number' && member.maxDiscountAmount > 0 && discountAmount > member.maxDiscountAmount
+    if (discountPercent > effectivePctLimit || exceedsAmount) {
+      return {
+        requiresApproval: true,
+        status: 'PENDING_APPROVAL' as const,
+        maxDiscountPercent: effectivePctLimit,
+        approverLevel: member.approverLevel || 'OWNER',
+      }
     }
-    return { requiresApproval: false, status: 'DRAFT' as const, maxDiscountPercent: limit }
+    return { requiresApproval: false, status: 'DRAFT' as const, maxDiscountPercent: effectivePctLimit, approverLevel: member.approverLevel || 'OWNER' }
   }
 
   private async notifyCeoForApproval(orgId: string, quote: { id: string; quoteNumber: string; discountPercent: number; total: number; currency: string; createdById: string }, maxLimit: number) {
@@ -636,11 +768,17 @@ export class QuotationsService {
     }
   }
 
-  async create(orgId: string, body: any, userId: string, showCost: boolean, scopedAgentId?: string) {
-    const { items, subtotal, totalCost } = await this.resolveItems(orgId, body?.items)
-    const { discountPercent, discountAmount, total, profitMargin } = this.computeTotals(subtotal, body?.discountPercent, totalCost)
-    const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { currency: true } })
-    const approval = await this.resolveApprovalState(orgId, userId, discountPercent)
+  async create(orgId: string, body: any, userId: string, showCost: boolean, scopedAgentId?: string, showMargin = showCost) {
+    const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { currency: true, vatRate: true } })
+    const defaultVat = body?.applyVat === true ? Number(org?.vatRate ?? 5) : 0
+    const { items, subtotal, rawVatSum, totalCost } = await this.resolveItems(orgId, body?.items, defaultVat)
+    const { discountPercent, discountAmount, totalExclVat, vatAmount, total, profitMargin } = this.computeTotals(
+      subtotal,
+      body?.discountPercent,
+      totalCost,
+      rawVatSum,
+    )
+    const approval = await this.resolveApprovalState(orgId, userId, discountPercent, discountAmount)
 
     let contact: any = null
     if (body?.contactId) {
@@ -660,11 +798,16 @@ export class QuotationsService {
     const customerName = optionalString(body?.customerName, 120) || contact?.name || null
     const customerEmail = optionalString(body?.customerEmail, 254) || contact?.email || null
     const customerPhone = optionalString(body?.customerPhone, 40) || contact?.phone || null
+    const customerTrn = optionalString(body?.customerTrn, 80) || contact?.trn || null
+    const customerAddress = optionalString(body?.customerAddress, 500) || contact?.address || null
+    const paymentTerms = optionalString(body?.paymentTerms, 240) ?? null
     if (contact && this.prisma.contact?.update) {
       const contactPatch: Record<string, any> = {}
       if (customerCompany && customerCompany !== contact.company) contactPatch.company = customerCompany
       if (customerName && customerName !== contact.name) contactPatch.name = customerName
       if (customerEmail && customerEmail !== contact.email) contactPatch.email = customerEmail.toLowerCase()
+      if (customerTrn && customerTrn !== contact.trn) contactPatch.trn = customerTrn
+      if (customerAddress && customerAddress !== contact.address) contactPatch.address = customerAddress
       if (Object.keys(contactPatch).length > 0) {
         contact = await this.prisma.contact.update({ where: { id: contact.id }, data: contactPatch })
       }
@@ -678,7 +821,28 @@ export class QuotationsService {
 
     const pdfResult = await this.generateAndStorePdf(
       orgId,
-      { quoteNumber, createdById: userId, createdAt: new Date(), validUntil, currency, subtotal, discountPercent, discountAmount, total, notes, contact, customerCompany, customerName, customerEmail, customerPhone },
+      {
+        quoteNumber,
+        createdById: userId,
+        createdAt: new Date(),
+        validUntil,
+        currency,
+        subtotal,
+        discountPercent,
+        discountAmount,
+        totalExclVat,
+        vatAmount,
+        total,
+        paymentTerms,
+        notes,
+        contact,
+        customerCompany,
+        customerName,
+        customerEmail,
+        customerPhone,
+        customerTrn,
+        customerAddress,
+      },
       1,
       items,
       attachmentPages,
@@ -690,6 +854,9 @@ export class QuotationsService {
         quoteNumber,
         contactId: contact?.id || null,
         customerCompany,
+        customerTrn,
+        customerAddress,
+        paymentTerms,
         leadId: optionalString(body?.leadId, 64) ?? null,
         conversationId: optionalString(body?.conversationId, 64) ?? null,
         createdById: userId,
@@ -698,6 +865,8 @@ export class QuotationsService {
         subtotal,
         discountPercent,
         discountAmount,
+        totalExclVat,
+        vatAmount,
         total,
         totalCost,
         profitMargin,
@@ -717,6 +886,8 @@ export class QuotationsService {
             subtotal,
             discountPercent,
             discountAmount,
+            totalExclVat,
+            vatAmount,
             total,
             totalCost,
             profitMargin,
@@ -729,34 +900,40 @@ export class QuotationsService {
         },
       },
       include: {
-        contact: { select: { id: true, name: true, phone: true, email: true } },
+        contact: { select: { id: true, name: true, phone: true, email: true, trn: true, address: true } },
         revisions: { orderBy: { revisionNumber: 'desc' } },
       },
     })
     if (approval.requiresApproval) {
       await this.notifyCeoForApproval(orgId, created, approval.maxDiscountPercent)
     }
-    return this.sanitizeQuotation(created, showCost)
+    return this.sanitizeQuotation(created, showCost, showMargin)
   }
 
   /** Creates a new revision of an existing quotation and regenerates the multi-page PDF. */
-  async revise(orgId: string, id: string, body: any, userId: string, showCost: boolean, scopedAgentId?: string) {
+  async revise(orgId: string, id: string, body: any, userId: string, showCost: boolean, scopedAgentId?: string, showMargin = showCost) {
     const existing = await this.prisma.quotation.findFirst({
       where: { id, orgId, ...(scopedAgentId ? { createdById: scopedAgentId } : {}) },
-      include: { contact: { select: { id: true, name: true, company: true, phone: true, email: true, city: true, country: true } } },
+      include: { contact: { select: { id: true, name: true, company: true, phone: true, email: true, trn: true, address: true, city: true, country: true } } },
     })
     if (!existing) throw new NotFoundException('Quotation not found')
 
-    const { items, subtotal, totalCost } = await this.resolveItems(orgId, body?.items ?? existing.items)
-    const { discountPercent, discountAmount, total, profitMargin } = this.computeTotals(
+    const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { vatRate: true } })
+    const defaultVat = body?.applyVat === true ? Number(org?.vatRate ?? 5) : 0
+    const { items, subtotal, rawVatSum, totalCost } = await this.resolveItems(orgId, body?.items ?? existing.items, defaultVat)
+    const { discountPercent, discountAmount, totalExclVat, vatAmount, total, profitMargin } = this.computeTotals(
       subtotal,
       body?.discountPercent !== undefined ? body.discountPercent : existing.discountPercent,
       totalCost,
+      rawVatSum,
     )
-    const approval = await this.resolveApprovalState(orgId, userId, discountPercent)
+    const approval = await this.resolveApprovalState(orgId, userId, discountPercent, discountAmount)
     const nextRev = existing.currentRevision + 1
     const currency = (optionalString(body?.currency, 10) || existing.currency || 'AED').toUpperCase()
     const customerCompany = optionalString(body?.customerCompany, 160) || existing.customerCompany || existing.contact?.company || null
+    const customerTrn = body?.customerTrn !== undefined ? (optionalString(body.customerTrn, 80) ?? null) : existing.customerTrn
+    const customerAddress = body?.customerAddress !== undefined ? (optionalString(body.customerAddress, 500) ?? null) : existing.customerAddress
+    const paymentTerms = body?.paymentTerms !== undefined ? (optionalString(body.paymentTerms, 240) ?? null) : existing.paymentTerms
     const validUntil = body?.validUntil !== undefined ? (optionalDate(body.validUntil) ?? null) : existing.validUntil
     const notes = body?.notes !== undefined ? (optionalString(body.notes, 5000) ?? null) : existing.notes
     const rawPageIds = body?.attachmentPageIds !== undefined ? body.attachmentPageIds : existing.attachmentPageIds
@@ -764,7 +941,7 @@ export class QuotationsService {
 
     const pdfResult = await this.generateAndStorePdf(
       orgId,
-      { ...existing, currency, customerCompany, validUntil, subtotal, discountPercent, discountAmount, total, notes },
+      { ...existing, currency, customerCompany, customerTrn, customerAddress, paymentTerms, validUntil, subtotal, discountPercent, discountAmount, totalExclVat, vatAmount, total, notes },
       nextRev,
       items,
       attachmentPages,
@@ -776,9 +953,14 @@ export class QuotationsService {
         status: approval.requiresApproval ? 'PENDING_APPROVAL' : 'DRAFT',
         currency,
         customerCompany,
+        customerTrn,
+        customerAddress,
+        paymentTerms,
         subtotal,
         discountPercent,
         discountAmount,
+        totalExclVat,
+        vatAmount,
         total,
         totalCost,
         profitMargin,
@@ -802,6 +984,8 @@ export class QuotationsService {
             subtotal,
             discountPercent,
             discountAmount,
+            totalExclVat,
+            vatAmount,
             total,
             totalCost,
             profitMargin,
@@ -814,23 +998,63 @@ export class QuotationsService {
         },
       },
       include: {
-        contact: { select: { id: true, name: true, phone: true, email: true } },
+        contact: { select: { id: true, name: true, phone: true, email: true, trn: true, address: true } },
         revisions: { orderBy: { revisionNumber: 'desc' } },
       },
     })
     if (approval.requiresApproval) {
       await this.notifyCeoForApproval(orgId, updated, approval.maxDiscountPercent)
     }
-    return this.sanitizeQuotation(updated, showCost)
+    return this.sanitizeQuotation(updated, showCost, showMargin)
   }
 
-  /** Lists pending discount approval requests for the CEO (single company or all owned companies with scope=all). */
-  async listApprovals(orgId: string, ceoUserId: string, query: any) {
+  /** Updates quotation lifecycle status: SENT, ACCEPTED, or DECLINED. */
+  async updateStatus(orgId: string, id: string, body: any, scopedAgentId?: string, showCost = false, showMargin = false) {
+    const status = String(body?.status || '').toUpperCase()
+    if (!['SENT', 'ACCEPTED', 'DECLINED'].includes(status)) {
+      throw new BadRequestException('Status must be SENT, ACCEPTED, or DECLINED')
+    }
+    const existing = await this.prisma.quotation.findFirst({
+      where: { id, orgId, ...(scopedAgentId ? { createdById: scopedAgentId } : {}) },
+    })
+    if (!existing) throw new NotFoundException('Quotation not found')
+    if (existing.status === 'PENDING_APPROVAL') {
+      throw new ForbiddenException('Quotation discount is pending approval before changing status')
+    }
+    if (existing.status === 'REJECTED') {
+      throw new ForbiddenException('Discount was rejected — create a revised quotation first')
+    }
+    const now = new Date()
+    const data: Record<string, any> = { status }
+    if (status === 'SENT' && !existing.sentAt) data.sentAt = now
+    if (status === 'ACCEPTED') {
+      data.acceptedAt = now
+      data.declinedAt = null
+      data.declineReason = null
+    }
+    if (status === 'DECLINED') {
+      data.declinedAt = now
+      data.acceptedAt = null
+      data.declineReason = optionalString(body?.reason || body?.declineReason, 500) ?? null
+    }
+    const updated = await this.prisma.quotation.update({
+      where: { id },
+      data,
+      include: {
+        contact: { select: { id: true, name: true, company: true, phone: true, email: true } },
+        createdBy: { select: { id: true, firstName: true, lastName: true } },
+      },
+    })
+    return this.sanitizeQuotation(updated, showCost, showMargin)
+  }
+
+  /** Lists pending discount approval requests (CEO can pass scope=all across all owned companies). */
+  async listApprovals(orgId: string, userId: string, query: any, role?: string) {
     const { skip, take } = paginate(query)
     let orgIds = [orgId]
-    if (query?.scope === 'all') {
+    if (query?.scope === 'all' && role === 'OWNER') {
       const owned = await this.prisma.membership.findMany({
-        where: { userId: ceoUserId, role: 'OWNER', status: 'ACTIVE' },
+        where: { userId, role: 'OWNER', status: 'ACTIVE' },
         select: { orgId: true },
       })
       orgIds = owned.map(m => m.orgId)
@@ -854,24 +1078,35 @@ export class QuotationsService {
     return buildPaginatedResult(data, total, query)
   }
 
-  /** CEO approves, rejects, or revises price/discount directly (works cross-company for any org owned by the CEO). */
-  async decideApproval(orgId: string, id: string, body: any, ceoUserId: string) {
+  /** Approver (CEO / Admin / Manager) approves, rejects, or revises price/discount directly. */
+  async decideApproval(orgId: string, id: string, body: any, approverUserId: string, approverRole?: string) {
     const action = String(body?.action || '').toUpperCase()
     if (!['APPROVE', 'REJECT', 'REVISE'].includes(action)) {
       throw new BadRequestException('Action must be APPROVE, REJECT, or REVISE')
     }
     const q = await this.prisma.quotation.findUnique({
       where: { id },
-      include: { contact: { select: { id: true, name: true, phone: true, email: true, city: true, country: true } } },
+      include: { contact: { select: { id: true, name: true, company: true, phone: true, email: true, trn: true, address: true, city: true, country: true } } },
     })
     if (!q) throw new NotFoundException('Quotation not found')
 
-    // Verify CEO owns the quotation's organization
     if (q.orgId !== orgId) {
       const owns = await this.prisma.membership.findFirst({
-        where: { userId: ceoUserId, orgId: q.orgId, role: 'OWNER', status: 'ACTIVE' },
+        where: { userId: approverUserId, orgId: q.orgId, role: 'OWNER', status: 'ACTIVE' },
       })
-      if (!owns) throw new ForbiddenException('You do not have CEO approval access for this company')
+      if (!owns) throw new ForbiddenException('You do not have approval access for this company')
+    }
+
+    if (approverRole && approverRole !== 'OWNER' && this.prisma.membership?.findUnique) {
+      const creatorMem = await this.prisma.membership.findUnique({
+        where: { userId_orgId: { userId: q.createdById, orgId: q.orgId } },
+        select: { approverLevel: true },
+      })
+      const requiredLvl = creatorMem?.approverLevel || 'OWNER'
+      const rank: Record<string, number> = { AGENT: 1, MANAGER: 2, ADMIN: 3, OWNER: 4 }
+      if ((rank[approverRole] || 0) < (rank[requiredLvl] || 4)) {
+        throw new ForbiddenException(`This discount request requires ${requiredLvl} approval`)
+      }
     }
 
     const note = optionalString(body?.note, 1000) ?? null
@@ -883,7 +1118,7 @@ export class QuotationsService {
         data: {
           status: 'APPROVED',
           approvedDiscountPercent: q.discountPercent,
-          approvedById: ceoUserId,
+          approvedById: approverUserId,
           approvedAt: now,
           approvalNote: note,
         },
@@ -894,7 +1129,7 @@ export class QuotationsService {
         q.createdById,
         'SYSTEM',
         `Discount approved: ${q.quoteNumber}`,
-        `CEO approved ${q.discountPercent}% discount on ${q.quoteNumber}. You can now send the PDF.${note ? ` Note: ${note}` : ''}`,
+        `Approved ${q.discountPercent}% discount on ${q.quoteNumber}. You can now send the PDF.${note ? ` Note: ${note}` : ''}`,
         { quotationId: q.id },
       )
       return updated
@@ -905,7 +1140,7 @@ export class QuotationsService {
         where: { id },
         data: {
           status: 'REJECTED',
-          approvedById: ceoUserId,
+          approvedById: approverUserId,
           approvedAt: now,
           approvalNote: note,
         },
@@ -916,24 +1151,25 @@ export class QuotationsService {
         q.createdById,
         'SYSTEM',
         `Discount rejected: ${q.quoteNumber}`,
-        `CEO rejected the requested ${q.discountPercent}% discount on ${q.quoteNumber}.${note ? ` Reason: ${note}` : ''}`,
+        `Rejected the requested ${q.discountPercent}% discount on ${q.quoteNumber}.${note ? ` Reason: ${note}` : ''}`,
         { quotationId: q.id },
       )
       return updated
     }
 
-    // REVISE: CEO adjusts discount % and/or unit prices, creates a new approved revision & regenerates PDF
-    const { items, subtotal, totalCost } = await this.resolveItems(q.orgId, body?.revisedItems ?? q.items)
-    const { discountPercent, discountAmount, total, profitMargin } = this.computeTotals(
+    // REVISE: adjusts discount % and/or unit prices, creates a new approved revision & regenerates PDF
+    const { items, subtotal, rawVatSum, totalCost } = await this.resolveItems(q.orgId, body?.revisedItems ?? q.items)
+    const { discountPercent, discountAmount, totalExclVat, vatAmount, total, profitMargin } = this.computeTotals(
       subtotal,
       body?.revisedDiscountPercent !== undefined ? body.revisedDiscountPercent : q.discountPercent,
       totalCost,
+      rawVatSum,
     )
     const nextRev = q.currentRevision + 1
     const { ids: attachmentPageIds, pages: attachmentPages } = await this.resolveAttachmentPages(q.orgId, q.attachmentPageIds)
     const pdfResult = await this.generateAndStorePdf(
       q.orgId,
-      { ...q, subtotal, discountPercent, discountAmount, total },
+      { ...q, subtotal, discountPercent, discountAmount, totalExclVat, vatAmount, total },
       nextRev,
       items,
       attachmentPages,
@@ -946,11 +1182,13 @@ export class QuotationsService {
         subtotal,
         discountPercent,
         discountAmount,
+        totalExclVat,
+        vatAmount,
         total,
         totalCost,
         profitMargin,
         approvedDiscountPercent: discountPercent,
-        approvedById: ceoUserId,
+        approvedById: approverUserId,
         approvedAt: now,
         approvalNote: note,
         currentRevision: nextRev,
@@ -965,6 +1203,8 @@ export class QuotationsService {
             subtotal,
             discountPercent,
             discountAmount,
+            totalExclVat,
+            vatAmount,
             total,
             totalCost,
             profitMargin,
@@ -972,7 +1212,7 @@ export class QuotationsService {
             attachmentPageIds,
             pdfStorageKey: pdfResult.storageKey,
             pdfUrl: pdfResult.url,
-            createdById: ceoUserId,
+            createdById: approverUserId,
           },
         },
       },
@@ -986,17 +1226,17 @@ export class QuotationsService {
       q.createdById,
       'SYSTEM',
       `Price revised & approved: ${q.quoteNumber}`,
-      `CEO revised ${q.quoteNumber} to Rev ${nextRev} (${discountPercent}% discount, total ${q.currency} ${total.toFixed(2)}). Ready to send.${note ? ` Note: ${note}` : ''}`,
+      `Revised ${q.quoteNumber} to Rev ${nextRev} (${discountPercent}% discount, total ${q.currency} ${total.toFixed(2)}). Ready to send.${note ? ` Note: ${note}` : ''}`,
       { quotationId: q.id, revisionNumber: nextRev },
     )
     return updated
   }
 
-  async getPdfBuffer(orgId: string, id: string, revisionNumber?: number, scopedAgentId?: string) {
+  async getPdfBuffer(orgId: string, id: string, revisionNumber?: number, scopedAgentId?: string, mode: 'brochure' | 'compact' = 'brochure') {
     const q = await this.prisma.quotation.findFirst({
       where: { id, orgId, ...(scopedAgentId ? { createdById: scopedAgentId } : {}) },
       include: {
-        contact: { select: { name: true, company: true, phone: true, email: true, city: true, country: true } },
+        contact: { select: { name: true, company: true, phone: true, email: true, trn: true, address: true, city: true, country: true } },
         revisions: true,
       },
     })
@@ -1006,8 +1246,8 @@ export class QuotationsService {
 
     const key = rev ? rev.pdfStorageKey : q.pdfStorageKey
     const revNum = rev ? rev.revisionNumber : q.currentRevision
-    const fileName = `${q.quoteNumber}-Rev${revNum}.pdf`
-    if (key) {
+    const fileName = `${q.quoteNumber}-Rev${revNum}${mode === 'compact' ? '-1Page' : ''}.pdf`
+    if (mode === 'brochure' && key) {
       try {
         const file = await this.media.read(key)
         return { buffer: file.buffer, fileName }
@@ -1016,9 +1256,9 @@ export class QuotationsService {
       }
     }
     const items = (rev ? rev.items : q.items) as unknown as QuotationPdfItem[]
-    const pageIds = rev ? rev.attachmentPageIds : q.attachmentPageIds
+    const pageIds = mode === 'compact' ? [] : (rev ? rev.attachmentPageIds : q.attachmentPageIds)
     const { pages: attachmentPages } = await this.resolveAttachmentPages(orgId, pageIds)
-    const rendered = await this.generateAndStorePdf(orgId, { ...q, ...(rev || {}) }, revNum, items, attachmentPages)
+    const rendered = await this.generateAndStorePdf(orgId, { ...q, ...(rev || {}) }, revNum, items, attachmentPages, mode)
     return { buffer: rendered.buffer, fileName }
   }
 

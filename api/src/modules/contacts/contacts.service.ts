@@ -141,6 +141,20 @@ export class ContactsService {
     }
     if (body?.city !== undefined) data.city = optionalString(body.city, 100)
     if (body?.country !== undefined) data.country = optionalString(body.country, 100)
+    if (body?.trn !== undefined) data.trn = optionalString(body.trn, 80) ?? null
+    if (body?.address !== undefined) data.address = optionalString(body.address, 500) ?? null
+    if (body?.website !== undefined) data.website = optionalString(body.website, 300) ?? null
+    if (body?.industry !== undefined) data.industry = optionalString(body.industry, 80) ?? null
+    if (body?.customerType !== undefined) {
+      const ct = String(body.customerType).toUpperCase()
+      if (['COMPANY', 'INDIVIDUAL'].includes(ct)) data.customerType = ct
+    }
+    if (body?.customerCategory !== undefined) {
+      const cc = optionalString(body.customerCategory, 40)?.toUpperCase()
+      data.customerCategory = cc && ['END_USER', 'DEALER', 'DISTRIBUTOR'].includes(cc) ? cc : null
+    }
+    if (body?.creditTerms !== undefined) data.creditTerms = optionalString(body.creditTerms, 60) ?? null
+    if (body?.paymentTerms !== undefined) data.paymentTerms = optionalString(body.paymentTerms, 120) ?? null
     if (body?.notes !== undefined) data.notes = optionalString(body.notes, 5000)
     if (body?.tags !== undefined) data.tags = stringArray(body.tags)
     const subscribed = optionalBoolean(body?.subscribed)

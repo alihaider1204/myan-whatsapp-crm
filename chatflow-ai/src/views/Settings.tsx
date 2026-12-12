@@ -28,7 +28,7 @@ const SECTIONS: Array<{ id: SectionId; icon: LucideIcon; label: string; admin?: 
   { id: 'security', icon: Lock, label: 'Password' },
 ]
 const DAYS: Array<[string, string]> = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'], ['fri', 'Friday'], ['sat', 'Saturday'], ['sun', 'Sunday']]
-const CURRENCIES = ['USD', 'EUR', 'GBP', 'AED', 'SAR', 'INR', 'PKR', 'BRL', 'MXN', 'IDR', 'NGN', 'ZAR', 'CAD', 'AUD']
+const CURRENCIES = ['AED', 'OMR', 'PKR', 'SAR', 'USD', 'EUR', 'GBP', 'QAR', 'KWD', 'BHD', 'INR', 'CAD', 'AUD']
 
 function timezones(): string[] {
   try {
@@ -109,7 +109,21 @@ function validateWebsiteUrl(raw: string): { ok: true; value: string } | { ok: fa
 function OrganizationForm({ org }: { org: Organization }) {
   const update = useUpdateOrg()
   const updateUser = useAuthStore(s => s.updateUser)
-  const [form, setForm] = useState(() => ({ name: org.name || '', website: org.website || '', timezone: org.timezone || 'UTC', currency: org.currency || 'USD', language: org.language || 'en' }))
+  const [form, setForm] = useState(() => ({
+    name: org.name || '',
+    website: org.website || '',
+    timezone: org.timezone || 'UTC',
+    currency: org.currency || 'AED',
+    language: org.language || 'en',
+    tradeLicenseNumber: org.tradeLicenseNumber || '',
+    trn: org.trn || '',
+    phone: org.phone || '',
+    email: org.email || '',
+    address: org.address || '',
+    vatRate: String(org.vatRate ?? 5),
+    exchangeRateToAed: String(org.exchangeRateToAed ?? 1),
+    bankDetails: org.bankDetails || '',
+  }))
   const [urlError, setUrlError] = useState('')
   const tzs = useMemo(() => timezones(), [])
   const handleSave = () => {
@@ -119,15 +133,37 @@ function OrganizationForm({ org }: { org: Organization }) {
       return
     }
     setUrlError('')
-    const payload = { ...form, website: checked.value }
-    setForm(payload)
-    update.mutate(payload, { onSuccess: d => { toast.success('Organization saved'); updateUser({ orgName: d.name }) } })
+    const payload = {
+      name: form.name,
+      website: checked.value,
+      timezone: form.timezone,
+      currency: form.currency,
+      language: form.language,
+      tradeLicenseNumber: form.tradeLicenseNumber.trim() || null,
+      trn: form.trn.trim() || null,
+      phone: form.phone.trim() || null,
+      email: form.email.trim() || null,
+      address: form.address.trim() || null,
+      vatRate: Number(form.vatRate || 0),
+      exchangeRateToAed: Number(form.exchangeRateToAed || 1),
+      bankDetails: form.bankDetails.trim() || null,
+    }
+    update.mutate(payload, { onSuccess: d => { toast.success('Company settings saved'); updateUser({ orgName: d.name }) } })
   }
   return (
     <div className="card" style={card}>
-      <h2 style={h2}>Organization</h2>
-      <p style={sub}>Your workspace details. The timezone is used for business hours and reports.</p>
-      <Field label="Workspace name"><input className="input" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} maxLength={120} /></Field>
+      <h2 style={h2}>Company &amp; Tax Profile</h2>
+      <p style={sub}>Legal, tax (TRN &amp; VAT %), AED exchange rate, and bank details printed on quotations and used for All-Companies executive rollups.</p>
+      <Field label="Company legal name"><input className="input" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} maxLength={120} /></Field>
+      <div className="form-row">
+        <Field label="Trade license number"><input className="input" value={form.tradeLicenseNumber} onChange={e => setForm({ ...form, tradeLicenseNumber: e.target.value })} placeholder="e.g. CN-1234567" /></Field>
+        <Field label="Tax Registration Number (TRN)"><input className="input" value={form.trn} onChange={e => setForm({ ...form, trn: e.target.value })} placeholder="e.g. 100456789000003" /></Field>
+      </div>
+      <div className="form-row">
+        <Field label="Company phone"><input className="input" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="+971 4 000 0000" /></Field>
+        <Field label="Company email"><input className="input" type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="sales@company.com" /></Field>
+      </div>
+      <Field label="Address"><input className="input" value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} placeholder="Warehouse / Office address, Dubai, UAE" /></Field>
       <Field label="Website" error={urlError || undefined}>
         <input
           className="input"
@@ -149,6 +185,23 @@ function OrganizationForm({ org }: { org: Organization }) {
           </select>
         </Field>
       </div>
+      <div className="form-row">
+        <Field label="Default VAT Rate (%)" hint="Applied on new quotations (e.g. 5 for UAE VAT)">
+          <input className="input tabular" type="number" min={0} max={100} step={0.5} value={form.vatRate} onChange={e => setForm({ ...form, vatRate: e.target.value })} />
+        </Field>
+        <Field label={`1 AED in ${form.currency}`} hint="Used to convert this company to AED in All-Companies view (1 for AED)">
+          <input className="input tabular" type="number" min={0.0001} step="0.001" value={form.exchangeRateToAed} onChange={e => setForm({ ...form, exchangeRateToAed: e.target.value })} />
+        </Field>
+      </div>
+      <Field label="Bank details (printed on Quotation PDFs)" hint="One detail per line: Bank Name, Account No, IBAN, SWIFT, Account Holder">
+        <textarea
+          className="input"
+          rows={4}
+          value={form.bankDetails}
+          onChange={e => setForm({ ...form, bankDetails: e.target.value })}
+          placeholder={'Bank: Emirates NBD\nAccount Name: MYQ Equipment Machinery Trading LLC\nIBAN: AE00 0000 0000 0000 0000 000\nSWIFT: EBILAEAD'}
+        />
+      </Field>
       <Button
         variant="primary"
         loading={update.isPending}
@@ -373,16 +426,44 @@ function ApiKeysSection() {
 
 function AuditSection() {
   const [page, setPage] = useState(1)
-  const { data, isLoading } = useAuditLogs(page)
+  const [search, setSearch] = useState('')
+  const [actionFilter, setActionFilter] = useState('')
+  const { data, isLoading } = useAuditLogs(page, { search: search.trim() || undefined, action: actionFilter || undefined })
   const rows = data?.data ?? []
   return (
     <div className="card" style={{ padding: 24 }}>
-      <h2 style={h2}>Audit log</h2>
-      <p style={sub}>Every change made in this workspace, newest first.</p>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+        <div>
+          <h2 style={h2}>Activity &amp; Audit Logs</h2>
+          <p style={{ ...sub, marginBottom: 0 }}>Complete trail of changes made in this workspace, newest first.</p>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <input
+            className="input input-sm"
+            style={{ width: 200 }}
+            value={search}
+            onChange={e => { setSearch(e.target.value); setPage(1) }}
+            placeholder="Search user or module…"
+            aria-label="Search audit logs"
+          />
+          <select
+            className="input input-sm"
+            style={{ width: 130 }}
+            value={actionFilter}
+            onChange={e => { setActionFilter(e.target.value); setPage(1) }}
+            aria-label="Filter action"
+          >
+            <option value="">All actions</option>
+            <option value="POST">Create (POST)</option>
+            <option value="PATCH">Update (PATCH)</option>
+            <option value="DELETE">Delete (DELETE)</option>
+          </select>
+        </div>
+      </div>
       {isLoading ? <Loading /> : !rows.length ? <p className="hint">No activity recorded yet.</p> : (
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>When</th><th>Who</th><th>Action</th><th className="hide-mobile">IP</th></tr></thead>
+            <thead><tr><th>When</th><th>Who</th><th>Action &amp; Module</th><th className="hide-mobile">IP</th></tr></thead>
             <tbody>
               {rows.map(r => (
                 <tr key={r.id}>

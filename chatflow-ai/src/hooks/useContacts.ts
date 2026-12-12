@@ -28,6 +28,14 @@ export type ContactInput = {
   email?: string | null
   city?: string | null
   country?: string | null
+  trn?: string | null
+  address?: string | null
+  website?: string | null
+  industry?: string | null
+  customerType?: string
+  customerCategory?: string | null
+  creditTerms?: string | null
+  paymentTerms?: string | null
   notes?: string | null
   tags?: string[]
   subscribed?: boolean

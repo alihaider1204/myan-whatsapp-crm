@@ -59,6 +59,16 @@ export interface OrgSettings {
   hasWebhookSecret?: boolean
 }
 
+export interface CurrentPermissions {
+  canViewCostPrice: boolean
+  canViewProfitMargin: boolean
+  canDeleteRecords: boolean
+  maxDiscountPercent: number
+  maxDiscountAmount: number | null
+  approvalRequiredAbovePercent: number
+  approverLevel: string
+}
+
 export interface Organization {
   id: string
   name: string
@@ -68,9 +78,18 @@ export interface Organization {
   timezone: string
   language: string
   currency: string
+  tradeLicenseNumber?: string | null
+  trn?: string | null
+  phone?: string | null
+  email?: string | null
+  address?: string | null
+  vatRate?: number
+  exchangeRateToAed?: number
+  bankDetails?: string | null
   businessHours: BusinessHours | null
   settings: OrgSettings | null
   subscription: Subscription | null
+  currentPermissions?: CurrentPermissions
   createdAt: string
 }
 
@@ -92,8 +111,28 @@ export interface Member {
   inviteExpired: boolean
   presence: Presence
   maxDiscountPercent?: number
+  maxDiscountAmount?: number | null
+  approvalRequiredAbovePercent?: number | null
+  approverLevel?: string
+  canViewCostPrice?: boolean | null
+  canViewProfitMargin?: boolean | null
+  canDeleteRecords?: boolean | null
+  employeeCode?: string | null
+  branch?: string | null
   createdAt: string
   user: UserSummary & { email: string; lastLoginAt: string | null }
+}
+
+export interface PermissionsMatrix {
+  roles: Role[]
+  roleLabels: Record<Role, string>
+  rows: Array<{
+    key: string
+    label: string
+    overridable: boolean
+    roles: Record<Role, boolean>
+  }>
+  scopingNotes: string[]
 }
 
 export interface Label {
@@ -158,13 +197,28 @@ export interface ProductItem {
   id: string
   sku: string
   name: string
+  brand?: string | null
   category: string | null
+  condition?: string
   description: string | null
+  modelNumber?: string | null
+  machineType?: string | null
+  manufacturer?: string | null
+  originCountry?: string | null
+  powerRequirement?: string | null
+  dimensions?: string | null
+  weightKg?: number | null
+  warranty?: string | null
+  videoUrl?: string | null
   specs: ProductSpec[]
   imageUrls: string[]
   sellingPrice: number
   purchaseCost?: number | null
   profitMarginPercent?: number | null
+  stockQuantity?: number
+  minStock?: number
+  isLowStock?: boolean
+  stockAvailability?: string
   currency: string
   isActive: boolean
 }
@@ -183,6 +237,10 @@ export interface QuotationTemplateConfig {
   backCoverContact: string | null
   footerText: string | null
   currency?: string
+  vatRate?: number
+  trn?: string | null
+  tradeLicenseNumber?: string | null
+  bankDetails?: string | null
 }
 
 export interface QuotationAttachmentPage {
@@ -206,6 +264,9 @@ export interface QuotationLineItem {
   quantity: number
   unitPrice: number
   lineTotal: number
+  vatRate?: number
+  vatAmount?: number
+  netAmount?: number
 }
 
 export interface QuotationRevisionItem {
@@ -214,6 +275,8 @@ export interface QuotationRevisionItem {
   subtotal: number
   discountPercent: number
   discountAmount: number
+  totalExclVat?: number
+  vatAmount?: number
   total: number
   totalCost?: number | null
   profitMargin?: number | null
@@ -221,13 +284,16 @@ export interface QuotationRevisionItem {
   createdAt: string
 }
 
-export type QuotationStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'SENT'
+export type QuotationStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'SENT' | 'ACCEPTED' | 'DECLINED'
 
 export interface QuotationRecord {
   id: string
   quoteNumber: string
   contactId: string | null
   customerCompany?: string | null
+  customerTrn?: string | null
+  customerAddress?: string | null
+  paymentTerms?: string | null
   leadId: string | null
   conversationId: string | null
   createdById: string
@@ -236,12 +302,18 @@ export interface QuotationRecord {
   subtotal: number
   discountPercent: number
   discountAmount: number
+  totalExclVat?: number
+  vatAmount?: number
   total: number
   totalCost?: number | null
   profitMargin?: number | null
+  marginPercent?: number | null
   requestedDiscountPercent?: number | null
   approvedDiscountPercent?: number | null
   approvalNote?: string | null
+  acceptedAt?: string | null
+  declinedAt?: string | null
+  declineReason?: string | null
   validUntil: string | null
   notes: string | null
   currentRevision: number
@@ -251,7 +323,7 @@ export interface QuotationRecord {
   createdAt: string
   updatedAt: string
   org?: { id: string; name: string; slug: string } | null
-  contact?: { id: string; name: string | null; company?: string | null; phone: string | null; email: string | null } | null
+  contact?: { id: string; name: string | null; company?: string | null; phone: string | null; email: string | null; trn?: string | null; address?: string | null } | null
   createdBy?: { id: string; firstName: string; lastName: string } | null
   revisions?: QuotationRevisionItem[]
 }
@@ -315,6 +387,14 @@ export interface Contact {
   avatarUrl: string | null
   city: string | null
   country: string | null
+  trn?: string | null
+  address?: string | null
+  website?: string | null
+  industry?: string | null
+  customerType?: string
+  customerCategory?: string | null
+  creditTerms?: string | null
+  paymentTerms?: string | null
   notes: string | null
   lifecycleStage?: 'NEW_LEAD' | 'HOT_LEAD' | 'PAYMENT' | 'CUSTOMER'
   tags: string[]
@@ -536,12 +616,55 @@ export interface DealPage extends Paginated<Deal> {
 export interface Task {
   id: string
   leadId: string | null
+  contactId?: string | null
+  quotationId?: string | null
   assigneeId: string | null
   title: string
+  taskType?: string
+  priority?: string
+  status?: string
+  isOverdue?: boolean
+  description?: string | null
   dueAt: string | null
+  reminderAt?: string | null
   isDone: boolean
+  completionNotes?: string | null
   createdAt: string
   lead?: { id: string; title: string } | null
+  contact?: { id: string; name: string | null; company?: string | null; phone: string | null } | null
+  quotation?: { id: string; quoteNumber: string; total: number; currency: string } | null
+  assignee?: { id: string; name: string; email: string } | null
+}
+
+export interface ExecutiveSummary {
+  scope: 'current' | 'all'
+  canUseAllCompanies: boolean
+  currency: string
+  acceptedSales: number
+  acceptedCount: number
+  totalQuotationValue: number
+  totalQuotationCount: number
+  openQuotations: number
+  pendingApprovals: number
+  conversionRate: number
+  profitOnAccepted?: number
+  canViewProfit: boolean
+  totalLeads: number
+  openTasks: number
+  overdueTasks: number
+  slaTransfers: number
+  monthlyAcceptedSales: Array<{ key: string; label: string; amount: number; count: number }>
+  companies: Array<{
+    id: string
+    name: string
+    currency: string
+    exchangeRateToAed: number
+    acceptedSales: number
+    acceptedCount: number
+    quotationValue: number
+    quotationCount: number
+    profitOnAccepted?: number
+  }>
 }
 
 // ── Chatbot, automation, sequences ──────────

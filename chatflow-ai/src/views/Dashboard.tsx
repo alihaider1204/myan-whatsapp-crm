@@ -3,15 +3,17 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
-import { MessageSquare, Inbox, UserPlus, CheckCircle2, Clock, Megaphone, Circle, CheckCircle, ArrowUpRight, FileWarning, Sparkles } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+import { MessageSquare, Inbox, UserPlus, CheckCircle2, Clock, Megaphone, Circle, CheckCircle, ArrowUpRight, FileWarning, Sparkles, Plus, TrendingUp, FileText, ShieldCheck, ListTodo, Building2 } from 'lucide-react'
+import api from '@/lib/api'
 import { useDashboardAnalytics, AnalyticsRange } from '@/hooks/useAnalytics'
 import { useConversations } from '@/hooks/useConversations'
 import { useWhatsappAccounts, useMetaPages, useMembers } from '@/hooks/useOrg'
 import { useTemplates } from '@/hooks/useTemplates'
 import { useAuthStore, hasRole } from '@/store/auth.store'
-import { Avatar, Card, Loading, StatCard, Tabs, timeAgo } from '@/components/ui'
-import type { DashboardAnalytics } from '@/types/api'
+import { Avatar, Badge, Button, Card, Loading, StatCard, Tabs, formatMoney, timeAgo } from '@/components/ui'
+import type { DashboardAnalytics, ExecutiveSummary } from '@/types/api'
 
 const RANGES: Array<{ id: AnalyticsRange; label: string }> = [
   { id: 'today', label: 'Today' },
@@ -70,8 +72,14 @@ function GettingStarted() {
 export default function Dashboard() {
   const router = useRouter()
   const user = useAuthStore(s => s.user)
+  const isOwner = hasRole(user, 'OWNER')
   const [range, setRange] = useState<AnalyticsRange>('7d')
+  const [execScope, setExecScope] = useState<'current' | 'all'>('current')
   const { data, isLoading, isFetching } = useDashboardAnalytics(range)
+  const { data: exec } = useQuery({
+    queryKey: ['executive-summary', execScope],
+    queryFn: () => api.get<ExecutiveSummary>('/analytics/executive-summary', { params: { scope: execScope } }).then(r => r.data),
+  })
   const recent = useConversations({})
   const recentConvos = (recent.data?.pages?.[0]?.data ?? []).slice(0, 6)
   const k: Partial<DashboardAnalytics['kpis'] & { documentsExpiring30?: number; incomingLeadsOnHold?: number }> = data?.kpis ?? {}
@@ -91,18 +99,159 @@ export default function Dashboard() {
 
   const dailyEmpty = (data?.dailyMessages || []).every(d => !d.sent && !d.received)
   const channelTotal = (data?.channels || []).reduce((s, x) => s + x.count, 0) || 1
+  const monthlyHasData = (exec?.monthlyAcceptedSales || []).some(m => m.amount > 0)
 
   return (
     <div className="page">
       <div className="page-header">
         <div>
           <h1 className="page-title">{greeting}, {user?.firstName || 'there'}</h1>
-          <div className="page-subtitle">Here&apos;s how your workspace is doing.</div>
+          <div className="page-subtitle">
+            {execScope === 'all' ? 'All Companies Group Rollup (converted to AED)' : `${user?.orgName || 'Workspace'} · Commercial & WhatsApp overview`}
+          </div>
         </div>
-        <Tabs value={range} onChange={setRange} items={RANGES} ariaLabel="Date range" />
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          {isOwner && (
+            <Tabs
+              value={execScope}
+              onChange={setExecScope}
+              items={[
+                { id: 'current', label: 'Current company' },
+                { id: 'all', label: 'All companies (AED)' },
+              ]}
+              ariaLabel="Company scope"
+            />
+          )}
+          <Tabs value={range} onChange={setRange} items={RANGES} ariaLabel="Date range" />
+          <Button variant="primary" size="sm" onClick={() => router.push('/quotations')}>
+            <Plus size={14} /> Make a Quotation
+          </Button>
+        </div>
       </div>
 
       <GettingStarted />
+
+      {exec && (
+        <div style={{ marginBottom: 20, display: 'grid', gap: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
+            <div
+              className="card card-interactive"
+              onClick={() => router.push('/quotations')}
+              style={{
+                padding: 18,
+                cursor: 'pointer',
+                background: 'linear-gradient(135deg, var(--primary) 0%, #047857 100%)',
+                color: '#FFFFFF',
+                border: 'none',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, opacity: 0.9, fontWeight: 500 }}>
+                <span>Accepted sales ({exec.currency})</span>
+                <TrendingUp size={15} />
+              </div>
+              <div className="tabular" style={{ fontSize: 24, fontWeight: 700, marginTop: 6 }}>
+                {formatMoney(exec.acceptedSales, exec.currency)}
+              </div>
+              <div style={{ fontSize: 12, opacity: 0.9, marginTop: 4 }}>
+                {exec.acceptedCount} {exec.acceptedCount === 1 ? 'quotation' : 'quotations'} accepted · {exec.conversionRate}% conversion
+              </div>
+            </div>
+
+            <div className="card card-interactive" onClick={() => router.push('/quotations')} style={{ padding: 18, cursor: 'pointer' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: 'var(--text-secondary)', fontWeight: 500 }}>
+                <span>Quotation pipeline ({exec.currency})</span>
+                <FileText size={15} />
+              </div>
+              <div className="tabular" style={{ fontSize: 24, fontWeight: 700, marginTop: 6, color: 'var(--text-primary)' }}>
+                {formatMoney(exec.totalQuotationValue, exec.currency)}
+              </div>
+              <div className="text-xs" style={{ marginTop: 4, color: exec.canViewProfit ? 'var(--primary-text)' : 'var(--text-secondary)', fontWeight: exec.canViewProfit ? 600 : 400 }}>
+                {exec.canViewProfit && exec.profitOnAccepted != null
+                  ? `Profit on accepted: ${formatMoney(exec.profitOnAccepted, exec.currency)}`
+                  : `${exec.openQuotations} open of ${exec.totalQuotationCount} total quotations`}
+              </div>
+            </div>
+
+            <StatCard
+              label="Pending discount approvals"
+              icon={<ShieldCheck size={14} />}
+              value={exec.pendingApprovals}
+              sub={`${exec.openQuotations} open quotations`}
+              onClick={() => router.push('/quotations')}
+            />
+
+            <StatCard
+              label="Follow-up tasks"
+              icon={<ListTodo size={14} />}
+              value={exec.openTasks}
+              sub={exec.overdueTasks > 0 ? `${exec.overdueTasks} overdue` : `${exec.totalLeads} total leads`}
+              onClick={() => router.push('/crm?tab=tasks')}
+            />
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 }}>
+            <Card title={`Accepted sales — last 6 months (${exec.currency})`} style={{ minWidth: 0 }}>
+              {!monthlyHasData ? (
+                <div style={{ height: 170, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', fontSize: 13 }}>
+                  Mark sent quotations as Accepted to track monthly closed revenue here.
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height={170}>
+                  <BarChart data={exec.monthlyAcceptedSales} margin={{ top: 6, right: 6, left: -8, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--text-tertiary)' }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 11, fill: 'var(--text-tertiary)' }} axisLine={false} tickLine={false} width={48} />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      formatter={(val: unknown) => [formatMoney(Number(val || 0), exec.currency), 'Accepted sales']}
+                    />
+                    <Bar dataKey="amount" fill="#059669" radius={[6, 6, 0, 0]} maxBarSize={42} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </Card>
+
+            {exec.scope === 'all' && exec.companies.length > 0 && (
+              <Card
+                title="Companies rollup (AED)"
+                actions={<Badge color="#059669"><Building2 size={11} /> {exec.companies.length} companies</Badge>}
+                padded={false}
+                style={{ minWidth: 0 }}
+              >
+                <div className="table-wrap">
+                  <table className="table table-compact" style={{ fontSize: 12.5 }}>
+                    <thead>
+                      <tr>
+                        <th>Company</th>
+                        <th style={{ textAlign: 'right' }}>Accepted</th>
+                        <th style={{ textAlign: 'right' }}>Quoted</th>
+                        {exec.canViewProfit && <th style={{ textAlign: 'right' }}>Profit</th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {exec.companies.map(c => (
+                        <tr key={c.id}>
+                          <td>
+                            <div style={{ fontWeight: 500 }}>{c.name}</div>
+                            <div className="text-xs text-secondary">{c.currency} · {c.quotationCount} quotes</div>
+                          </td>
+                          <td className="tabular" style={{ textAlign: 'right', fontWeight: 600 }}>{formatMoney(c.acceptedSales, 'AED')}</td>
+                          <td className="tabular text-secondary" style={{ textAlign: 'right' }}>{formatMoney(c.quotationValue, 'AED')}</td>
+                          {exec.canViewProfit && (
+                            <td className="tabular" style={{ textAlign: 'right', color: 'var(--primary-text)', fontWeight: 600 }}>
+                              {formatMoney(c.profitOnAccepted ?? 0, 'AED')}
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            )}
+          </div>
+        </div>
+      )}
 
       {isLoading ? (
         <Loading />

@@ -15,9 +15,11 @@ import type { Contact, Paginated, ProductItem, ProductSpec, QuotationAttachmentP
 const STATUS_COLORS: Record<string, string> = {
   DRAFT: '#64748B',
   PENDING_APPROVAL: '#D97706',
-  APPROVED: '#16A34A',
+  APPROVED: '#0D9488',
   REJECTED: '#DC2626',
   SENT: '#2563EB',
+  ACCEPTED: '#16A34A',
+  DECLINED: '#DC2626',
 }
 
 const CURRENCY_OPTIONS = [
@@ -108,16 +110,19 @@ function AttachmentPageThumb({ pageId, title, height = 140 }: { pageId: string; 
   )
 }
 
-async function openQuotationPdf(quotationId: string, quoteNumber: string, rev?: number) {
+async function openQuotationPdf(quotationId: string, quoteNumber: string, rev?: number, mode: 'brochure' | 'compact' = 'brochure') {
+  const params: Record<string, string | number> = {}
+  if (rev) params.rev = rev
+  if (mode === 'compact') params.mode = 'compact'
   const res = await api.get<Blob>(`/quotations/${quotationId}/pdf`, {
-    params: rev ? { rev } : undefined,
+    params: Object.keys(params).length ? params : undefined,
     responseType: 'blob',
   })
   const url = URL.createObjectURL(res.data)
   const a = document.createElement('a')
   a.href = url
   a.target = '_blank'
-  a.download = `${quoteNumber}${rev ? `-Rev${rev}` : ''}.pdf`
+  a.download = `${quoteNumber}${rev ? `-Rev${rev}` : ''}${mode === 'compact' ? '-1Page' : ''}.pdf`
   document.body.appendChild(a)
   a.click()
   a.remove()
@@ -131,13 +136,16 @@ export default function Quotations() {
   const { data: org } = useOrg()
   const currency = org?.currency || 'AED'
   const orgName = org?.name || 'Company'
+  const defaultVatRate = org?.vatRate ?? 5
+  const canViewCost = org?.currentPermissions?.canViewCostPrice ?? isAdmin
+  const canViewMargin = org?.currentPermissions?.canViewProfitMargin ?? isAdmin
   const [tab, setTab] = useState<'quotes' | 'approvals' | 'products' | 'pages' | 'template'>('quotes')
 
   return (
     <div className="page">
       <PageHeader
         title="Quotations & Catalog"
-        subtitle={`Create branded PDF quotations in ${currency} with numbered company attachment pages, pricing, discounts, and revision history.`}
+        subtitle={`Create branded VAT-ready PDF quotations in ${currency} with numbered attachment pages, internal margins, discount approvals, and revision history.`}
       />
       <div className="tabs-line" role="tablist" style={{ marginBottom: 18, overflowX: 'auto' }}>
         <button type="button" role="tab" aria-selected={tab === 'quotes'} className={`tab-line${tab === 'quotes' ? ' active' : ''}`} onClick={() => setTab('quotes')}>
@@ -161,20 +169,38 @@ export default function Quotations() {
         )}
       </div>
 
-      {tab === 'quotes' && <QuotationsTab currency={currency} orgName={orgName} isManager={isManager} />}
-      {tab === 'approvals' && isOwner && <ApprovalsTab />}
-      {tab === 'products' && <ProductsTab currency={currency} orgName={orgName} isAdmin={isAdmin} isManager={isManager} />}
+      {tab === 'quotes' && (
+        <QuotationsTab
+          currency={currency}
+          orgName={orgName}
+          defaultVatRate={defaultVatRate}
+          isManager={isManager}
+          canViewCost={canViewCost}
+          canViewMargin={canViewMargin}
+        />
+      )}
+      {tab === 'approvals' && isOwner && <ApprovalsTab isOwner={isOwner} />}
+      {tab === 'products' && (
+        <ProductsTab
+          currency={currency}
+          orgName={orgName}
+          isAdmin={isAdmin}
+          isManager={isManager}
+          canViewCost={canViewCost}
+          canViewMargin={canViewMargin}
+        />
+      )}
       {tab === 'pages' && <AttachmentPagesTab orgName={orgName} currency={currency} isManager={isManager} />}
       {tab === 'template' && isAdmin && <TemplateTab />}
     </div>
   )
 }
 
-function ApprovalsTab() {
+function ApprovalsTab({ isOwner }: { isOwner: boolean }) {
   const qc = useQueryClient()
   const { data, isLoading } = useQuery({
-    queryKey: ['quotation-approvals'],
-    queryFn: () => api.get<Paginated<QuotationRecord>>('/quotations/approvals', { params: { scope: 'all', limit: 50 } }).then(r => r.data),
+    queryKey: ['quotation-approvals', isOwner ? 'all' : 'org'],
+    queryFn: () => api.get<Paginated<QuotationRecord>>('/quotations/approvals', { params: { ...(isOwner ? { scope: 'all' } : {}), limit: 50 } }).then(r => r.data),
   })
   const [reviseTarget, setReviseTarget] = useState<QuotationRecord | null>(null)
   const [revisedDiscount, setRevisedDiscount] = useState('')
@@ -298,7 +324,21 @@ function ApprovalsTab() {
   )
 }
 
-function QuotationsTab({ currency, orgName, isManager }: { currency: string; orgName: string; isManager: boolean }) {
+function QuotationsTab({
+  currency,
+  orgName,
+  defaultVatRate,
+  isManager,
+  canViewCost,
+  canViewMargin,
+}: {
+  currency: string
+  orgName: string
+  defaultVatRate: number
+  isManager: boolean
+  canViewCost: boolean
+  canViewMargin: boolean
+}) {
   const qc = useQueryClient()
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -350,14 +390,27 @@ function QuotationsTab({ currency, orgName, isManager }: { currency: string; org
     onError: e => toast.error(e),
   })
 
+  const setQuoteStatus = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: 'SENT' | 'ACCEPTED' | 'DECLINED' }) =>
+      api.post<QuotationRecord>(`/quotations/${id}/status`, { status }).then(r => r.data),
+    onSuccess: (_d, vars) => {
+      toast.success(
+        vars.status === 'ACCEPTED' ? 'Quotation marked Accepted' : vars.status === 'DECLINED' ? 'Quotation marked Declined' : 'Quotation marked Sent',
+      )
+      qc.invalidateQueries({ queryKey: ['quotations'] })
+      qc.invalidateQueries({ queryKey: ['executive-summary'] })
+    },
+    onError: e => toast.error(e),
+  })
+
   const rows = data?.data ?? []
   const products = productsRes?.data ?? []
   const contacts = contactsRes?.data ?? []
 
-  const handleDownload = async (q: QuotationRecord, rev?: number) => {
-    setDownloadingId(q.id)
+  const handleDownload = async (q: QuotationRecord, rev?: number, mode: 'brochure' | 'compact' = 'brochure') => {
+    setDownloadingId(`${q.id}-${mode}`)
     try {
-      await openQuotationPdf(q.id, q.quoteNumber, rev)
+      await openQuotationPdf(q.id, q.quoteNumber, rev, mode)
     } catch (e) {
       toast.error(e, 'Could not download PDF')
     } finally {
@@ -415,8 +468,16 @@ function QuotationsTab({ currency, orgName, isManager }: { currency: string; org
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}><Badge color={STATUS_COLORS[q.status] || '#64748B'}>{q.status.replace('_', ' ')}</Badge></td>
                       <td className="tabular" style={{ whiteSpace: 'nowrap' }}>
-                        <div>{formatMoney(q.total, q.currency)}</div>
-                        {q.discountPercent > 0 && <div className="text-xs text-secondary">-{q.discountPercent}% disc.</div>}
+                        <div style={{ fontWeight: 600 }}>{formatMoney(q.total, q.currency)}</div>
+                        <div className="text-xs text-secondary">
+                          {Number(q.vatAmount || 0) > 0 && <span>incl. {formatMoney(q.vatAmount || 0, q.currency)} VAT</span>}
+                          {q.discountPercent > 0 && <span>{Number(q.vatAmount || 0) > 0 ? ' · ' : ''}-{q.discountPercent}% disc.</span>}
+                        </div>
+                        {canViewMargin && q.profitMargin != null && (
+                          <div className="text-xs" style={{ color: '#047857', fontWeight: 600 }} title="Internal margin — never printed on PDF">
+                            Margin: {formatMoney(q.profitMargin, q.currency)}{q.marginPercent != null ? ` (${q.marginPercent}%)` : ''}
+                          </div>
+                        )}
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <Button
@@ -430,13 +491,40 @@ function QuotationsTab({ currency, orgName, isManager }: { currency: string; org
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <div className="table-actions" style={{ justifyContent: 'flex-end', gap: 3 }}>
-                          <Button size="sm" loading={downloadingId === q.id} onClick={() => handleDownload(q)} title="Download PDF">
+                          <Button size="sm" loading={downloadingId === `${q.id}-brochure`} onClick={() => handleDownload(q, undefined, 'brochure')} title="Download Full Brochure PDF">
                             <Download size={13} /> PDF
+                          </Button>
+                          <Button size="sm" variant="secondary" loading={downloadingId === `${q.id}-compact`} onClick={() => handleDownload(q, undefined, 'compact')} title="Download 1-Page Commercial Quotation PDF">
+                            1-Page
                           </Button>
                           {q.status !== 'PENDING_APPROVAL' && q.status !== 'REJECTED' && (
                             <Button size="sm" onClick={() => setSendTarget(q)} title="Send PDF via WhatsApp or Email">
                               <Send size={13} />
                             </Button>
+                          )}
+                          {(q.status === 'SENT' || q.status === 'APPROVED' || q.status === 'DRAFT') && (
+                            <>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ color: '#16A34A' }}
+                                title="Mark Customer Accepted"
+                                aria-label="Mark Customer Accepted"
+                                onClick={() => setQuoteStatus.mutate({ id: q.id, status: 'ACCEPTED' })}
+                              >
+                                <Check size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ color: '#DC2626' }}
+                                title="Mark Customer Declined"
+                                aria-label="Mark Customer Declined"
+                                onClick={() => setQuoteStatus.mutate({ id: q.id, status: 'DECLINED' })}
+                              >
+                                <X size={14} />
+                              </button>
+                            </>
                           )}
                           <button type="button" className="icon-btn" title="New revision" aria-label="New revision" onClick={() => setBuilder({ mode: 'revise', quote: q })}>
                             <RefreshCw size={14} />
@@ -486,7 +574,11 @@ function QuotationsTab({ currency, orgName, isManager }: { currency: string; org
           prefillName={builder.mode === 'new' ? builder.prefillName : undefined}
           prefillContact={builder.mode === 'new' ? builder.prefillContact : undefined}
           defaultCurrency={currency}
+          defaultVatRate={defaultVatRate}
           orgName={orgName}
+          isManager={isManager}
+          canViewCost={canViewCost}
+          canViewMargin={canViewMargin}
           products={products}
           contacts={contacts}
           quotations={rows}
@@ -1268,7 +1360,11 @@ function QuotationBuilderModal({
   prefillName,
   prefillContact,
   defaultCurrency,
+  defaultVatRate,
   orgName,
+  isManager,
+  canViewCost,
+  canViewMargin,
   products,
   contacts,
   quotations,
@@ -1282,7 +1378,11 @@ function QuotationBuilderModal({
   prefillName?: string
   prefillContact?: Contact
   defaultCurrency: string
+  defaultVatRate: number
   orgName: string
+  isManager: boolean
+  canViewCost: boolean
+  canViewMargin: boolean
   products: ProductItem[]
   contacts: Contact[]
   quotations: QuotationRecord[]
@@ -1299,7 +1399,11 @@ function QuotationBuilderModal({
   const [customerCompany, setCustomerCompany] = useState(quote?.customerCompany || quote?.contact?.company || matchedInitial?.company || '')
   const [customerPhone, setCustomerPhone] = useState(quote?.contact?.phone || matchedInitial?.phone || '')
   const [customerEmail, setCustomerEmail] = useState(quote?.contact?.email || matchedInitial?.email || '')
+  const [customerTrn, setCustomerTrn] = useState(quote?.customerTrn || quote?.contact?.trn || matchedInitial?.trn || '')
+  const [customerAddress, setCustomerAddress] = useState(quote?.customerAddress || quote?.contact?.address || matchedInitial?.address || '')
+  const [paymentTerms, setPaymentTerms] = useState(quote?.paymentTerms || matchedInitial?.paymentTerms || '50% advance, 50% on delivery')
   const [inlineAddParty, setInlineAddParty] = useState<string | null>(null)
+  const [inlineAddProductIdx, setInlineAddProductIdx] = useState<number | null>(null)
   const [quoteCurrency, setQuoteCurrency] = useState(quote?.currency || defaultCurrency)
   const [discountPercent, setDiscountPercent] = useState(String(quote?.discountPercent ?? 0))
   const [validUntil, setValidUntil] = useState(quote?.validUntil ? quote.validUntil.slice(0, 10) : '')
@@ -1307,10 +1411,16 @@ function QuotationBuilderModal({
   const [attachmentPageIds, setAttachmentPageIds] = useState<string[]>(quote?.attachmentPageIds || [])
   const [pickerOpen, setPickerOpen] = useState(false)
   const [productQuery, setProductQuery] = useState('')
-  const [items, setItems] = useState<Array<{ productId: string; name: string; quantity: number; unitPrice: number }>>(() =>
+  const [items, setItems] = useState<Array<{ productId: string; name: string; quantity: number; unitPrice: number; vatRate: number }>>(() =>
     quote?.items?.length
-      ? quote.items.map(i => ({ productId: i.productId || '', name: i.name, quantity: i.quantity, unitPrice: i.unitPrice }))
-      : [{ productId: '', name: '', quantity: 1, unitPrice: 0 }],
+      ? quote.items.map(i => ({
+          productId: i.productId || '',
+          name: i.name,
+          quantity: i.quantity,
+          unitPrice: i.unitPrice,
+          vatRate: i.vatRate ?? defaultVatRate,
+        }))
+      : [{ productId: '', name: '', quantity: 1, unitPrice: 0, vatRate: defaultVatRate }],
   )
   const [error, setError] = useState<string | null>(null)
 
@@ -1358,15 +1468,21 @@ function QuotationBuilderModal({
       setCustomerCompany(party.company || '')
       setCustomerPhone(party.phone || '')
       setCustomerEmail(party.email || '')
+      setCustomerTrn(party.trn || '')
+      setCustomerAddress(party.address || '')
+      if (party.paymentTerms) setPaymentTerms(party.paymentTerms)
     } else {
       setCustomerName('')
       setCustomerCompany('')
       setCustomerPhone('')
       setCustomerEmail('')
+      setCustomerTrn('')
+      setCustomerAddress('')
     }
   }
 
   const pageById = new Map(availablePages.map(p => [p.id, p]))
+  const productById = useMemo(() => new Map(products.map(p => [p.id, p])), [products])
 
   const save = useMutation({
     mutationFn: () => {
@@ -1380,6 +1496,9 @@ function QuotationBuilderModal({
         customerCompany: customerCompany.trim(),
         customerPhone: customerPhone.trim() || undefined,
         customerEmail: customerEmail.trim() || undefined,
+        customerTrn: customerTrn.trim() || undefined,
+        customerAddress: customerAddress.trim() || undefined,
+        paymentTerms: paymentTerms.trim() || undefined,
         currency: quoteCurrency,
         discountPercent: Number(discountPercent || 0),
         validUntil: validUntil ? new Date(`${validUntil}T23:59:59Z`).toISOString() : undefined,
@@ -1390,6 +1509,7 @@ function QuotationBuilderModal({
           name: i.name,
           quantity: Number(i.quantity),
           unitPrice: Number(i.unitPrice),
+          vatRate: Number(i.vatRate || 0),
         })),
       }
       return mode === 'new'
@@ -1400,6 +1520,7 @@ function QuotationBuilderModal({
       toast.success(mode === 'new' ? `Quotation ${q.quoteNumber} generated` : `Saved Rev ${q.currentRevision}`)
       qc.invalidateQueries({ queryKey: ['quotations'] })
       qc.invalidateQueries({ queryKey: ['contacts'] })
+      qc.invalidateQueries({ queryKey: ['executive-summary'] })
       onClose()
       try {
         await openQuotationPdf(q.id, q.quoteNumber, q.currentRevision)
@@ -1411,8 +1532,19 @@ function QuotationBuilderModal({
   })
 
   const subtotal = items.reduce((s, i) => s + Number(i.quantity || 0) * Number(i.unitPrice || 0), 0)
-  const disc = (subtotal * Number(discountPercent || 0)) / 100
-  const total = Math.max(0, subtotal - disc)
+  const discPct = Number(discountPercent || 0)
+  const disc = (subtotal * discPct) / 100
+  const totalExclVat = Math.max(0, subtotal - disc)
+  const rawVat = items.reduce((s, i) => s + (Number(i.quantity || 0) * Number(i.unitPrice || 0) * Number(i.vatRate || 0)) / 100, 0)
+  const vatAmount = subtotal > 0 ? rawVat * (1 - discPct / 100) : 0
+  const total = totalExclVat + vatAmount
+  const estimatedCost = items.reduce((s, i) => {
+    const p = i.productId ? productById.get(i.productId) : undefined
+    return p?.purchaseCost != null ? s + Number(i.quantity || 0) * Number(p.purchaseCost) : s
+  }, 0)
+  const hasAnyCost = items.some(i => i.productId && productById.get(i.productId)?.purchaseCost != null)
+  const estimatedProfit = totalExclVat - estimatedCost
+  const estimatedMarginPct = totalExclVat > 0 ? (estimatedProfit / totalExclVat) * 100 : 0
 
   const pickProduct = (idx: number, productId: string) => {
     const p = products.find(x => x.id === productId)
@@ -1499,23 +1631,36 @@ function QuotationBuilderModal({
               <input className="input input-sm" type="email" value={customerEmail} onChange={e => setCustomerEmail(e.target.value)} placeholder="customer@company.com" />
             </Field>
           </div>
+          <div className="form-row" style={{ gap: 8, marginTop: 4 }}>
+            <Field label="Customer TRN">
+              <input className="input input-sm" value={customerTrn} onChange={e => setCustomerTrn(e.target.value)} placeholder="Tax Registration Number (optional)" />
+            </Field>
+            <Field label="Customer Address">
+              <input className="input input-sm" value={customerAddress} onChange={e => setCustomerAddress(e.target.value)} placeholder="City / Industrial area (optional)" />
+            </Field>
+          </div>
         </div>
 
         <div style={{ marginBottom: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8, flexWrap: 'wrap' }}>
             <span className="text-xs" style={{ fontWeight: 600 }}>Products from Price List ({products.length})</span>
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
               {products.length > 8 && (
                 <input
                   className="input input-sm"
-                  style={{ width: 170 }}
+                  style={{ width: 160 }}
                   value={productQuery}
                   onChange={e => setProductQuery(e.target.value)}
                   placeholder="Filter products…"
                   aria-label="Filter products"
                 />
               )}
-              <Button size="sm" onClick={() => setItems(prev => [...prev, { productId: '', name: '', quantity: 1, unitPrice: 0 }])}>
+              {isManager && (
+                <Button size="sm" variant="secondary" type="button" onClick={() => setInlineAddProductIdx(items.length)}>
+                  <Package size={12} /> + New Product
+                </Button>
+              )}
+              <Button size="sm" type="button" onClick={() => setItems(prev => [...prev, { productId: '', name: '', quantity: 1, unitPrice: 0, vatRate: defaultVatRate }])}>
                 <Plus size={12} /> Add item
               </Button>
             </div>
@@ -1528,26 +1673,51 @@ function QuotationBuilderModal({
                     p.id === row.productId ||
                     p.name.toLowerCase().includes(q) ||
                     p.sku.toLowerCase().includes(q) ||
+                    (p.brand || '').toLowerCase().includes(q) ||
                     (p.category || '').toLowerCase().includes(q),
                 )
               : products
+            const selectedProd = row.productId ? productById.get(row.productId) : undefined
+            const lineBase = Number(row.quantity || 0) * Number(row.unitPrice || 0)
+            const lineVat = (lineBase * Number(row.vatRate || 0)) / 100
             return (
               <div key={idx} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border)', marginBottom: 8, display: 'grid', gap: 6 }}>
                 <div className="form-row" style={{ gap: 6 }}>
                   <select className="input" value={row.productId} onChange={e => pickProduct(idx, e.target.value)}>
                     <option value="">Select product…</option>
                     {filteredProducts.map(p => (
-                      <option key={p.id} value={p.id}>{p.sku} — {p.name} ({formatMoney(p.sellingPrice, p.currency)})</option>
+                      <option key={p.id} value={p.id}>
+                        {p.sku} — {p.name} ({formatMoney(p.sellingPrice, p.currency)}){typeof p.stockQuantity === 'number' && p.stockQuantity > 0 ? ` · Stock: ${p.stockQuantity}` : ''}
+                      </option>
                     ))}
                   </select>
                   <input className="input" placeholder="Product / Item name" value={row.name} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))} />
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr 32px', gap: 6, alignItems: 'center' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '76px minmax(0, 1fr) 112px 32px', gap: 6, alignItems: 'center' }}>
                   <input className="input tabular" type="number" min={1} placeholder="Qty" value={row.quantity} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, quantity: Number(e.target.value) } : x)))} />
                   <input className="input tabular" type="number" min={0} step="0.01" placeholder={`Price (${quoteCurrency})`} value={row.unitPrice} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, unitPrice: Number(e.target.value) } : x)))} />
+                  <select
+                    className="input"
+                    value={String(row.vatRate)}
+                    aria-label="Line VAT rate"
+                    onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, vatRate: Number(e.target.value) } : x)))}
+                  >
+                    <option value={String(defaultVatRate || 5)}>{defaultVatRate || 5}% VAT</option>
+                    <option value="0">No VAT (0%)</option>
+                  </select>
                   <button type="button" className="icon-btn" disabled={items.length === 1} onClick={() => setItems(prev => prev.filter((_, i) => i !== idx))}>
                     <Trash2 size={13} />
                   </button>
+                </div>
+                <div className="text-xs text-secondary tabular" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                  <span>
+                    {selectedProd && typeof selectedProd.stockQuantity === 'number' ? `Stock: ${selectedProd.stockQuantity}` : ''}
+                    {canViewCost && selectedProd?.purchaseCost != null ? `${selectedProd && typeof selectedProd.stockQuantity === 'number' ? ' · ' : ''}P.Price: ${formatMoney(selectedProd.purchaseCost, quoteCurrency)}` : ''}
+                  </span>
+                  <span>
+                    Line Net: <strong>{formatMoney(lineBase + lineVat, quoteCurrency)}</strong>
+                    {lineVat > 0 ? ` (incl. ${formatMoney(lineVat, quoteCurrency)} VAT)` : ''}
+                  </span>
                 </div>
               </div>
             )
@@ -1562,6 +1732,10 @@ function QuotationBuilderModal({
             <input className="input" type="date" value={validUntil} onChange={e => setValidUntil(e.target.value)} />
           </Field>
         </div>
+
+        <Field label="Payment Terms">
+          <input className="input" value={paymentTerms} onChange={e => setPaymentTerms(e.target.value)} placeholder="e.g. 50% advance, 50% on delivery" />
+        </Field>
 
         <div style={{ marginBottom: 12, padding: 10, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg-subtle)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -1644,12 +1818,52 @@ function QuotationBuilderModal({
         <Field label="Notes">
           <textarea className="input" rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Delivery schedule or special remarks…" />
         </Field>
-        <div className="text-sm" style={{ textAlign: 'right', marginTop: 8 }}>
-          <div>Subtotal: <strong>{formatMoney(subtotal, quoteCurrency)}</strong></div>
-          {disc > 0 && <div className="text-secondary">Discount: -{formatMoney(disc, quoteCurrency)}</div>}
-          <div style={{ fontSize: 15, marginTop: 4 }}>Grand Total: <strong>{formatMoney(total, quoteCurrency)}</strong></div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, marginTop: 10, alignItems: 'start' }}>
+          {canViewMargin && hasAnyCost ? (
+            <div style={{ padding: 10, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--muted)' }} className="text-xs tabular">
+              <div style={{ fontWeight: 700, color: 'var(--primary-text)', marginBottom: 4 }}>Internal Margin (Never Printed on PDF)</div>
+              {canViewCost && <div>Total Cost: <strong>{formatMoney(estimatedCost, quoteCurrency)}</strong></div>}
+              <div>Gross Profit: <strong style={{ color: estimatedProfit >= 0 ? '#16A34A' : '#DC2626' }}>{formatMoney(estimatedProfit, quoteCurrency)}</strong></div>
+              <div>Margin: <strong>{estimatedMarginPct.toFixed(1)}%</strong></div>
+            </div>
+          ) : (
+            <div />
+          )}
+          <div className="text-sm tabular" style={{ textAlign: 'right' }}>
+            <div>Subtotal: <strong>{formatMoney(subtotal, quoteCurrency)}</strong></div>
+            {disc > 0 && <div className="text-secondary">Discount ({discPct}%): -{formatMoney(disc, quoteCurrency)}</div>}
+            {vatAmount > 0 && (
+              <>
+                <div className="text-secondary">Total Excl. VAT: <strong>{formatMoney(totalExclVat, quoteCurrency)}</strong></div>
+                <div className="text-secondary">VAT Amount: <strong>{formatMoney(vatAmount, quoteCurrency)}</strong></div>
+              </>
+            )}
+            <div style={{ fontSize: 15, marginTop: 4 }}>
+              Grand Total{vatAmount > 0 ? ' (Incl. VAT)' : ''}: <strong>{formatMoney(total, quoteCurrency)}</strong>
+            </div>
+          </div>
         </div>
       </Modal>
+
+      {inlineAddProductIdx !== null && (
+        <ProductModal
+          product="new"
+          currency={quoteCurrency}
+          canViewCost={canViewCost}
+          onCreated={created => {
+            setItems(prev => {
+              const next = [...prev]
+              const targetIdx = next.length === 1 && !next[0].name.trim() && !next[0].productId ? 0 : inlineAddProductIdx
+              const row = { productId: created.id, name: created.name, quantity: 1, unitPrice: created.sellingPrice, vatRate: defaultVatRate }
+              if (targetIdx < next.length) next[targetIdx] = row
+              else next.push(row)
+              return next
+            })
+            setInlineAddProductIdx(null)
+          }}
+          onClose={() => setInlineAddProductIdx(null)}
+        />
+      )}
 
       {inlineAddParty !== null && (
         <AddNewPartyModal
@@ -1712,7 +1926,21 @@ function RevisionHistoryModal({ id, onClose }: { id: string; onClose: () => void
   )
 }
 
-function ProductsTab({ currency, orgName, isAdmin, isManager }: { currency: string; orgName: string; isAdmin: boolean; isManager: boolean }) {
+function ProductsTab({
+  currency,
+  orgName,
+  isAdmin,
+  isManager,
+  canViewCost,
+  canViewMargin,
+}: {
+  currency: string
+  orgName: string
+  isAdmin: boolean
+  isManager: boolean
+  canViewCost: boolean
+  canViewMargin: boolean
+}) {
   const qc = useQueryClient()
   const { data, isLoading } = useQuery({
     queryKey: ['quotation-products'],
@@ -1739,6 +1967,7 @@ function ProductsTab({ currency, orgName, isAdmin, isManager }: { currency: stri
         p =>
           p.name.toLowerCase().includes(q) ||
           p.sku.toLowerCase().includes(q) ||
+          (p.brand || '').toLowerCase().includes(q) ||
           (p.category || '').toLowerCase().includes(q),
       )
     : allRows
@@ -1756,7 +1985,7 @@ function ProductsTab({ currency, orgName, isAdmin, isManager }: { currency: stri
               style={{ width: 220 }}
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="Search by name, SKU, category…"
+              placeholder="Search by name, SKU, brand, category…"
               aria-label="Search products"
             />
           )}
@@ -1797,33 +2026,58 @@ function ProductsTab({ currency, orgName, isAdmin, isManager }: { currency: stri
       ) : (
         <div className="card">
           <div className="table-wrap">
-            <table className="table">
+            <table className="table table-compact">
               <thead>
                 <tr>
                   <th>SKU</th>
                   <th>Product / Equipment</th>
-                  <th>Category</th>
-                  <th>Price</th>
+                  <th className="hide-mobile">Category</th>
+                  <th className="hide-mobile">Stock</th>
+                  {canViewCost && <th className="hide-mobile">Cost (P.Price)</th>}
+                  <th>Selling Price</th>
                   <th style={{ textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map(p => (
                   <tr key={p.id}>
-                    <td className="tabular" style={{ fontWeight: 600 }}>{p.sku}</td>
+                    <td className="tabular" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{p.sku}</td>
                     <td>
-                      <div style={{ fontWeight: 500 }}>{p.name}</div>
-                      <div className="text-xs text-secondary">{(p.specs || []).length} technical specs</div>
+                      <div style={{ fontWeight: 500, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span>{p.name}</span>
+                        {p.condition === 'USED' && <Badge color="#D97706">Used</Badge>}
+                      </div>
+                      <div className="text-xs text-secondary">
+                        {[p.brand, p.modelNumber, p.machineType, `${(p.specs || []).length} specs`].filter(Boolean).join(' · ')}
+                      </div>
                     </td>
-                    <td className="text-secondary">{p.category || '—'}</td>
-                    <td className="tabular">{formatMoney(p.sellingPrice, p.currency || currency)}</td>
+                    <td className="text-secondary hide-mobile">{p.category || '—'}</td>
+                    <td className="tabular hide-mobile" style={{ whiteSpace: 'nowrap' }}>
+                      <span>{p.stockQuantity ?? 0}</span>
+                      {p.isLowStock && <span style={{ marginLeft: 6 }}><Badge color="#DC2626">Low</Badge></span>}
+                    </td>
+                    {canViewCost && (
+                      <td className="tabular hide-mobile text-secondary" style={{ whiteSpace: 'nowrap' }}>
+                        {p.purchaseCost != null ? formatMoney(p.purchaseCost, p.currency || currency) : '—'}
+                      </td>
+                    )}
+                    <td className="tabular" style={{ whiteSpace: 'nowrap' }}>
+                      <div style={{ fontWeight: 600 }}>{formatMoney(p.sellingPrice, p.currency || currency)}</div>
+                      {canViewMargin && p.profitMarginPercent != null && (
+                        <div className="text-xs" style={{ color: '#047857' }}>{p.profitMarginPercent}% margin</div>
+                      )}
+                    </td>
                     <td>
                       <div className="table-actions" style={{ justifyContent: 'flex-end' }}>
                         <Button
                           size="sm"
                           variant="secondary"
                           title="View equipment specifications"
-                          onClick={() => toast.info(`${p.name} (${p.sku}) — ${formatMoney(p.sellingPrice, p.currency || currency)}${(p.specs || []).length ? ` · ${(p.specs || []).map(s => `${s.label}: ${s.value}`).join(', ')}` : ''}`)}
+                          onClick={() =>
+                            toast.info(
+                              `${p.name} (${p.sku}) — ${formatMoney(p.sellingPrice, p.currency || currency)}${[p.brand && `Brand: ${p.brand}`, p.powerRequirement && `Power: ${p.powerRequirement}`, p.warranty && `Warranty: ${p.warranty}`, ...(p.specs || []).map(s => `${s.label}: ${s.value}`)].filter(Boolean).length ? ` · ${[p.brand && `Brand: ${p.brand}`, p.powerRequirement && `Power: ${p.powerRequirement}`, p.warranty && `Warranty: ${p.warranty}`, ...(p.specs || []).map(s => `${s.label}: ${s.value}`)].filter(Boolean).join(', ')}` : ''}`,
+                            )
+                          }
                         >
                           Specs
                         </Button>
@@ -1848,7 +2102,7 @@ function ProductsTab({ currency, orgName, isAdmin, isManager }: { currency: stri
           </div>
         </div>
       )}
-      {editing && <ProductModal product={editing} currency={currency} onClose={() => setEditing(null)} />}
+      {editing && <ProductModal product={editing} currency={currency} canViewCost={canViewCost} onClose={() => setEditing(null)} />}
       {importOpen && <ImportProductsModal orgName={orgName} currency={currency} onClose={() => setImportOpen(false)} />}
     </>
   )
@@ -2015,14 +2269,41 @@ function ImportProductsModal({ orgName, currency, onClose }: { orgName: string; 
   )
 }
 
-function ProductModal({ product, currency, onClose }: { product: ProductItem | 'new'; currency: string; onClose: () => void }) {
+function ProductModal({
+  product,
+  currency,
+  canViewCost,
+  onCreated,
+  onClose,
+}: {
+  product: ProductItem | 'new'
+  currency: string
+  canViewCost: boolean
+  onCreated?: (p: ProductItem) => void
+  onClose: () => void
+}) {
   const qc = useQueryClient()
   const isNew = product === 'new'
   const [sku, setSku] = useState(isNew ? '' : product.sku)
   const [name, setName] = useState(isNew ? '' : product.name)
+  const [brand, setBrand] = useState(isNew ? '' : product.brand || '')
   const [category, setCategory] = useState(isNew ? '' : product.category || '')
+  const [condition, setCondition] = useState(isNew ? 'NEW' : product.condition || 'NEW')
   const [description, setDescription] = useState(isNew ? '' : product.description || '')
   const [sellingPrice, setSellingPrice] = useState(isNew ? '' : String(product.sellingPrice))
+  const [purchaseCost, setPurchaseCost] = useState(isNew ? '' : product.purchaseCost != null ? String(product.purchaseCost) : '')
+  const [stockQuantity, setStockQuantity] = useState(isNew ? '0' : String(product.stockQuantity ?? 0))
+  const [minStock, setMinStock] = useState(isNew ? '0' : String(product.minStock ?? 0))
+  const [stockAvailability, setStockAvailability] = useState(isNew ? 'IN_STOCK' : product.stockAvailability || 'IN_STOCK')
+  const [modelNumber, setModelNumber] = useState(isNew ? '' : product.modelNumber || '')
+  const [machineType, setMachineType] = useState(isNew ? '' : product.machineType || '')
+  const [manufacturer, setManufacturer] = useState(isNew ? '' : product.manufacturer || '')
+  const [originCountry, setOriginCountry] = useState(isNew ? '' : product.originCountry || '')
+  const [powerRequirement, setPowerRequirement] = useState(isNew ? '' : product.powerRequirement || '')
+  const [dimensions, setDimensions] = useState(isNew ? '' : product.dimensions || '')
+  const [weightKg, setWeightKg] = useState(isNew ? '' : product.weightKg != null ? String(product.weightKg) : '')
+  const [warranty, setWarranty] = useState(isNew ? '' : product.warranty || '')
+  const [videoUrl, setVideoUrl] = useState(isNew ? '' : product.videoUrl || '')
   const [imageUrl, setImageUrl] = useState(isNew ? '' : product.imageUrls?.[0] || '')
   const [specs, setSpecs] = useState<ProductSpec[]>(isNew ? [{ label: '', value: '' }] : product.specs?.length ? product.specs : [{ label: '', value: '' }])
   const [error, setError] = useState<string | null>(null)
@@ -2032,9 +2313,24 @@ function ProductModal({ product, currency, onClose }: { product: ProductItem | '
       const payload: Record<string, unknown> = {
         sku,
         name,
-        category: category || null,
-        description: description || null,
+        brand: brand.trim() || null,
+        category: category.trim() || null,
+        condition,
+        description: description.trim() || null,
         sellingPrice: Number(sellingPrice),
+        ...(canViewCost ? { purchaseCost: purchaseCost.trim() !== '' ? Number(purchaseCost) : null } : {}),
+        stockQuantity: Number(stockQuantity || 0),
+        minStock: Number(minStock || 0),
+        stockAvailability,
+        modelNumber: modelNumber.trim() || null,
+        machineType: machineType || null,
+        manufacturer: manufacturer.trim() || null,
+        originCountry: originCountry.trim() || null,
+        powerRequirement: powerRequirement.trim() || null,
+        dimensions: dimensions.trim() || null,
+        weightKg: weightKg.trim() !== '' ? Number(weightKg) : null,
+        warranty: warranty.trim() || null,
+        videoUrl: videoUrl.trim() || null,
         currency,
         imageUrls: imageUrl.trim() ? [imageUrl.trim()] : [],
         specs: specs.filter(s => s.label.trim() && s.value.trim()),
@@ -2051,7 +2347,8 @@ function ProductModal({ product, currency, onClose }: { product: ProductItem | '
         return { ...prev, data, total: isNew ? prev.total + 1 : prev.total }
       })
       qc.invalidateQueries({ queryKey: ['quotation-products'] })
-      onClose()
+      if (isNew && onCreated) onCreated(saved)
+      else onClose()
     },
     onError: e => setError(getErrorMessage(e)),
   })
@@ -2060,7 +2357,7 @@ function ProductModal({ product, currency, onClose }: { product: ProductItem | '
     <Modal
       open
       onClose={onClose}
-      title={isNew ? 'Add product to price list' : `Edit ${product.sku}`}
+      title={isNew ? 'Add product / machinery to price list' : `Edit ${product.sku}`}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -2070,18 +2367,76 @@ function ProductModal({ product, currency, onClose }: { product: ProductItem | '
     >
       <ErrorText>{error}</ErrorText>
       <div className="form-row">
-        <Field label="SKU"><input className="input" value={sku} onChange={e => setSku(e.target.value)} placeholder="EXC-210D" /></Field>
-        <Field label="Category"><input className="input" value={category} onChange={e => setCategory(e.target.value)} placeholder="Earthmoving" /></Field>
+        <Field label="SKU *"><input className="input" value={sku} onChange={e => setSku(e.target.value)} placeholder="EXC-210D" /></Field>
+        <Field label="Category"><input className="input" value={category} onChange={e => setCategory(e.target.value)} placeholder="CNC Routers / Edge Banders" /></Field>
       </div>
-      <Field label="Product / Equipment Name"><input className="input" value={name} onChange={e => setName(e.target.value)} placeholder="21-Ton Hydraulic Excavator" /></Field>
-      <Field label={`Price (${currency})`}>
-        <input className="input tabular" type="number" min={0} step="0.01" value={sellingPrice} onChange={e => setSellingPrice(e.target.value)} />
-      </Field>
-      <Field label="Machine Photograph URL"><input className="input" value={imageUrl} onChange={e => setImageUrl(e.target.value)} placeholder="https://… (PNG or JPG)" /></Field>
+      <Field label="Product / Equipment Name *"><input className="input" value={name} onChange={e => setName(e.target.value)} placeholder="Edge Banding Machine Elite P6" /></Field>
+      <div className="form-row">
+        <Field label="Brand"><input className="input" value={brand} onChange={e => setBrand(e.target.value)} placeholder="e.g. Altendorf / SCM / Felder" /></Field>
+        <Field label="Condition">
+          <select className="input" value={condition} onChange={e => setCondition(e.target.value)}>
+            <option value="NEW">New</option>
+            <option value="USED">Used</option>
+          </select>
+        </Field>
+      </div>
+      <div className="form-row">
+        <Field label={`Selling Price — S.Price (${currency}) *`}>
+          <input className="input tabular" type="number" min={0} step="0.01" value={sellingPrice} onChange={e => setSellingPrice(e.target.value)} />
+        </Field>
+        {canViewCost && (
+          <Field label={`Purchase Cost — P.Price (${currency})`} hint="Internal only — never printed on PDF">
+            <input className="input tabular" type="number" min={0} step="0.01" value={purchaseCost} onChange={e => setPurchaseCost(e.target.value)} />
+          </Field>
+        )}
+      </div>
+      <div className="form-row">
+        <Field label="Stock Quantity"><input className="input tabular" type="number" min={0} value={stockQuantity} onChange={e => setStockQuantity(e.target.value)} /></Field>
+        <Field label="Minimum Stock Alert"><input className="input tabular" type="number" min={0} value={minStock} onChange={e => setMinStock(e.target.value)} /></Field>
+      </div>
+      <div className="form-row">
+        <Field label="Stock Availability">
+          <select className="input" value={stockAvailability} onChange={e => setStockAvailability(e.target.value)}>
+            <option value="IN_STOCK">In Stock</option>
+            <option value="ON_ORDER">On Order</option>
+            <option value="OUT_OF_STOCK">Out of Stock</option>
+          </select>
+        </Field>
+        <Field label="Machine Type">
+          <select className="input" value={machineType} onChange={e => setMachineType(e.target.value)}>
+            <option value="">Select type…</option>
+            <option value="MANUAL">Manual</option>
+            <option value="SEMI_AUTOMATIC">Semi-Automatic</option>
+            <option value="AUTOMATIC">Automatic</option>
+            <option value="CNC">CNC</option>
+          </select>
+        </Field>
+      </div>
+      <div className="form-row">
+        <Field label="Model Number"><input className="input" value={modelNumber} onChange={e => setModelNumber(e.target.value)} placeholder="e.g. F 92T" /></Field>
+        <Field label="Origin Country"><input className="input" value={originCountry} onChange={e => setOriginCountry(e.target.value)} placeholder="e.g. Italy / Germany / China" /></Field>
+      </div>
+      <div className="form-row">
+        <Field label="Manufacturer"><input className="input" value={manufacturer} onChange={e => setManufacturer(e.target.value)} /></Field>
+        <Field label="Warranty"><input className="input" value={warranty} onChange={e => setWarranty(e.target.value)} placeholder="e.g. 12 Months" /></Field>
+      </div>
+      <div className="form-row">
+        <Field label="Power Requirement"><input className="input" value={powerRequirement} onChange={e => setPowerRequirement(e.target.value)} placeholder="e.g. 380V / 3-Phase / 12 kW" /></Field>
+        <Field label="Dimensions / Weight (kg)">
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 90px', gap: 6 }}>
+            <input className="input" value={dimensions} onChange={e => setDimensions(e.target.value)} placeholder="L × W × H" />
+            <input className="input tabular" type="number" min={0} value={weightKg} onChange={e => setWeightKg(e.target.value)} placeholder="kg" />
+          </div>
+        </Field>
+      </div>
+      <div className="form-row">
+        <Field label="Machine Photograph URL"><input className="input" value={imageUrl} onChange={e => setImageUrl(e.target.value)} placeholder="https://… (PNG or JPG)" /></Field>
+        <Field label="Product Video URL"><input className="input" value={videoUrl} onChange={e => setVideoUrl(e.target.value)} placeholder="https://youtube.com/…" /></Field>
+      </div>
       <Field label="Description"><textarea className="input" rows={2} value={description} onChange={e => setDescription(e.target.value)} /></Field>
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-          <span className="text-xs" style={{ fontWeight: 600 }}>Technical Specifications</span>
+          <span className="text-xs" style={{ fontWeight: 600 }}>Additional Technical Specifications</span>
           <Button size="sm" onClick={() => setSpecs(prev => [...prev, { label: '', value: '' }])}><Plus size={12} /> Spec</Button>
         </div>
         {specs.map((s, idx) => (

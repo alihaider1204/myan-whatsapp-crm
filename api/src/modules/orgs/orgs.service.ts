@@ -36,13 +36,31 @@ export class OrgsService {
     @Optional() private gateway?: ChatGateway,
   ) {}
 
-  async getOrg(orgId: string, role?: Role) {
-    const org = await this.prisma.organization.findUnique({
-      where: { id: orgId },
-      include: { settings: true, subscription: true },
-    })
+  async getOrg(orgId: string, role?: Role, userId?: string) {
+    const [org, membership] = await Promise.all([
+      this.prisma.organization.findUnique({
+        where: { id: orgId },
+        include: { settings: true, subscription: true },
+      }),
+      userId
+        ? this.prisma.membership.findUnique({
+            where: { userId_orgId: { userId, orgId } },
+            select: {
+              role: true,
+              maxDiscountPercent: true,
+              maxDiscountAmount: true,
+              approvalRequiredAbovePercent: true,
+              approverLevel: true,
+              canViewCostPrice: true,
+              canViewProfitMargin: true,
+              canDeleteRecords: true,
+            },
+          })
+        : null,
+    ])
     if (!org) throw new NotFoundException('Organization not found')
-    const isAdmin = role ? ROLE_HIERARCHY[role] >= ROLE_HIERARCHY.ADMIN : false
+    const effectiveRole = membership?.role || role
+    const isAdmin = effectiveRole ? ROLE_HIERARCHY[effectiveRole] >= ROLE_HIERARCHY.ADMIN : false
     if (org.settings) {
       ;(org.settings as any).hasWebhookSecret = !!org.settings.webhookSecret
       if (!isAdmin) {
@@ -52,10 +70,22 @@ export class OrgsService {
         org.settings.webhookSecret = '••••••••'
       }
     }
-    return org
+    const defaultCostAccess = effectiveRole === 'OWNER' || effectiveRole === 'ADMIN'
+    return {
+      ...org,
+      currentPermissions: {
+        canViewCostPrice: membership?.canViewCostPrice ?? defaultCostAccess,
+        canViewProfitMargin: membership?.canViewProfitMargin ?? defaultCostAccess,
+        canDeleteRecords: membership?.canDeleteRecords ?? defaultCostAccess,
+        maxDiscountPercent: membership?.maxDiscountPercent ?? 5,
+        maxDiscountAmount: membership?.maxDiscountAmount ?? null,
+        approvalRequiredAbovePercent: membership?.approvalRequiredAbovePercent ?? membership?.maxDiscountPercent ?? 5,
+        approverLevel: membership?.approverLevel ?? 'OWNER',
+      },
+    }
   }
 
-  async updateOrg(orgId: string, body: any, role: Role) {
+  async updateOrg(orgId: string, body: any, role: Role, userId?: string) {
     const data: Record<string, any> = {}
     const name = optionalString(body?.name, 120)
     if (name) data.name = name
@@ -73,6 +103,22 @@ export class OrgsService {
       const currency = String(body.currency).toUpperCase()
       if (!/^[A-Z]{3}$/.test(currency)) throw new BadRequestException('Currency must be a 3-letter ISO code')
       data.currency = currency
+    }
+    if (body?.tradeLicenseNumber !== undefined) data.tradeLicenseNumber = optionalString(body.tradeLicenseNumber, 120) ?? null
+    if (body?.trn !== undefined) data.trn = optionalString(body.trn, 80) ?? null
+    if (body?.phone !== undefined) data.phone = optionalString(body.phone, 40) ?? null
+    if (body?.email !== undefined) data.email = optionalString(body.email, 254) ?? null
+    if (body?.address !== undefined) data.address = optionalString(body.address, 500) ?? null
+    if (body?.bankDetails !== undefined) data.bankDetails = optionalString(body.bankDetails, 2000) ?? null
+    if (body?.vatRate !== undefined) {
+      const v = Number(body.vatRate)
+      if (!Number.isFinite(v) || v < 0 || v > 100) throw new BadRequestException('VAT rate must be between 0 and 100')
+      data.vatRate = Number(v.toFixed(2))
+    }
+    if (body?.exchangeRateToAed !== undefined) {
+      const fx = Number(body.exchangeRateToAed)
+      if (!Number.isFinite(fx) || fx <= 0 || fx > 100000) throw new BadRequestException('Exchange rate to AED must be positive')
+      data.exchangeRateToAed = Number(fx.toFixed(6))
     }
     if (body?.businessHours !== undefined) data.businessHours = this.validateBusinessHours(body.businessHours)
 
@@ -103,7 +149,7 @@ export class OrgsService {
       await this.prisma.orgSettings.upsert({ where: { orgId }, create: { orgId, ...settings }, update: settings })
     }
 
-    return this.getOrg(orgId, role)
+    return this.getOrg(orgId, role, userId)
   }
 
   private validateBusinessHours(raw: any) {
@@ -271,18 +317,109 @@ export class OrgsService {
     return updated
   }
 
-  async updateMemberDiscountLimit(orgId: string, memberId: string, rawLimit: unknown) {
-    const limit = Number(rawLimit)
-    if (!Number.isFinite(limit) || limit < 0 || limit > 100) {
-      throw new BadRequestException('Max discount limit must be between 0 and 100')
-    }
+  async updateMemberDiscountLimit(orgId: string, memberId: string, bodyOrLimit: any) {
+    const body = typeof bodyOrLimit === 'object' && bodyOrLimit !== null ? bodyOrLimit : { maxDiscountPercent: bodyOrLimit }
     const membership = await this.prisma.membership.findFirst({ where: { id: memberId, orgId } })
     if (!membership) throw new NotFoundException('Member not found')
+    const data: Record<string, any> = {}
+    if (body.maxDiscountPercent !== undefined) {
+      const limit = Number(body.maxDiscountPercent)
+      if (!Number.isFinite(limit) || limit < 0 || limit > 100) {
+        throw new BadRequestException('Max discount limit must be between 0 and 100')
+      }
+      data.maxDiscountPercent = Number(limit.toFixed(2))
+    }
+    if (body.maxDiscountAmount !== undefined) {
+      if (body.maxDiscountAmount === null || body.maxDiscountAmount === '') {
+        data.maxDiscountAmount = null
+      } else {
+        const amt = Number(body.maxDiscountAmount)
+        if (!Number.isFinite(amt) || amt < 0) throw new BadRequestException('Max discount amount cannot be negative')
+        data.maxDiscountAmount = Number(amt.toFixed(2))
+      }
+    }
+    if (body.approvalRequiredAbovePercent !== undefined) {
+      if (body.approvalRequiredAbovePercent === null || body.approvalRequiredAbovePercent === '') {
+        data.approvalRequiredAbovePercent = null
+      } else {
+        const pct = Number(body.approvalRequiredAbovePercent)
+        if (!Number.isFinite(pct) || pct < 0 || pct > 100) throw new BadRequestException('Approval threshold must be between 0 and 100')
+        data.approvalRequiredAbovePercent = Number(pct.toFixed(2))
+      }
+    }
+    if (body.approverLevel !== undefined) {
+      const lvl = String(body.approverLevel).toUpperCase()
+      if (!['MANAGER', 'ADMIN', 'OWNER'].includes(lvl)) throw new BadRequestException('Approver level must be MANAGER, ADMIN, or OWNER')
+      data.approverLevel = lvl
+    }
+    if (!Object.keys(data).length) throw new BadRequestException('Provide at least one discount rule field to update')
     const { inviteToken: _t, ...updated } = await this.prisma.membership.update({
       where: { id: memberId },
-      data: { maxDiscountPercent: Number(limit.toFixed(2)) },
+      data,
     })
     return updated
+  }
+
+  async updateMemberPermissions(orgId: string, memberId: string, body: any, requester: Requester) {
+    const membership = await this.prisma.membership.findFirst({ where: { id: memberId, orgId } })
+    if (!membership) throw new NotFoundException('Member not found')
+    if (membership.role === 'OWNER' && requester.role !== 'OWNER') {
+      throw new ForbiddenException('Only the workspace owner can modify owner permissions')
+    }
+    const parseTriState = (v: unknown): boolean | null | undefined => {
+      if (v === undefined) return undefined
+      if (v === null || v === '' || v === 'default') return null
+      if (typeof v === 'boolean') return v
+      if (v === 'true') return true
+      if (v === 'false') return false
+      throw new BadRequestException('Permission override must be true, false, or null (role default)')
+    }
+    const data: Record<string, any> = {}
+    const vCost = parseTriState(body?.canViewCostPrice)
+    const vMargin = parseTriState(body?.canViewProfitMargin)
+    const vDelete = parseTriState(body?.canDeleteRecords)
+    if (vCost !== undefined) data.canViewCostPrice = vCost
+    if (vMargin !== undefined) data.canViewProfitMargin = vMargin
+    if (vDelete !== undefined) data.canDeleteRecords = vDelete
+    if (body?.employeeCode !== undefined) data.employeeCode = optionalString(body.employeeCode, 40) ?? null
+    if (body?.branch !== undefined) data.branch = optionalString(body.branch, 100) ?? null
+    if (body?.maxDiscountPercent !== undefined || body?.maxDiscountAmount !== undefined || body?.approvalRequiredAbovePercent !== undefined || body?.approverLevel !== undefined) {
+      await this.updateMemberDiscountLimit(orgId, memberId, body)
+    }
+    const { inviteToken: _t, ...updated } = Object.keys(data).length
+      ? await this.prisma.membership.update({ where: { id: memberId }, data })
+      : (await this.prisma.membership.findUniqueOrThrow({ where: { id: memberId } }))
+    return updated
+  }
+
+  getPermissionsMatrix() {
+    return {
+      roles: ['OWNER', 'ADMIN', 'MANAGER', 'AGENT'],
+      roleLabels: {
+        OWNER: 'CEO / Owner',
+        ADMIN: 'Admin / Accounts',
+        MANAGER: 'Sales / Branch Manager',
+        AGENT: 'Salesman / Agent',
+      },
+      rows: [
+        { key: 'manage_companies', label: 'Manage company settings, TRN, VAT & bank details', overridable: false, roles: { OWNER: true, ADMIN: true, MANAGER: false, AGENT: false } },
+        { key: 'manage_users', label: 'Invite users, assign roles & edit per-user permissions', overridable: false, roles: { OWNER: true, ADMIN: true, MANAGER: false, AGENT: false } },
+        { key: 'discount_rules', label: 'Configure salesman discount limits & assignment rules', overridable: false, roles: { OWNER: true, ADMIN: true, MANAGER: true, AGENT: false } },
+        { key: 'approve_discounts', label: 'Approve / revise / reject quotation discount requests', overridable: false, roles: { OWNER: true, ADMIN: true, MANAGER: true, AGENT: false } },
+        { key: 'manage_products', label: 'Add, edit & bulk-import products & equipment catalog', overridable: false, roles: { OWNER: true, ADMIN: true, MANAGER: true, AGENT: false } },
+        { key: 'reports', label: 'Executive reports, analytics & sales insights', overridable: false, roles: { OWNER: true, ADMIN: true, MANAGER: true, AGENT: false } },
+        { key: 'all_companies_dashboard', label: 'All-Companies AED executive dashboard & CEO monitor', overridable: false, roles: { OWNER: true, ADMIN: false, MANAGER: false, AGENT: false } },
+        { key: 'audit_logs', label: 'View activity & audit logs', overridable: false, roles: { OWNER: true, ADMIN: true, MANAGER: false, AGENT: false } },
+        { key: 'view_cost_price', label: 'View product purchase cost (P.Price) & quotation total cost', overridable: true, roles: { OWNER: true, ADMIN: true, MANAGER: false, AGENT: false } },
+        { key: 'view_profit_margin', label: 'View internal gross profit & margin % (never printed on PDF)', overridable: true, roles: { OWNER: true, ADMIN: true, MANAGER: false, AGENT: false } },
+        { key: 'delete_records', label: 'Delete leads, deals, contacts, products & quotations', overridable: true, roles: { OWNER: true, ADMIN: true, MANAGER: false, AGENT: false } },
+      ],
+      scopingNotes: [
+        'Permissions marked with * can be overridden per user (Yes / No / Role Default) in Team & Permissions.',
+        'Salesmen (Agents) only see conversations, leads, contacts, quotations, and tasks assigned to them.',
+        'All users only access companies they hold an active membership in.',
+      ],
+    }
   }
 
   async transferOwnership(orgId: string, memberId: string, requester: Requester) {
@@ -307,7 +444,21 @@ export class OrgsService {
 
   async auditLogs(orgId: string, query: any) {
     const { skip, take } = paginate(query)
-    const where = { orgId }
+    const where: Record<string, any> = { orgId }
+    if (query?.entity) where.entity = { contains: String(query.entity).slice(0, 60), mode: 'insensitive' }
+    if (query?.action) where.action = { contains: String(query.action).slice(0, 60), mode: 'insensitive' }
+    if (query?.userId) where.userId = String(query.userId)
+    if (query?.search) {
+      const s = String(query.search).slice(0, 100)
+      where.OR = [
+        { entity: { contains: s, mode: 'insensitive' } },
+        { action: { contains: s, mode: 'insensitive' } },
+        { entityId: { contains: s, mode: 'insensitive' } },
+        { user: { firstName: { contains: s, mode: 'insensitive' } } },
+        { user: { lastName: { contains: s, mode: 'insensitive' } } },
+        { user: { email: { contains: s, mode: 'insensitive' } } },
+      ]
+    }
     const [data, total] = await Promise.all([
       this.prisma.auditLog.findMany({
         where,

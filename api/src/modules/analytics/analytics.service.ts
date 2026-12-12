@@ -584,4 +584,177 @@ export class AnalyticsService {
       agentResponseTimes,
     }
   }
+
+  /**
+   * Executive Commercial Rollup (Single Company OR All Owned Companies converted to AED).
+   * Returns Accepted Sales, Total Quotation Value, Profit on Accepted (permission-gated),
+   * Conversion Rate %, Pending Approvals, Open/Overdue Tasks, SLA breaches, and 6-Month Bar Chart.
+   */
+  async getExecutiveSummary(orgId: string, userId?: string, role?: string, requestedScope: 'current' | 'all' = 'current') {
+    const scope: 'current' | 'all' = requestedScope === 'all' && role === 'OWNER' && userId ? 'all' : 'current'
+    let orgs: Array<{ id: string; name: string; currency: string; exchangeRateToAed: number }> = []
+
+    if (scope === 'all' && userId) {
+      const memberships = await this.prisma.membership.findMany({
+        where: { userId, role: 'OWNER', status: 'ACTIVE' },
+        include: { org: { select: { id: true, name: true, currency: true, exchangeRateToAed: true } } },
+      })
+      orgs = memberships.map(m => m.org)
+    }
+    if (!orgs.length) {
+      const current = await this.prisma.organization.findUnique({
+        where: { id: orgId },
+        select: { id: true, name: true, currency: true, exchangeRateToAed: true },
+      })
+      if (current) orgs = [current]
+    }
+    const orgIds = orgs.map(o => o.id)
+    const orgMap = new Map(orgs.map(o => [o.id, o]))
+
+    // Check permission for profit visibility
+    let canViewProfit = role === 'OWNER' || role === 'ADMIN'
+    if (userId && this.prisma.membership?.findUnique) {
+      const mem = await this.prisma.membership.findUnique({
+        where: { userId_orgId: { userId, orgId } },
+        select: { canViewProfitMargin: true },
+      })
+      if (mem?.canViewProfitMargin !== null && mem?.canViewProfitMargin !== undefined) {
+        canViewProfit = mem.canViewProfitMargin
+      }
+    }
+
+    const now = new Date()
+    const sixMonthsAgo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1))
+
+    const [quotations, leadsCount, openTasks, overdueTasks, slaTransfers] = await Promise.all([
+      this.prisma.quotation.findMany({
+        where: { orgId: { in: orgIds } },
+        select: {
+          id: true,
+          orgId: true,
+          status: true,
+          currency: true,
+          total: true,
+          totalExclVat: true,
+          profitMargin: true,
+          acceptedAt: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.lead.count({ where: { orgId: { in: orgIds } } }),
+      this.prisma.task.count({ where: { orgId: { in: orgIds }, isDone: false } }),
+      this.prisma.task.count({ where: { orgId: { in: orgIds }, isDone: false, dueAt: { lt: now } } }),
+      this.prisma.slaTransferLog.count({ where: { orgId: { in: orgIds }, transferredAt: { gte: sixMonthsAgo } } }),
+    ])
+
+    // Default FX fallback for common MYAN currencies if exchangeRateToAed is still 1 for non-AED
+    const toDisplayAmount = (amount: number, qOrgId: string): number => {
+      if (scope !== 'all') return amount
+      const o = orgMap.get(qOrgId)
+      if (!o || o.currency === 'AED') return amount
+      const configured = Number(o.exchangeRateToAed || 1)
+      if (configured !== 1) return amount / configured
+      // Sensible fallback ratios (1 AED in local currency) when admin hasn't customized yet
+      const fallbackPerAed: Record<string, number> = { OMR: 0.1048, PKR: 76.0, SAR: 1.02, USD: 0.2723, EUR: 0.25, GBP: 0.215 }
+      const rate = fallbackPerAed[o.currency.toUpperCase()] || 1
+      return amount / rate
+    }
+
+    const displayCurrency = scope === 'all' ? 'AED' : (orgs[0]?.currency || 'AED')
+
+    // Build 6-month bucket map
+    const monthBuckets: Array<{ key: string; label: string; amount: number; count: number }> = []
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1))
+      const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+      const label = d.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' })
+      monthBuckets.push({ key, label, amount: 0, count: 0 })
+    }
+    const bucketMap = new Map(monthBuckets.map(b => [b.key, b]))
+
+    let acceptedSales = 0
+    let acceptedCount = 0
+    let declinedCount = 0
+    let sentCount = 0
+    let totalQuotationValue = 0
+    let openQuotations = 0
+    let pendingApprovals = 0
+    let profitOnAccepted = 0
+
+    const perCompany = new Map<string, { acceptedSales: number; acceptedCount: number; quotationValue: number; quotationCount: number; profit: number }>()
+    for (const o of orgs) perCompany.set(o.id, { acceptedSales: 0, acceptedCount: 0, quotationValue: 0, quotationCount: 0, profit: 0 })
+
+    for (const q of quotations) {
+      const val = toDisplayAmount(Number(q.total || 0), q.orgId)
+      const prof = q.profitMargin != null ? toDisplayAmount(Number(q.profitMargin), q.orgId) : 0
+      totalQuotationValue += val
+      const cStat = perCompany.get(q.orgId)
+      if (cStat) {
+        cStat.quotationValue += val
+        cStat.quotationCount += 1
+      }
+      if (q.status === 'PENDING_APPROVAL') pendingApprovals += 1
+      if (q.status === 'DRAFT' || q.status === 'APPROVED' || q.status === 'SENT' || q.status === 'PENDING_APPROVAL') {
+        openQuotations += 1
+      }
+      if (q.status === 'SENT') sentCount += 1
+      if (q.status === 'DECLINED') declinedCount += 1
+      if (q.status === 'ACCEPTED') {
+        acceptedCount += 1
+        acceptedSales += val
+        profitOnAccepted += prof
+        if (cStat) {
+          cStat.acceptedSales += val
+          cStat.acceptedCount += 1
+          cStat.profit += prof
+        }
+        const dt = q.acceptedAt || q.createdAt
+        const key = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`
+        const b = bucketMap.get(key)
+        if (b) {
+          b.amount = Number((b.amount + val).toFixed(2))
+          b.count += 1
+        }
+      }
+    }
+
+    const decidedBase = acceptedCount + declinedCount + sentCount
+    const conversionRate = decidedBase > 0 ? Math.round((acceptedCount / decidedBase) * 100) : 0
+
+    const companies = orgs.map(o => {
+      const st = perCompany.get(o.id)!
+      return {
+        id: o.id,
+        name: o.name,
+        currency: o.currency,
+        exchangeRateToAed: o.exchangeRateToAed,
+        acceptedSales: Number(st.acceptedSales.toFixed(2)),
+        acceptedCount: st.acceptedCount,
+        quotationValue: Number(st.quotationValue.toFixed(2)),
+        quotationCount: st.quotationCount,
+        ...(canViewProfit ? { profitOnAccepted: Number(st.profit.toFixed(2)) } : {}),
+      }
+    })
+
+    return {
+      scope,
+      canUseAllCompanies: role === 'OWNER' && orgs.length >= 1,
+      currency: displayCurrency,
+      acceptedSales: Number(acceptedSales.toFixed(2)),
+      acceptedCount,
+      totalQuotationValue: Number(totalQuotationValue.toFixed(2)),
+      totalQuotationCount: quotations.length,
+      openQuotations,
+      pendingApprovals,
+      conversionRate,
+      ...(canViewProfit ? { profitOnAccepted: Number(profitOnAccepted.toFixed(2)) } : {}),
+      canViewProfit,
+      totalLeads: leadsCount,
+      openTasks,
+      overdueTasks,
+      slaTransfers,
+      monthlyAcceptedSales: monthBuckets,
+      companies,
+    }
+  }
 }

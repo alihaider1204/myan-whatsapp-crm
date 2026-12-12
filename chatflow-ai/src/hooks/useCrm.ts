@@ -18,7 +18,20 @@ export function useTasks(params?: QueryParams) {
 
 export type LeadInput = { title?: string; status?: LeadStatus; value?: number | null; notes?: string | null; contactId?: string | null }
 export type DealInput = { title?: string; value?: number | null; stage?: string; leadId?: string | null }
-export type TaskInput = { title?: string; dueAt?: string | null; isDone?: boolean; leadId?: string | null; assigneeId?: string | null }
+export type TaskInput = {
+  title?: string
+  taskType?: string
+  priority?: string
+  description?: string | null
+  dueAt?: string | null
+  reminderAt?: string | null
+  isDone?: boolean
+  completionNotes?: string | null
+  leadId?: string | null
+  contactId?: string | null
+  quotationId?: string | null
+  assigneeId?: string | null
+}
 
 function useCrmMutation<T, R>(key: string, fn: (v: T) => Promise<R>) {
   const qc = useQueryClient()

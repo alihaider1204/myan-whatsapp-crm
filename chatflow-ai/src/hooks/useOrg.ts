@@ -15,6 +15,14 @@ export type OrgInput = {
   timezone?: string
   language?: string
   currency?: string
+  tradeLicenseNumber?: string | null
+  trn?: string | null
+  phone?: string | null
+  email?: string | null
+  address?: string | null
+  vatRate?: number
+  exchangeRateToAed?: number
+  bankDetails?: string | null
   businessHours?: Organization['businessHours']
   webhookUrl?: string | null
   webhookSecret?: string | null
@@ -66,10 +74,21 @@ export function useUpdatePresence() {
   })
 }
 
-export function useAuditLogs(page: number, enabled = true) {
+export function useAuditLogs(page: number, filters?: { search?: string; action?: string; entity?: string }, enabled = true) {
   return useQuery({
-    queryKey: ['audit-logs', page],
-    queryFn: () => api.get<Paginated<AuditLog>>('/orgs/me/audit-logs', { params: { page, limit: 25 } }).then(r => r.data),
+    queryKey: ['audit-logs', page, filters?.search || '', filters?.action || '', filters?.entity || ''],
+    queryFn: () =>
+      api
+        .get<Paginated<AuditLog>>('/orgs/me/audit-logs', {
+          params: {
+            page,
+            limit: 25,
+            ...(filters?.search ? { search: filters.search } : {}),
+            ...(filters?.action ? { action: filters.action } : {}),
+            ...(filters?.entity ? { entity: filters.entity } : {}),
+          },
+        })
+        .then(r => r.data),
     enabled,
   })
 }

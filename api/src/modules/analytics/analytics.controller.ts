@@ -20,6 +20,11 @@ export class AnalyticsController {
   @Get('lifecycle-funnel') lifecycleFunnel(@OrgId() orgId: string) { return this.analytics.getLifecycleFunnel(orgId) }
   @Get('sales-insights') salesInsights(@OrgId() orgId: string, @Query('from') from?: string, @Query('to') to?: string) { return this.analytics.getSalesInsights(orgId, from, to) }
 
+  @Get('executive-summary')
+  executiveSummary(@OrgId() orgId: string, @Query('scope') scope: string, @CurrentUser() user: any) {
+    return this.analytics.getExecutiveSummary(orgId, user?.id, user?.role, scope === 'all' ? 'all' : 'current')
+  }
+
   @Get('team-summary')
   @Roles('MANAGER')
   teamSummary(@OrgId() orgId: string, @Query('range') range: string) {

@@ -14,13 +14,13 @@ export class OrgsController {
 
   @Get('me')
   getOrg(@OrgId() orgId: string, @CurrentUser() user: any) {
-    return this.orgs.getOrg(orgId, user.role)
+    return this.orgs.getOrg(orgId, user.role, user.id)
   }
 
   @Patch('me')
   @Roles('ADMIN')
   updateOrg(@OrgId() orgId: string, @Body() body: any, @CurrentUser() user: any) {
-    return this.orgs.updateOrg(orgId, body, user.role)
+    return this.orgs.updateOrg(orgId, body, user.role, user.id)
   }
 
   @Get('me/members')
@@ -50,8 +50,19 @@ export class OrgsController {
 
   @Patch('me/members/:id/discount-limit')
   @Roles('ADMIN')
-  updateDiscountLimit(@OrgId() orgId: string, @Param('id') id: string, @Body() body: { maxDiscountPercent: number }) {
-    return this.orgs.updateMemberDiscountLimit(orgId, id, body?.maxDiscountPercent)
+  updateDiscountLimit(@OrgId() orgId: string, @Param('id') id: string, @Body() body: any) {
+    return this.orgs.updateMemberDiscountLimit(orgId, id, body)
+  }
+
+  @Patch('me/members/:id/permissions')
+  @Roles('ADMIN')
+  updateMemberPermissions(@OrgId() orgId: string, @Param('id') id: string, @Body() body: any, @CurrentUser() user: any) {
+    return this.orgs.updateMemberPermissions(orgId, id, body, user)
+  }
+
+  @Get('me/permissions-matrix')
+  permissionsMatrix() {
+    return this.orgs.getPermissionsMatrix()
   }
 
   @Post('me/members/:id/transfer-ownership')

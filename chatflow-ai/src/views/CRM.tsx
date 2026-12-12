@@ -20,7 +20,7 @@ import {
   Avatar, Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, Pagination, Tabs, confirmDialog, formatDate, formatMoney, formatPhone,
 } from '@/components/ui'
 import api, { getErrorMessage } from '@/lib/api'
-import type { Deal, Lead, LeadStatus, Task } from '@/types/api'
+import type { Deal, Lead, LeadStatus, Paginated, Task } from '@/types/api'
 
 const DEAL_STAGES = ['new', 'qualified', 'proposal', 'negotiation', 'won', 'lost']
 const LOST_REASONS = [
@@ -421,13 +421,36 @@ function dueState(t: Task) {
   return null
 }
 
+const TASK_TYPES = [
+  { id: 'CALL', label: 'Call' },
+  { id: 'WHATSAPP', label: 'WhatsApp' },
+  { id: 'MEETING', label: 'Meeting' },
+  { id: 'EMAIL', label: 'Email' },
+  { id: 'FOLLOW_UP', label: 'Follow-up' },
+]
+
+const TASK_PRIORITIES = [
+  { id: 'HIGH', label: 'High', color: '#DC2626' },
+  { id: 'MEDIUM', label: 'Medium', color: '#D97706' },
+  { id: 'LOW', label: 'Low', color: '#64748B' },
+]
+
 function TasksList({ onEdit }: { onEdit: (t: Task | 'new') => void }) {
   const isManager = useHasRole('MANAGER')
-  const [filter, setFilter] = useState<'open' | 'mine' | 'done' | 'all'>('open')
+  const [filter, setFilter] = useState<'open' | 'overdue' | 'mine' | 'done' | 'all'>('open')
+  const [typeFilter, setTypeFilter] = useState('')
   const userId = useAuthStore(s => s.user?.id)
   const { data: members } = useMembers()
-  const params = filter === 'open' ? { status: 'open' } : filter === 'done' ? { status: 'done' } : filter === 'mine' ? { status: 'open', assigneeId: 'me' } : {}
-  const { data, isLoading } = useTasks({ ...params, limit: 100 })
+  const params: Record<string, string | number> = { limit: 100 }
+  if (filter === 'open') params.status = 'open'
+  else if (filter === 'overdue') params.status = 'overdue'
+  else if (filter === 'done') params.status = 'done'
+  else if (filter === 'mine') {
+    params.status = 'open'
+    params.assigneeId = 'me'
+  }
+  if (typeFilter) params.taskType = typeFilter
+  const { data, isLoading } = useTasks(params)
   const updateTask = useUpdateTask()
   const deleteTask = useDeleteTask()
   const tasks = data?.data ?? []
@@ -437,21 +460,40 @@ function TasksList({ onEdit }: { onEdit: (t: Task | 'new') => void }) {
   }
   return (
     <>
-      <Tabs
-        value={filter}
-        onChange={setFilter}
-        items={[{ id: 'open', label: 'Open' }, { id: 'mine', label: 'Assigned to me' }, { id: 'done', label: 'Done' }, { id: 'all', label: 'All' }]}
-        ariaLabel="Task filter"
-        style={{ marginBottom: 14 }}
-      />
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
+        <Tabs
+          value={filter}
+          onChange={setFilter}
+          items={[
+            { id: 'open', label: 'Open' },
+            { id: 'overdue', label: 'Overdue' },
+            { id: 'mine', label: 'Assigned to me' },
+            { id: 'done', label: 'Completed' },
+            { id: 'all', label: 'All' },
+          ]}
+          ariaLabel="Task filter"
+        />
+        <select
+          className="input input-sm"
+          style={{ width: 145 }}
+          value={typeFilter}
+          onChange={e => setTypeFilter(e.target.value)}
+          aria-label="Filter by task type"
+        >
+          <option value="">All types</option>
+          {TASK_TYPES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+        </select>
+      </div>
       {isLoading ? (
         <Loading />
       ) : !tasks.length ? (
-        <EmptyState icon={<ListTodo size={20} />} title="No tasks here" description="Create follow-up tasks. The assignee gets a reminder when a task is due." action={<Button variant="primary" onClick={() => onEdit('new')}><Plus size={15} /> New task</Button>} />
+        <EmptyState icon={<ListTodo size={20} />} title="No tasks here" description="Create follow-up tasks linked to customers, leads, or quotations." action={<Button variant="primary" onClick={() => onEdit('new')}><Plus size={15} /> New task</Button>} />
       ) : (
         <div className="card">
           {tasks.map(t => {
             const state = dueState(t)
+            const priMeta = TASK_PRIORITIES.find(p => p.id === (t.priority || 'MEDIUM')) || TASK_PRIORITIES[1]
+            const typeMeta = TASK_TYPES.find(x => x.id === (t.taskType || 'CALL')) || TASK_TYPES[0]
             return (
               <div key={t.id} className="list-row" style={{ alignItems: 'flex-start' }}>
                 <button
@@ -464,19 +506,44 @@ function TasksList({ onEdit }: { onEdit: (t: Task | 'new') => void }) {
                   {t.isDone ? <CheckCircle2 size={19} color="var(--primary)" /> : <Circle size={19} color="var(--border-strong)" />}
                 </button>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 500, textDecoration: t.isDone ? 'line-through' : 'none', color: t.isDone ? 'var(--text-tertiary)' : 'var(--text-primary)' }}>{t.title}</div>
-                  <div className="text-xs" style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 3, color: 'var(--text-secondary)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 13.5, fontWeight: 500, textDecoration: t.isDone ? 'line-through' : 'none', color: t.isDone ? 'var(--text-tertiary)' : 'var(--text-primary)' }}>
+                      {t.title}
+                    </span>
+                    <Badge color="#2563EB">{typeMeta.label}</Badge>
+                    <Badge color={priMeta.color}>{priMeta.label}</Badge>
+                    {state === 'overdue' && !t.isDone && <Badge color="#DC2626">Overdue</Badge>}
+                  </div>
+                  {t.description && (
+                    <div className="text-xs text-secondary" style={{ marginTop: 3 }}>{t.description}</div>
+                  )}
+                  <div className="text-xs" style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 4, color: 'var(--text-secondary)' }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: state === 'overdue' ? 'var(--danger)' : state === 'today' ? 'var(--warning)' : undefined, fontWeight: state ? 500 : 400 }}>
                       <CalendarClock size={12} />
                       {t.dueAt ? `${state === 'overdue' ? 'Overdue · ' : state === 'today' ? 'Today · ' : ''}${new Date(t.dueAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : 'No due date'}
                     </span>
                     {t.assigneeId && (
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        <User size={12} /> {memberName(t.assigneeId) || 'Former member'}{t.assigneeId === userId ? ' (you)' : ''}
+                        <User size={12} /> {t.assignee?.name || memberName(t.assigneeId) || 'Former member'}{t.assigneeId === userId ? ' (you)' : ''}
+                      </span>
+                    )}
+                    {t.contact && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        Customer: <strong>{t.contact.company || t.contact.name || t.contact.phone}</strong>
                       </span>
                     )}
                     {t.lead && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Briefcase size={12} /> {t.lead.title}</span>}
+                    {t.quotation && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        Quote: <strong>{t.quotation.quoteNumber}</strong>
+                      </span>
+                    )}
                   </div>
+                  {t.completionNotes && (
+                    <div className="text-xs" style={{ marginTop: 4, color: 'var(--primary-text)' }}>
+                      Outcome: {t.completionNotes}
+                    </div>
+                  )}
                 </div>
                 <div className="table-actions">
                   <button type="button" className="icon-btn" aria-label="Edit task" title="Edit" onClick={() => onEdit(t)}><Edit size={14} /></button>
@@ -622,35 +689,110 @@ function TaskModal({ task, onClose }: { task: Task | 'new'; onClose: () => void 
   const create = useCreateTask()
   const update = useUpdateTask()
   const { data: members } = useMembers()
+  const { data: leadsRes } = useLeads({ limit: 50 })
+  const { data: quotesRes } = useQuery({
+    queryKey: ['quotations-for-tasks'],
+    queryFn: () => api.get<Paginated<{ id: string; quoteNumber: string; customerCompany?: string | null }>>('/quotations', { params: { limit: 50 } }).then(r => r.data),
+  })
   const userId = useAuthStore(s => s.user?.id)
   const [form, setForm] = useState(() =>
-    task !== 'new' ? { title: task.title, dueAt: toLocalInput(task.dueAt), assigneeId: task.assigneeId || '' } : { title: '', dueAt: '', assigneeId: userId || '' },
+    task !== 'new'
+      ? {
+          title: task.title,
+          taskType: task.taskType || 'CALL',
+          priority: task.priority || 'MEDIUM',
+          description: task.description || '',
+          dueAt: toLocalInput(task.dueAt),
+          reminderAt: toLocalInput(task.reminderAt || null),
+          assigneeId: task.assigneeId || '',
+          contactId: task.contactId || '',
+          leadId: task.leadId || '',
+          quotationId: task.quotationId || '',
+          completionNotes: task.completionNotes || '',
+        }
+      : {
+          title: '',
+          taskType: 'CALL',
+          priority: 'MEDIUM',
+          description: '',
+          dueAt: '',
+          reminderAt: '',
+          assigneeId: userId || '',
+          contactId: '',
+          leadId: '',
+          quotationId: '',
+          completionNotes: '',
+        },
   )
   const [error, setError] = useState<string | null>(null)
   const isNew = task === 'new'
   const save = () => {
-    const payload = { title: form.title, dueAt: form.dueAt ? new Date(form.dueAt).toISOString() : null, assigneeId: isManager ? (form.assigneeId || null) : (userId || null) }
-    const opts = { onSuccess: () => { toast.success(isNew ? 'Task created' : 'Task updated'); onClose() }, onError: (e: unknown) => setError(getErrorMessage(e)) }
+    const payload = {
+      title: form.title,
+      taskType: form.taskType,
+      priority: form.priority,
+      description: form.description.trim() || null,
+      dueAt: form.dueAt ? new Date(form.dueAt).toISOString() : null,
+      reminderAt: form.reminderAt ? new Date(form.reminderAt).toISOString() : null,
+      assigneeId: isManager ? (form.assigneeId || null) : (userId || null),
+      contactId: form.contactId || null,
+      leadId: form.leadId || null,
+      quotationId: form.quotationId || null,
+      completionNotes: form.completionNotes.trim() || null,
+    }
+    const opts = { onSuccess: () => { toast.success(isNew ? 'Follow-up task created' : 'Task updated'); onClose() }, onError: (e: unknown) => setError(getErrorMessage(e)) }
     if (task === 'new') create.mutate(payload, opts)
     else update.mutate({ id: task.id, ...payload }, opts)
   }
   return (
-    <Modal open onClose={onClose} title={isNew ? 'New task' : 'Edit task'} description={isNew ? 'The assignee gets a reminder when the task is due.' : undefined} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} loading={create.isPending || update.isPending} disabled={!form.title.trim()}>Save</Button></>}>
+    <Modal open onClose={onClose} title={isNew ? 'New follow-up task' : 'Edit follow-up task'} description="Link to a customer, lead, or quotation and set a due date & reminder." footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} loading={create.isPending || update.isPending} disabled={!form.title.trim()}>Save</Button></>}>
       <ErrorText>{error}</ErrorText>
-      <Field label="Task"><input className="input" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} autoFocus maxLength={300} placeholder="Call back about the quote" /></Field>
+      <Field label="Task subject *"><input className="input" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} autoFocus maxLength={300} placeholder="Follow up on Edge Banding quotation" /></Field>
       <div className="form-row">
-        <Field label="Due"><input className="input" type="datetime-local" value={form.dueAt} onChange={e => setForm({ ...form, dueAt: e.target.value })} /></Field>
-        {isManager && (
-          <Field label="Assignee">
-            <select className="input" value={form.assigneeId} onChange={e => setForm({ ...form, assigneeId: e.target.value })}>
-              <option value="">Unassigned</option>
-              {(members || []).filter(m => m.status === 'ACTIVE').map(m => (
-                <option key={m.userId} value={m.userId}>{m.user.firstName} {m.user.lastName}</option>
-              ))}
-            </select>
-          </Field>
-        )}
+        <Field label="Task type">
+          <select className="input" value={form.taskType} onChange={e => setForm({ ...form, taskType: e.target.value })}>
+            {TASK_TYPES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+          </select>
+        </Field>
+        <Field label="Priority">
+          <select className="input" value={form.priority} onChange={e => setForm({ ...form, priority: e.target.value })}>
+            {TASK_PRIORITIES.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+        </Field>
       </div>
+      <div className="form-row">
+        <Field label="Due date & time"><input className="input" type="datetime-local" value={form.dueAt} onChange={e => setForm({ ...form, dueAt: e.target.value })} /></Field>
+        <Field label="Reminder"><input className="input" type="datetime-local" value={form.reminderAt} onChange={e => setForm({ ...form, reminderAt: e.target.value })} /></Field>
+      </div>
+      <Field label="Customer / Party"><ContactPicker value={form.contactId} onChange={contactId => setForm({ ...form, contactId })} /></Field>
+      <div className="form-row">
+        <Field label="Linked Lead">
+          <select className="input" value={form.leadId} onChange={e => setForm({ ...form, leadId: e.target.value })}>
+            <option value="">None</option>
+            {(leadsRes?.data || []).map(l => <option key={l.id} value={l.id}>{l.title}</option>)}
+          </select>
+        </Field>
+        <Field label="Linked Quotation">
+          <select className="input" value={form.quotationId} onChange={e => setForm({ ...form, quotationId: e.target.value })}>
+            <option value="">None</option>
+            {(quotesRes?.data || []).map(q => <option key={q.id} value={q.id}>{q.quoteNumber}{q.customerCompany ? ` — ${q.customerCompany}` : ''}</option>)}
+          </select>
+        </Field>
+      </div>
+      {isManager && (
+        <Field label="Assigned to">
+          <select className="input" value={form.assigneeId} onChange={e => setForm({ ...form, assigneeId: e.target.value })}>
+            <option value="">Unassigned</option>
+            {(members || []).filter(m => m.status === 'ACTIVE').map(m => (
+              <option key={m.userId} value={m.userId}>{m.user.firstName} {m.user.lastName}</option>
+            ))}
+          </select>
+        </Field>
+      )}
+      <Field label="Description"><textarea className="input" rows={2} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Agenda, machine model discussed, or call notes…" /></Field>
+      {!isNew && (
+        <Field label="Completion notes"><textarea className="input" rows={2} value={form.completionNotes} onChange={e => setForm({ ...form, completionNotes: e.target.value })} placeholder="Customer response / next action…" /></Field>
+      )}
     </Modal>
   )
 }

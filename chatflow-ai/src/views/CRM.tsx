@@ -17,8 +17,7 @@ import { useContacts, useContact } from '@/hooks/useContacts'
 import { useAuthStore, useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
 import {
-  Avatar, Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, Pagination, Tabs, confirmDialog, formatDate, formatMoney, formatPhone,
-} from '@/components/ui'
+  Avatar, Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, Pagination, Tabs, confirmDialog, formatDate, formatMoney, formatPhone, Select } from '@/components/ui'
 import api, { getErrorMessage } from '@/lib/api'
 import type { Deal, Lead, LeadStatus, Paginated, Task } from '@/types/api'
 
@@ -177,7 +176,7 @@ function DealsBoard({ currency, onEdit }: { currency: string; onEdit: (d: Deal |
                     <td className="text-secondary">{d.lead?.title || '—'}</td>
                     <td className="tabular" style={{ textAlign: 'right' }}>{d.value != null ? formatMoney(d.value, currency) : '—'}</td>
                     <td>
-                      <select
+                      <Select
                         className="input input-sm"
                         style={{ width: 140, color: STAGE_COLORS[d.stage] || undefined, fontWeight: 500 }}
                         value={d.stage}
@@ -185,7 +184,7 @@ function DealsBoard({ currency, onEdit }: { currency: string; onEdit: (d: Deal |
                         onChange={e => updateDeal.mutate({ id: d.id, stage: e.target.value })}
                       >
                         {DEAL_STAGES.map(s => <option key={s} value={s}>{cap(s)}</option>)}
-                      </select>
+                      </Select>
                     </td>
                     <td>
                       <div className="table-actions">
@@ -246,9 +245,9 @@ function DealsBoard({ currency, onEdit }: { currency: string; onEdit: (d: Deal |
                     </div>
                     <div className="tabular" style={{ fontSize: 15, fontWeight: 600 }}>{d.value != null ? formatMoney(d.value, currency) : <span className="text-tertiary text-sm">No value</span>}</div>
                     {d.lead && <div className="text-xs text-secondary truncate">Lead · {d.lead.title}</div>}
-                    <select className="input input-sm" value={d.stage} aria-label="Stage" onChange={e => updateDeal.mutate({ id: d.id, stage: e.target.value })}>
+                    <Select className="input input-sm" value={d.stage} aria-label="Stage" onChange={e => updateDeal.mutate({ id: d.id, stage: e.target.value })}>
                       {DEAL_STAGES.map(s => <option key={s} value={s}>{cap(s)}</option>)}
-                    </select>
+                    </Select>
                   </div>
                 ))}
                 {!col.length && <div className="board-empty">No deals</div>}
@@ -329,9 +328,9 @@ function LeadsTable({ currency, onEdit }: { currency: string; onEdit: (l: Lead |
                         {l.contact.company ? ` · ${l.contact.company}` : ''}
                       </div>
                     )}
-                    <select className="input input-sm" value={l.status} aria-label="Lead status" onChange={e => updateLead.mutate({ id: l.id, status: e.target.value as LeadStatus })}>
+                    <Select className="input input-sm" value={l.status} aria-label="Lead status" onChange={e => updateLead.mutate({ id: l.id, status: e.target.value as LeadStatus })}>
                       {LEAD_STATUSES.map(s => <option key={s} value={s}>{cap(s)}</option>)}
-                    </select>
+                    </Select>
                     <Link
                       href={l.contact ? `/quotations?contactId=${l.contact.id}&leadId=${l.id}` : `/quotations?leadId=${l.id}&customerName=${encodeURIComponent(l.title)}`}
                       className="btn btn-secondary btn-sm"
@@ -365,7 +364,7 @@ function LeadsTable({ currency, onEdit }: { currency: string; onEdit: (l: Lead |
                     </td>
                     <td className="tabular" style={{ textAlign: 'right' }}>{l.value != null ? formatMoney(l.value, currency) : <span className="text-tertiary">—</span>}</td>
                     <td>
-                      <select
+                      <Select
                         className="input input-sm"
                         style={{ width: 136, color: LEAD_COLORS[l.status], fontWeight: 500 }}
                         value={l.status}
@@ -373,7 +372,7 @@ function LeadsTable({ currency, onEdit }: { currency: string; onEdit: (l: Lead |
                         onChange={e => updateLead.mutate({ id: l.id, status: e.target.value as LeadStatus })}
                       >
                         {LEAD_STATUSES.map(s => <option key={s} value={s}>{cap(s)}</option>)}
-                      </select>
+                      </Select>
                     </td>
                     <td className="hide-mobile text-secondary">{formatDate(l.createdAt)}</td>
                     <td>
@@ -473,7 +472,7 @@ function TasksList({ onEdit }: { onEdit: (t: Task | 'new') => void }) {
           ]}
           ariaLabel="Task filter"
         />
-        <select
+        <Select
           className="input input-sm"
           style={{ width: 145 }}
           value={typeFilter}
@@ -482,7 +481,7 @@ function TasksList({ onEdit }: { onEdit: (t: Task | 'new') => void }) {
         >
           <option value="">All types</option>
           {TASK_TYPES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
-        </select>
+        </Select>
       </div>
       {isLoading ? (
         <Loading />
@@ -608,24 +607,24 @@ function DealModal({ deal, currency, onClose }: { deal: Deal | 'new'; currency: 
       <div className="form-row">
         <Field label={`Value (${currency})`}><input className="input tabular" type="number" min="0" step="0.01" value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} /></Field>
         <Field label="Stage">
-          <select className="input" value={form.stage} onChange={e => setForm({ ...form, stage: e.target.value })}>
+          <Select className="input" value={form.stage} onChange={e => setForm({ ...form, stage: e.target.value })}>
             {DEAL_STAGES.map(s => <option key={s} value={s}>{cap(s)}</option>)}
-          </select>
+          </Select>
         </Field>
       </div>
       {form.stage === 'lost' && (
         <Field label="Why was this deal lost?" hint="Tracked in Reports → Why Deals Were Lost">
-          <select className="input" value={form.lostReason} onChange={e => setForm({ ...form, lostReason: e.target.value })}>
+          <Select className="input" value={form.lostReason} onChange={e => setForm({ ...form, lostReason: e.target.value })}>
             <option value="">Select reason…</option>
             {LOST_REASONS.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
-          </select>
+          </Select>
         </Field>
       )}
       <Field label="Lead" hint={isManager ? 'Optional' : 'Required — select one of your assigned leads'}>
-        <select className="input" value={effectiveLeadId} onChange={e => setForm({ ...form, leadId: e.target.value })}>
+        <Select className="input" value={effectiveLeadId} onChange={e => setForm({ ...form, leadId: e.target.value })}>
           {isManager ? <option value="">No lead</option> : !(leads?.data?.length) && <option value="">Create a lead first…</option>}
           {(leads?.data || []).map(l => <option key={l.id} value={l.id}>{l.title}</option>)}
-        </select>
+        </Select>
       </Field>
     </Modal>
   )
@@ -642,10 +641,10 @@ function ContactPicker({ value, onChange }: { value: string; onChange: (id: stri
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 3fr)', gap: 8 }}>
       <input className="input" placeholder="Search contacts…" value={search} onChange={e => setSearch(e.target.value)} aria-label="Search contacts" />
-      <select className="input" value={value} onChange={e => onChange(e.target.value)} aria-label="Contact">
+      <Select className="input" value={value} onChange={e => onChange(e.target.value)} aria-label="Contact">
         <option value="">No contact</option>
         {options.map(c => <option key={c.id} value={c.id}>{c.name || formatPhone(c.phone)}{c.name && c.phone ? ` · ${formatPhone(c.phone)}` : ''}</option>)}
-      </select>
+      </Select>
     </div>
   )
 }
@@ -674,9 +673,9 @@ function LeadModal({ lead, prefillContactId, onClose }: { lead: Lead | 'new'; pr
       <div className="form-row">
         <Field label="Estimated value"><input className="input tabular" type="number" min="0" step="0.01" value={form.value} onChange={e => setForm({ ...form, value: e.target.value })} /></Field>
         <Field label="Status">
-          <select className="input" value={form.status} onChange={e => setForm({ ...form, status: e.target.value as LeadStatus })}>
+          <Select className="input" value={form.status} onChange={e => setForm({ ...form, status: e.target.value as LeadStatus })}>
             {LEAD_STATUSES.map(s => <option key={s} value={s}>{cap(s)}</option>)}
-          </select>
+          </Select>
         </Field>
       </div>
       <Field label="Notes"><textarea className="input" rows={3} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} /></Field>
@@ -750,14 +749,14 @@ function TaskModal({ task, onClose }: { task: Task | 'new'; onClose: () => void 
       <Field label="Task subject *"><input className="input" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} autoFocus maxLength={300} placeholder="Follow up on Edge Banding quotation" /></Field>
       <div className="form-row">
         <Field label="Task type">
-          <select className="input" value={form.taskType} onChange={e => setForm({ ...form, taskType: e.target.value })}>
+          <Select className="input" value={form.taskType} onChange={e => setForm({ ...form, taskType: e.target.value })}>
             {TASK_TYPES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
-          </select>
+          </Select>
         </Field>
         <Field label="Priority">
-          <select className="input" value={form.priority} onChange={e => setForm({ ...form, priority: e.target.value })}>
+          <Select className="input" value={form.priority} onChange={e => setForm({ ...form, priority: e.target.value })}>
             {TASK_PRIORITIES.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
-          </select>
+          </Select>
         </Field>
       </div>
       <div className="form-row">
@@ -767,26 +766,26 @@ function TaskModal({ task, onClose }: { task: Task | 'new'; onClose: () => void 
       <Field label="Customer / Party"><ContactPicker value={form.contactId} onChange={contactId => setForm({ ...form, contactId })} /></Field>
       <div className="form-row">
         <Field label="Linked Lead">
-          <select className="input" value={form.leadId} onChange={e => setForm({ ...form, leadId: e.target.value })}>
+          <Select className="input" value={form.leadId} onChange={e => setForm({ ...form, leadId: e.target.value })}>
             <option value="">None</option>
             {(leadsRes?.data || []).map(l => <option key={l.id} value={l.id}>{l.title}</option>)}
-          </select>
+          </Select>
         </Field>
         <Field label="Linked Quotation">
-          <select className="input" value={form.quotationId} onChange={e => setForm({ ...form, quotationId: e.target.value })}>
+          <Select className="input" value={form.quotationId} onChange={e => setForm({ ...form, quotationId: e.target.value })}>
             <option value="">None</option>
             {(quotesRes?.data || []).map(q => <option key={q.id} value={q.id}>{q.quoteNumber}{q.customerCompany ? ` — ${q.customerCompany}` : ''}</option>)}
-          </select>
+          </Select>
         </Field>
       </div>
       {isManager && (
         <Field label="Assigned to">
-          <select className="input" value={form.assigneeId} onChange={e => setForm({ ...form, assigneeId: e.target.value })}>
+          <Select className="input" value={form.assigneeId} onChange={e => setForm({ ...form, assigneeId: e.target.value })}>
             <option value="">Unassigned</option>
             {(members || []).filter(m => m.status === 'ACTIVE').map(m => (
               <option key={m.userId} value={m.userId}>{m.user.firstName} {m.user.lastName}</option>
             ))}
-          </select>
+          </Select>
         </Field>
       )}
       <Field label="Description"><textarea className="input" rows={2} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Agenda, machine model discussed, or call notes…" /></Field>
@@ -1031,13 +1030,13 @@ function LogIncomingInquiryModal({ onClose, onSuccess }: { onClose: () => void; 
       <ErrorText>{error}</ErrorText>
       <div className="form-row">
         <Field label="Channel">
-          <select className="input" value={channel} onChange={e => setChannel(e.target.value)}>
+          <Select className="input" value={channel} onChange={e => setChannel(e.target.value)}>
             <option value="WHATSAPP">WhatsApp</option>
             <option value="EMAIL">Email</option>
             <option value="META_ADS">Meta Lead Ads</option>
             <option value="WEBSITE_CHAT">Website Chat</option>
             <option value="WEBSITE_FORM">Website Form</option>
-          </select>
+          </Select>
         </Field>
         <Field label="Sender Name"><input className="input" value={contactName} onChange={e => setContactName(e.target.value)} placeholder="Rashid Al Ameri" /></Field>
       </div>

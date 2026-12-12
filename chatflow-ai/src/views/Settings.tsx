@@ -11,7 +11,7 @@ import { useChangePassword } from '@/hooks/useAuth'
 import { useAiStatus } from '@/hooks/useAi'
 import { useAuthStore, hasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
-import { Button, Badge, ErrorText, Field, Loading, PageHeader, confirmDialog, formatDateTime } from '@/components/ui'
+import { Button, Badge, ErrorText, Field, Loading, PageHeader, confirmDialog, formatDateTime, Select } from '@/components/ui'
 import type { Organization } from '@/types/api'
 import type { LucideIcon } from 'lucide-react'
 
@@ -175,14 +175,14 @@ function OrganizationForm({ org }: { org: Organization }) {
       </Field>
       <div className="form-row">
         <Field label="Timezone">
-          <select className="input" value={form.timezone} onChange={e => setForm({ ...form, timezone: e.target.value })}>
+          <Select className="input" value={form.timezone} onChange={e => setForm({ ...form, timezone: e.target.value })}>
             {tzs.map(tz => <option key={tz} value={tz}>{tz}</option>)}
-          </select>
+          </Select>
         </Field>
         <Field label="Currency">
-          <select className="input" value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })}>
+          <Select className="input" value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })}>
             {CURRENCIES.concat(CURRENCIES.includes(form.currency) ? [] : [form.currency]).map(c => <option key={c} value={c}>{c}</option>)}
-          </select>
+          </Select>
         </Field>
       </div>
       <div className="form-row">
@@ -244,9 +244,9 @@ function HoursForm({ org }: { org: Organization }) {
       {enabled && (
         <>
           <Field label="Timezone">
-            <select className="input" value={timezone} onChange={e => setTimezone(e.target.value)}>
+            <Select className="input" value={timezone} onChange={e => setTimezone(e.target.value)}>
               {tzs.map(tz => <option key={tz} value={tz}>{tz}</option>)}
-            </select>
+            </Select>
           </Field>
           {DAYS.map(([key, label]) => {
             const slots = days[key] || []
@@ -446,7 +446,7 @@ function AuditSection() {
             placeholder="Search user or module…"
             aria-label="Search audit logs"
           />
-          <select
+          <Select
             className="input input-sm"
             style={{ width: 130 }}
             value={actionFilter}
@@ -457,7 +457,7 @@ function AuditSection() {
             <option value="POST">Create (POST)</option>
             <option value="PATCH">Update (PATCH)</option>
             <option value="DELETE">Delete (DELETE)</option>
-          </select>
+          </Select>
         </div>
       </div>
       {isLoading ? <Loading /> : !rows.length ? <p className="hint">No activity recorded yet.</p> : (

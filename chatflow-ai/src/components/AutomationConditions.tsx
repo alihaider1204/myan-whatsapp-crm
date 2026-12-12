@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import api, { getErrorMessage } from '@/lib/api'
-import { Button, ErrorText, Field } from './ui'
+import { Button, ErrorText, Field, Select } from './ui'
 import type { Config, Paginated } from '@/types/api'
 
 export type Condition = { field: string; operator: string; value?: string | number | boolean }
@@ -21,17 +21,17 @@ export function AutomationConditions({ value, onChange }: { value: ConditionGrou
   return <div style={{ display: 'grid', gap: 12, marginTop: 20 }}>
     <strong style={{ fontSize: 13 }}>Only continue when</strong>
     <ErrorText>{error ? getErrorMessage(error) : null}</ErrorText>
-    <label className="text-sm">Match <select className="input" aria-label="Condition match mode" value={value.mode} onChange={e => onChange({ ...value, mode: e.target.value as 'all' | 'any' })}><option value="all">all conditions</option><option value="any">any condition</option></select></label>
+    <label className="text-sm">Match <Select className="input" aria-label="Condition match mode" value={value.mode} onChange={e => onChange({ ...value, mode: e.target.value as 'all' | 'any' })}><option value="all">all conditions</option><option value="any">any condition</option></Select></label>
     {value.rules.map((rule, index) => {
       const field = data?.fields.find(field => field.key === rule.field)
       return <div key={index} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-        <select className="input" style={{ flex: 1, minWidth: 160 }} aria-label={`Condition ${index + 1} field`} value={rule.field} onChange={e => {
+        <Select className="input" style={{ flex: 1, minWidth: 160 }} aria-label={`Condition ${index + 1} field`} value={rule.field} onChange={e => {
           const next = data?.fields.find(field => field.key === e.target.value)
           if (next) changeRule(index, { field: next.key, operator: next.operators[0], value: emptyValue(next) })
-        }}>{data?.fields.map(field => <option key={field.key} value={field.key}>{field.label}</option>)}</select>
-        <select className="input" style={{ flex: 1, minWidth: 140 }} aria-label={`Condition ${index + 1} comparison`} value={rule.operator} onChange={e => changeRule(index, { ...rule, operator: e.target.value, value: ['isSet', 'isNotSet'].includes(e.target.value) ? undefined : rule.value ?? (field ? emptyValue(field) : '') })}>{field?.operators.map(op => <option key={op} value={op}>{names[op]}</option>)}</select>
+        }}>{data?.fields.map(field => <option key={field.key} value={field.key}>{field.label}</option>)}</Select>
+        <Select className="input" style={{ flex: 1, minWidth: 140 }} aria-label={`Condition ${index + 1} comparison`} value={rule.operator} onChange={e => changeRule(index, { ...rule, operator: e.target.value, value: ['isSet', 'isNotSet'].includes(e.target.value) ? undefined : rule.value ?? (field ? emptyValue(field) : '') })}>{field?.operators.map(op => <option key={op} value={op}>{names[op]}</option>)}</Select>
         {!['isSet', 'isNotSet'].includes(rule.operator) && (field?.type === 'boolean'
-          ? <select className="input" style={{ width: 110 }} aria-label={`Condition ${index + 1} value`} value={String(rule.value)} onChange={e => changeRule(index, { ...rule, value: e.target.value === 'true' })}><option value="true">Yes</option><option value="false">No</option></select>
+          ? <Select className="input" style={{ width: 110 }} aria-label={`Condition ${index + 1} value`} value={String(rule.value)} onChange={e => changeRule(index, { ...rule, value: e.target.value === 'true' })}><option value="true">Yes</option><option value="false">No</option></Select>
           : <input className="input" style={{ flex: 1, minWidth: 130 }} aria-label={`Condition ${index + 1} value`} type={field?.type === 'number' ? 'number' : 'text'} maxLength={500} value={typeof rule.value === 'boolean' ? '' : rule.value ?? ''} onChange={e => changeRule(index, { ...rule, value: field?.type === 'number' ? e.target.value === '' ? undefined : Number(e.target.value) : e.target.value })} />)}
         <Button size="sm" aria-label={`Remove condition ${index + 1}`} onClick={() => onChange({ ...value, rules: value.rules.filter((_, i) => i !== index) })}>Remove</Button>
       </div>
@@ -70,13 +70,13 @@ export function AutomationPreview({ triggers, conditions, workflow }: { triggers
   const { data: deals, error: dealError } = useQuery({ queryKey: ['automation-preview-deals'], queryFn: () => api.get<Paginated<Choice>>('/crm/deals', { params: { limit: 100 } }).then(r => r.data), enabled: open })
   const recordError = contactError || conversationError || leadError || dealError
   const result = attempt?.input === input ? attempt.result : undefined
-  const choice = (title: string, value: string, set: (value: string) => void, rows: Choice[] = []) => <Field label={title}><select className="input" value={value} onChange={e => set(e.target.value)}><option value="">None</option>{rows.map(row => <option key={row.id} value={row.id}>{row.name || row.title || row.contact?.name || row.phone || row.contact?.phone || 'Conversation'}{row.channel ? ` (${row.channel})` : ''}</option>)}</select></Field>
+  const choice = (title: string, value: string, set: (value: string) => void, rows: Choice[] = []) => <Field label={title}><Select className="input" value={value} onChange={e => set(e.target.value)}><option value="">None</option>{rows.map(row => <option key={row.id} value={row.id}>{row.name || row.title || row.contact?.name || row.phone || row.contact?.phone || 'Conversation'}{row.channel ? ` (${row.channel})` : ''}</option>)}</Select></Field>
   return <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 24 }}>
     <Button onClick={() => setOpen(!open)}>{open ? 'Hide test panel' : workflow ? `Simulate ${workflow.versionNumber ? `published v${workflow.versionNumber}` : 'saved draft'}` : 'Test triggers and conditions'}</Button>
     {open && <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
       <p className="hint">This test reads saved data only. It sends no messages and changes no records. Optional records must refer to the same customer.</p>
       <ErrorText>{recordError ? getErrorMessage(recordError, 'Could not load sample records') : null}</ErrorText>
-      <Field label="Sample event"><select className="input" value={eventType} onChange={e => { setEventType(e.target.value); setDetail('') }}>{['MESSAGE_INBOUND', 'NEW_CONVERSATION', 'LEAD_STATUS_CHANGED', 'DEAL_STAGE_CHANGED', 'TAG_ADDED', 'OUTSIDE_BUSINESS_HOURS', 'ORDER_EVENT', 'CAMPAIGN_REPLIED'].map(type => <option key={type} value={type}>{type.replaceAll('_', ' ').toLowerCase()}</option>)}</select></Field>
+      <Field label="Sample event"><Select className="input" value={eventType} onChange={e => { setEventType(e.target.value); setDetail('') }}>{['MESSAGE_INBOUND', 'NEW_CONVERSATION', 'LEAD_STATUS_CHANGED', 'DEAL_STAGE_CHANGED', 'TAG_ADDED', 'OUTSIDE_BUSINESS_HOURS', 'ORDER_EVENT', 'CAMPAIGN_REPLIED'].map(type => <option key={type} value={type}>{type.replaceAll('_', ' ').toLowerCase()}</option>)}</Select></Field>
       <Field label="Sample message"><textarea className="input" maxLength={4096} value={message} onChange={e => setMessage(e.target.value)} /></Field>
       {!['MESSAGE_INBOUND', 'NEW_CONVERSATION', 'OUTSIDE_BUSINESS_HOURS'].includes(eventType) && <Field label="Event value (status, stage, tag, order type or campaign)"><input className="input" maxLength={200} value={detail} onChange={e => setDetail(e.target.value)} /></Field>}
       <Field label="Find contact"><input className="input" value={search} onChange={e => { setSearch(e.target.value); setContactId(''); setConversationId(''); setLeadId(''); setDealId('') }} placeholder="Search by name, phone or email" /></Field>
@@ -84,7 +84,7 @@ export function AutomationPreview({ triggers, conditions, workflow }: { triggers
       {choice('Conversation (optional)', conversationId, setConversationId, conversations?.data)}
       {choice('Lead (optional)', leadId, setLeadId, leads?.data)}
       {choice('Deal (optional)', dealId, setDealId, deals?.data)}
-      {workflow && saved.data?.actions.map((action, index) => action.type === 'WAIT' && <Field key={index} label={`Action ${index + 1}: simulated ${String(action.config.kind || '').toLowerCase()} wait`}><select className="input" value={waitOutcomes[index] || ''} onChange={e => setWaitOutcomes(previous => { const next = { ...previous }; if (e.target.value) next[index] = e.target.value; else delete next[index]; return next })}><option value="">Stop here and show waiting</option><option value="SUCCESS">Matching event occurs</option><option value="TIMEOUT">Timeout expires</option></select></Field>)}
+      {workflow && saved.data?.actions.map((action, index) => action.type === 'WAIT' && <Field key={index} label={`Action ${index + 1}: simulated ${String(action.config.kind || '').toLowerCase()} wait`}><Select className="input" value={waitOutcomes[index] || ''} onChange={e => setWaitOutcomes(previous => { const next = { ...previous }; if (e.target.value) next[index] = e.target.value; else delete next[index]; return next })}><option value="">Stop here and show waiting</option><option value="SUCCESS">Matching event occurs</option><option value="TIMEOUT">Timeout expires</option></Select></Field>)}
       {workflow?.disabled && <p className="hint">Save the draft before simulating it. Historical versions can be tested independently.</p>}
       <ErrorText>{saved.error ? getErrorMessage(saved.error) : null}</ErrorText>
       <Button disabled={workflow?.disabled} loading={test.isPending} onClick={() => test.mutate(input, { onSuccess: result => setAttempt({ input, result }), onError: error => setAttempt({ input, error: getErrorMessage(error) }) })}>Run test</Button>

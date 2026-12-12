@@ -8,7 +8,7 @@ import {
 } from '@/hooks/useTemplates'
 import { useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
-import { Button, Badge, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, SearchInput, Tabs, confirmDialog, formatDate } from '@/components/ui'
+import { Button, Badge, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, SearchInput, Tabs, confirmDialog, formatDate, Select } from '@/components/ui'
 import { getErrorMessage } from '@/lib/api'
 import type { Template, TemplateButton, TemplateCategory } from '@/types/api'
 
@@ -232,16 +232,16 @@ function TemplateEditor({ template, onClose }: { template: Template | 'new'; onC
           </Field>
           <div className="form-row">
             <Field label="Category" hint={form.category === 'MARKETING' ? 'Promotions & offers' : form.category === 'UTILITY' ? 'Order & account updates' : 'One-time passcodes'}>
-              <select className="input" value={form.category} onChange={e => set('category', e.target.value as TemplateCategory)}>
+              <Select className="input" value={form.category} onChange={e => set('category', e.target.value as TemplateCategory)}>
                 <option value="UTILITY">Utility</option>
                 <option value="MARKETING">Marketing</option>
                 <option value="AUTHENTICATION">Authentication</option>
-              </select>
+              </Select>
             </Field>
             <Field label="Language">
-              <select className="input" value={form.language} onChange={e => set('language', e.target.value)} disabled={!isNew}>
+              <Select className="input" value={form.language} onChange={e => set('language', e.target.value)} disabled={!isNew}>
                 {LANGUAGES.map(l => <option key={l} value={l}>{l}</option>)}
-              </select>
+              </Select>
             </Field>
           </div>
           <Field label="Header (optional)" hint="Max 60 characters">
@@ -270,11 +270,11 @@ function TemplateEditor({ template, onClose }: { template: Template | 'new'; onC
           <div className="label">Buttons <span className="text-secondary" style={{ fontWeight: 400 }}>(optional, up to 3)</span></div>
           {form.buttons.map((b, i) => (
             <div key={i} style={{ display: 'flex', gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
-              <select className="input" style={{ width: 140 }} value={b.type} onChange={e => set('buttons', form.buttons.map((x, j) => (j === i ? { ...x, type: e.target.value as TemplateButton['type'] } : x)))}>
+              <Select className="input" style={{ width: 140 }} value={b.type} onChange={e => set('buttons', form.buttons.map((x, j) => (j === i ? { ...x, type: e.target.value as TemplateButton['type'] } : x)))}>
                 <option value="QUICK_REPLY">Quick reply</option>
                 <option value="URL">Website</option>
                 <option value="PHONE_NUMBER">Call</option>
-              </select>
+              </Select>
               <input className="input" style={{ flex: 1, minWidth: 120 }} placeholder="Label" maxLength={25} value={b.text} onChange={e => set('buttons', form.buttons.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} />
               {b.type === 'URL' && <input className="input" style={{ flex: 1, minWidth: 160 }} placeholder="https://…" value={b.url || ''} onChange={e => set('buttons', form.buttons.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))} />}
               {b.type === 'PHONE_NUMBER' && <input className="input" style={{ flex: 1, minWidth: 160 }} placeholder="+14155550100" value={b.phone_number || ''} onChange={e => set('buttons', form.buttons.map((x, j) => (j === i ? { ...x, phone_number: e.target.value } : x)))} />}

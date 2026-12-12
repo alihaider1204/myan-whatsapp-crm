@@ -9,7 +9,7 @@ import { useContacts, useCreateContact } from '@/hooks/useContacts'
 import { useOrg } from '@/hooks/useOrg'
 import { useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
-import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatDate, formatMoney } from '@/components/ui'
+import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatDate, formatMoney, Select } from '@/components/ui'
 import type { Contact, Paginated, ProductItem, ProductSpec, QuotationAttachmentPage, QuotationRecord, QuotationTemplateConfig } from '@/types/api'
 
 const STATUS_COLORS: Record<string, string> = {
@@ -1586,11 +1586,11 @@ function QuotationBuilderModal({
             </div>
           )}
           <Field label="Currency">
-            <select className="input" value={quoteCurrency} aria-label="Quotation currency" onChange={e => setQuoteCurrency(e.target.value)}>
+            <Select className="input" value={quoteCurrency} aria-label="Quotation currency" onChange={e => setQuoteCurrency(e.target.value)}>
               {CURRENCY_OPTIONS.map(c => (
                 <option key={c.code} value={c.code}>{c.label}</option>
               ))}
-            </select>
+            </Select>
           </Field>
         </div>
 
@@ -1683,20 +1683,20 @@ function QuotationBuilderModal({
             return (
               <div key={idx} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border)', marginBottom: 8, display: 'grid', gap: 6 }}>
                 <div className="form-row" style={{ gap: 6 }}>
-                  <select className="input" value={row.productId} onChange={e => pickProduct(idx, e.target.value)}>
+                  <Select className="input" value={row.productId} onChange={e => pickProduct(idx, e.target.value)}>
                     <option value="">Select product…</option>
                     {filteredProducts.map(p => (
                       <option key={p.id} value={p.id}>
                         {p.sku} — {p.name} ({formatMoney(p.sellingPrice, p.currency)}){typeof p.stockQuantity === 'number' && p.stockQuantity > 0 ? ` · Stock: ${p.stockQuantity}` : ''}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   <input className="input" placeholder="Product / Item name" value={row.name} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))} />
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '76px minmax(0, 1fr) 112px 32px', gap: 6, alignItems: 'center' }}>
                   <input className="input tabular" type="number" min={1} placeholder="Qty" value={row.quantity} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, quantity: Number(e.target.value) } : x)))} />
                   <input className="input tabular" type="number" min={0} step="0.01" placeholder={`Price (${quoteCurrency})`} value={row.unitPrice} onChange={e => setItems(prev => prev.map((x, i) => (i === idx ? { ...x, unitPrice: Number(e.target.value) } : x)))} />
-                  <select
+                  <Select
                     className="input"
                     value={String(row.vatRate)}
                     aria-label="Line VAT rate"
@@ -1704,7 +1704,7 @@ function QuotationBuilderModal({
                   >
                     <option value={String(defaultVatRate || 5)}>{defaultVatRate || 5}% VAT</option>
                     <option value="0">No VAT (0%)</option>
-                  </select>
+                  </Select>
                   <button type="button" className="icon-btn" disabled={items.length === 1} onClick={() => setItems(prev => prev.filter((_, i) => i !== idx))}>
                     <Trash2 size={13} />
                   </button>
@@ -2374,10 +2374,10 @@ function ProductModal({
       <div className="form-row">
         <Field label="Brand"><input className="input" value={brand} onChange={e => setBrand(e.target.value)} placeholder="e.g. Altendorf / SCM / Felder" /></Field>
         <Field label="Condition">
-          <select className="input" value={condition} onChange={e => setCondition(e.target.value)}>
+          <Select className="input" value={condition} onChange={e => setCondition(e.target.value)}>
             <option value="NEW">New</option>
             <option value="USED">Used</option>
-          </select>
+          </Select>
         </Field>
       </div>
       <div className="form-row">
@@ -2396,20 +2396,20 @@ function ProductModal({
       </div>
       <div className="form-row">
         <Field label="Stock Availability">
-          <select className="input" value={stockAvailability} onChange={e => setStockAvailability(e.target.value)}>
+          <Select className="input" value={stockAvailability} onChange={e => setStockAvailability(e.target.value)}>
             <option value="IN_STOCK">In Stock</option>
             <option value="ON_ORDER">On Order</option>
             <option value="OUT_OF_STOCK">Out of Stock</option>
-          </select>
+          </Select>
         </Field>
         <Field label="Machine Type">
-          <select className="input" value={machineType} onChange={e => setMachineType(e.target.value)}>
+          <Select className="input" value={machineType} onChange={e => setMachineType(e.target.value)}>
             <option value="">Select type…</option>
             <option value="MANUAL">Manual</option>
             <option value="SEMI_AUTOMATIC">Semi-Automatic</option>
             <option value="AUTOMATIC">Automatic</option>
             <option value="CNC">CNC</option>
-          </select>
+          </Select>
         </Field>
       </div>
       <div className="form-row">
@@ -2589,11 +2589,11 @@ function TemplateTab() {
       <div className="form-row">
         <Field label="Company Display Name"><input className="input" value={form.companyDisplayName} onChange={e => setDraft({ ...form, companyDisplayName: e.target.value })} /></Field>
         <Field label="Company Default Currency" hint="Pakistan: PKR · Dubai/UAE: AED · Oman: OMR">
-          <select className="input" value={form.currency || 'AED'} onChange={e => setDraft({ ...form, currency: e.target.value })}>
+          <Select className="input" value={form.currency || 'AED'} onChange={e => setDraft({ ...form, currency: e.target.value })}>
             {CURRENCY_OPTIONS.map(c => (
               <option key={c.code} value={c.code}>{c.label}</option>
             ))}
-          </select>
+          </Select>
         </Field>
       </div>
       <Field label="Tagline"><input className="input" value={form.tagline || ''} onChange={e => setDraft({ ...form, tagline: e.target.value })} /></Field>

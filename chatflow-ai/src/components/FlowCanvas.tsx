@@ -1,7 +1,7 @@
 'use client'
 
 import { useId, useState } from 'react'
-import { Button } from '@/components/ui'
+import { Button, Select } from '@/components/ui'
 import { connectFlowPort, FLOW_END, FLOW_TEAM, flowPorts, flowPosition } from '@/lib/flow-graph'
 import type { FlowNode } from '@/types/api'
 
@@ -24,7 +24,7 @@ export default function FlowCanvas({ nodes, selected, onSelect, onChange, disabl
     <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, padding: 12, borderBottom: '1px solid var(--border)' }}>
       <strong style={{ flex: 1 }}>Branching canvas</strong>
       <Button size="sm" disabled={disabled} onClick={() => onChange(nodes.map((n, i) => ({ ...n, position: { x: 60 + (i % 3) * 300, y: 60 + Math.floor(i / 3) * 210 } })))}>Arrange</Button>
-      <label className="text-xs">Zoom <select className="input input-sm" aria-label="Canvas zoom" value={zoom} onChange={e => setZoom(Number(e.target.value))}>{[0.5, 0.75, 1, 1.25].map(v => <option key={v} value={v}>{v * 100}%</option>)}</select></label>
+      <label className="text-xs">Zoom <Select className="input input-sm" aria-label="Canvas zoom" value={zoom} onChange={e => setZoom(Number(e.target.value))}>{[0.5, 0.75, 1, 1.25].map(v => <option key={v} value={v}>{v * 100}%</option>)}</Select></label>
     </div>
     <p id={`${marker}-help`} className="hint" style={{ padding: '0 12px' }}>Select a step to edit it. Drag steps, or focus a step and use arrow keys to move it (Shift for larger moves). Edit paths below. Moving a step does not change its paths.</p>
     <div tabIndex={0} role="region" aria-label="Scrollable flow diagram" style={{ height: 430, overflow: 'auto', background: 'var(--bg)' }}>
@@ -62,12 +62,12 @@ export default function FlowCanvas({ nodes, selected, onSelect, onChange, disabl
     {active && <fieldset disabled={disabled} style={{ margin: 0, padding: 14, border: 0, borderTop: '1px solid var(--border)', display: 'grid', gap: 8 }}><legend className="sr-only">Selected step connections</legend>
       <strong className="text-sm">Paths from {labels[active.type]}</strong>
       {flowPorts(active).length === 0 && <span className="hint">Hands over and stops the flow.</span>}
-      {flowPorts(active).map(port => <label key={port.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, 1fr) 2fr', alignItems: 'center', gap: 10, fontSize: 13 }}><span>{port.label}</span><select className="input input-sm" value={port.target} onChange={e => onChange(connectFlowPort(nodes, active.id, port.key, e.target.value))}>
+      {flowPorts(active).map(port => <label key={port.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, 1fr) 2fr', alignItems: 'center', gap: 10, fontSize: 13 }}><span>{port.label}</span><Select className="input input-sm" value={port.target} onChange={e => onChange(connectFlowPort(nodes, active.id, port.key, e.target.value))}>
         <option value={FLOW_END}>End / return to caller</option>
         {port.key === 'failureNodeId' && <option value={FLOW_TEAM}>Hand over to team</option>}
         {!nodes.some(n => n.id === port.target) && ![FLOW_END, FLOW_TEAM].includes(port.target) && <option value={port.target}>Missing step: {port.target}</option>}
         {nodes.map(n => <option key={n.id} value={n.id}>{stepLabel(n)} {n.data?.text?.slice(0, 30)}</option>)}
-      </select></label>)}
+      </Select></label>)}
     </fieldset>}
   </section>
 }

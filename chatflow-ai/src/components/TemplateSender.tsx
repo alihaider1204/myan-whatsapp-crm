@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useApprovedTemplates, templateBody, templateVariableCount } from '@/hooks/useTemplates'
-import { Button, Field, Loading, Modal } from './ui'
+import { Button, Field, Loading, Modal, Select } from './ui'
 
 type Props = {
   open: boolean
@@ -68,14 +68,14 @@ function TemplateSenderDialog({ onClose, onSend, sending, contactName, title = '
       ) : (
         <>
           <Field label="Template">
-            <select className="input" value={templateId} onChange={e => chooseTemplate(e.target.value)}>
+            <Select className="input" value={templateId} onChange={e => chooseTemplate(e.target.value)}>
               <option value="">Choose an approved template…</option>
               {templates.map(t => (
                 <option key={t.id} value={t.id}>
                   {t.name} ({t.language})
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
           {vars.map((v, i) => (
             <Field key={i} label={`Variable {{${i + 1}}}`} hint={i === 0 ? 'Tip: {{contact.name}} inserts the customer’s name.' : undefined}>

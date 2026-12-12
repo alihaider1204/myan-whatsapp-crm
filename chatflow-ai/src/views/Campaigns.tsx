@@ -12,8 +12,7 @@ import { useApprovedTemplates, templateBody, templateVariableCount } from '@/hoo
 import { useContactTags, useContacts } from '@/hooks/useContacts'
 import { toast } from '@/store/toast.store'
 import {
-  Avatar, Button, Badge, Card, EmptyState, ErrorText, Field, Loading, PageHeader, Pagination, StatCard, Tabs, confirmDialog, formatDateTime, formatPhone,
-} from '@/components/ui'
+  Avatar, Button, Badge, Card, EmptyState, ErrorText, Field, Loading, PageHeader, Pagination, StatCard, Tabs, confirmDialog, formatDateTime, formatPhone, Select } from '@/components/ui'
 import { getErrorMessage } from '@/lib/api'
 import type { Campaign, CampaignTotals } from '@/types/api'
 
@@ -302,10 +301,10 @@ function CampaignWizard({ onDone }: { onDone: () => void }) {
                 ) : (
                   <>
                     <Field label="Approved template">
-                      <select className="input" value={templateId} onChange={e => chooseTemplate(e.target.value)}>
+                      <Select className="input" value={templateId} onChange={e => chooseTemplate(e.target.value)}>
                         <option value="">Choose a template…</option>
                         {templates.map(t => <option key={t.id} value={t.id}>{t.name} · {t.category.toLowerCase()} · {t.language}</option>)}
-                      </select>
+                      </Select>
                     </Field>
                     {vars.map((v, i) => (
                       <Field key={i} label={`Variable {{${i + 1}}}`} hint={i === 0 ? 'Use {{contact.name}} to personalise with each contact’s name.' : undefined}>
@@ -339,9 +338,9 @@ function CampaignWizard({ onDone }: { onDone: () => void }) {
                 )}
                 {audienceType === 'leadStatus' && (
                   <Field label="Contacts with a lead in status">
-                    <select className="input" value={leadStatus} onChange={e => setLeadStatus(e.target.value)}>
+                    <Select className="input" value={leadStatus} onChange={e => setLeadStatus(e.target.value)}>
                       {['NEW', 'QUALIFIED', 'NURTURING', 'WON', 'LOST'].map(s => <option key={s} value={s}>{s.charAt(0) + s.slice(1).toLowerCase()}</option>)}
-                    </select>
+                    </Select>
                   </Field>
                 )}
                 {audienceType === 'contacts' && (
@@ -463,10 +462,10 @@ function CampaignDetail({ id, onBack }: { id: string; onBack: () => void }) {
         title="Recipients"
         padded={false}
         actions={
-          <select className="input input-sm" style={{ width: 160 }} value={status} aria-label="Filter recipients by status" onChange={e => { setStatus(e.target.value); setPage(1) }}>
+          <Select className="input input-sm" style={{ width: 160 }} value={status} aria-label="Filter recipients by status" onChange={e => { setStatus(e.target.value); setPage(1) }}>
             <option value="">All statuses</option>
             {RECIPIENT_STATUSES.map(s => <option key={s} value={s}>{s === 'SENDING' ? 'Pending' : s.charAt(0) + s.slice(1).toLowerCase()}</option>)}
-          </select>
+          </Select>
         }
       >
         <div className="table-wrap">

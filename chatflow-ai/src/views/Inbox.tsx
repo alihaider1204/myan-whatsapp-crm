@@ -19,7 +19,7 @@ import { useAiStatus, useSuggestReply } from '@/hooks/useAi'
 import MessageMedia, { isMediaMessage } from '@/components/MessageMedia'
 import TemplateSender from '@/components/TemplateSender'
 import ConversationAutomation from '@/components/ConversationAutomation'
-import { Avatar, Badge, Button, Field, Modal, SearchInput, Spinner, Tabs, promptDialog, formatPhone, timeAgo, formatDateTime } from '@/components/ui'
+import { Avatar, Badge, Button, Field, Modal, SearchInput, Spinner, Tabs, promptDialog, formatPhone, timeAgo, formatDateTime, Select } from '@/components/ui'
 import { useAuthStore, useHasRole } from '@/store/auth.store'
 import { useSocketStore } from '@/store/socket.store'
 import { toast } from '@/store/toast.store'
@@ -232,20 +232,20 @@ export default function Inbox() {
               <Tabs value={filter} onChange={setFilter} items={isManager ? FILTERS : FILTERS.filter(f => f.id !== 'unassigned')} ariaLabel="Conversation filter" />
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-              <select className="input input-sm" value={channel} onChange={e => setChannel(e.target.value)} aria-label="Channel">
+              <Select className="input input-sm" value={channel} onChange={e => setChannel(e.target.value)} aria-label="Channel">
                 <option value="all">All channels</option>
                 <option value="whatsapp">WhatsApp</option>
                 <option value="email">Email</option>
                 <option value="instagram">Instagram</option>
                 <option value="messenger">Messenger</option>
-              </select>
-              <select className="input input-sm" value={lifecycle} onChange={e => setLifecycle(e.target.value)} aria-label="Lifecycle stage">
+              </Select>
+              <Select className="input input-sm" value={lifecycle} onChange={e => setLifecycle(e.target.value)} aria-label="Lifecycle stage">
                 <option value="all">All lifecycle stages</option>
                 <option value="NEW_LEAD">New Lead</option>
                 <option value="HOT_LEAD">Hot Lead</option>
                 <option value="PAYMENT">Payment</option>
                 <option value="CUSTOMER">Customer</option>
-              </select>
+              </Select>
             </div>
           </div>
 
@@ -1016,7 +1016,7 @@ function ContactPanel({ conv, onClose }: { conv: Conversation; onClose: () => vo
         {c && (
           <div style={{ marginBottom: 12 }}>
             <div className="eyebrow" style={{ marginBottom: 6 }}>Lifecycle Stage</div>
-            <select
+            <Select
               className="input input-sm"
               aria-label="Contact lifecycle stage"
               value={c.lifecycleStage || 'NEW_LEAD'}
@@ -1035,7 +1035,7 @@ function ContactPanel({ conv, onClose }: { conv: Conversation; onClose: () => vo
               <option value="HOT_LEAD">Hot Lead</option>
               <option value="PAYMENT">Payment</option>
               <option value="CUSTOMER">Customer (Won)</option>
-            </select>
+            </Select>
           </div>
         )}
         {rows.map(r => (

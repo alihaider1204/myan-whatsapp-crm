@@ -10,7 +10,7 @@ import {
 import api, { getErrorMessage } from '@/lib/api'
 import { useAuthStore, useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
-import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatMoney } from '@/components/ui'
+import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatMoney, Select } from '@/components/ui'
 
 interface EmployeeProfile {
   orgId: string
@@ -561,12 +561,12 @@ function ApplyLeaveModal({ onClose }: { onClose: () => void }) {
     >
       <ErrorText>{error}</ErrorText>
       <Field label="Leave Type">
-        <select className="input" value={type} onChange={e => setType(e.target.value as 'ANNUAL' | 'SICK' | 'CASUAL' | 'UNPAID')}>
+        <Select className="input" value={type} onChange={e => setType(e.target.value as 'ANNUAL' | 'SICK' | 'CASUAL' | 'UNPAID')}>
           <option value="ANNUAL">Annual Leave</option>
           <option value="SICK">Sick Leave</option>
           <option value="CASUAL">Casual Leave</option>
           <option value="UNPAID">Unpaid Leave</option>
-        </select>
+        </Select>
       </Field>
       <div className="form-row">
         <Field label="Start Date"><input className="input" type="date" value={startDate} onChange={e => setStartDate(e.target.value)} /></Field>
@@ -1027,12 +1027,12 @@ function DocumentsTab({ isManager, scopeAll }: { isManager: boolean; scopeAll: b
               </button>
             ))}
           </div>
-          <select className="input input-sm" style={{ width: 160 }} value={docType} onChange={e => setDocType(e.target.value)} aria-label="Filter document type">
+          <Select className="input input-sm" style={{ width: 160 }} value={docType} onChange={e => setDocType(e.target.value)} aria-label="Filter document type">
             <option value="">All document types</option>
             {DOC_TYPES.map(t => (
               <option key={t.id} value={t.id}>{t.label}</option>
             ))}
-          </select>
+          </Select>
           <input
             className="input input-sm"
             style={{ width: 190 }}
@@ -1216,19 +1216,19 @@ function EmployeeDocumentModal({
       <ErrorText>{error}</ErrorText>
       {isNew && (
         <Field label="Employee *">
-          <select className="input" value={userId} onChange={e => setUserId(e.target.value)}>
+          <Select className="input" value={userId} onChange={e => setUserId(e.target.value)}>
             <option value="">Select employee…</option>
             {employees.map(emp => (
               <option key={emp.userId} value={emp.userId}>
                 {emp.user ? `${emp.user.firstName} ${emp.user.lastName}`.trim() || emp.user.email : emp.userId}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
       )}
       <div className="form-row">
         <Field label="Document Type *">
-          <select
+          <Select
             className="input"
             value={docType}
             onChange={e => {
@@ -1240,7 +1240,7 @@ function EmployeeDocumentModal({
             {DOC_TYPES.map(t => (
               <option key={t.id} value={t.id}>{t.label}</option>
             ))}
-          </select>
+          </Select>
         </Field>
         <Field label="Document Title *">
           <input className="input" value={title} onChange={e => setTitle(e.target.value)} placeholder="Emirates ID" />

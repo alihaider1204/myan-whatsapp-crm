@@ -1,8 +1,12 @@
 'use client'
 
-import { ReactNode, useEffect, useState, useId, isValidElement, cloneElement, ButtonHTMLAttributes, CSSProperties, InputHTMLAttributes } from 'react'
+import {
+  Children, Fragment, ReactNode, useEffect, useMemo, useRef, useState, useId, isValidElement, cloneElement,
+  ButtonHTMLAttributes, ChangeEvent, CSSProperties, InputHTMLAttributes,
+} from 'react'
+import { createPortal } from 'react-dom'
 import { create } from 'zustand'
-import { Loader2, Search, X } from 'lucide-react'
+import { Check, ChevronDown, Loader2, Search, X } from 'lucide-react'
 
 // ── Buttons ─────────────────────────────────────
 
@@ -118,7 +122,11 @@ export function EmptyState({ icon, title, description, action }: { icon?: ReactN
 export function Field({ label, hint, children, error }: { label?: ReactNode; hint?: ReactNode; children: ReactNode; error?: string | null }) {
   const fieldId = useId()
   type ControlProps = { id?: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean | 'true' | 'false' | 'grammar' | 'spelling' }
-  const control = isValidElement<ControlProps>(children) && typeof children.type === 'string' && ['input', 'select', 'textarea'].includes(children.type) ? children : null
+  const control =
+    isValidElement<ControlProps>(children) &&
+    ((typeof children.type === 'string' && ['input', 'select', 'textarea'].includes(children.type)) || children.type === Select)
+      ? children
+      : null
   const controlId = control?.props.id || fieldId
   const helpId = `${fieldId}-help`
   return (
@@ -127,6 +135,341 @@ export function Field({ label, hint, children, error }: { label?: ReactNode; hin
       {control ? cloneElement(control, { id: controlId, 'aria-describedby': [control.props['aria-describedby'], error || hint ? helpId : null].filter(Boolean).join(' ') || undefined, 'aria-invalid': error ? true : control.props['aria-invalid'] }) : children}
       {error ? <div id={helpId} className="hint" style={{ color: 'var(--danger)' }}>{error}</div> : hint ? <div id={helpId} className="hint">{hint}</div> : null}
     </div>
+  )
+}
+
+// ── Custom Themed Select Dropdown ───────────────
+
+export interface SelectOption {
+  value: string
+  label: string
+  disabled?: boolean
+  group?: string
+}
+
+export interface SelectProps {
+  id?: string
+  name?: string
+  value?: string | number | readonly string[]
+  defaultValue?: string | number
+  onChange?: (e: ChangeEvent<HTMLSelectElement>) => void
+  onValueChange?: (value: string) => void
+  options?: SelectOption[]
+  children?: ReactNode
+  placeholder?: string
+  searchable?: boolean
+  disabled?: boolean
+  required?: boolean
+  className?: string
+  style?: CSSProperties
+  title?: string
+  'aria-label'?: string
+  'aria-describedby'?: string
+  'aria-invalid'?: boolean | 'true' | 'false' | 'grammar' | 'spelling'
+}
+
+function nodeToText(node: ReactNode): string {
+  if (node == null || typeof node === 'boolean') return ''
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(nodeToText).join('')
+  if (isValidElement<{ children?: ReactNode }>(node)) return nodeToText(node.props.children)
+  return ''
+}
+
+function extractOptionsFromChildren(children: ReactNode, group?: string): SelectOption[] {
+  const out: SelectOption[] = []
+  Children.forEach(children, child => {
+    if (!isValidElement<{ value?: string | number; label?: string; disabled?: boolean; children?: ReactNode }>(child)) return
+    if (child.type === Fragment) {
+      out.push(...extractOptionsFromChildren(child.props.children, group))
+    } else if (child.type === 'optgroup') {
+      out.push(...extractOptionsFromChildren(child.props.children, child.props.label || group))
+    } else if (child.type === 'option') {
+      const text = nodeToText(child.props.children).trim()
+      const val = child.props.value !== undefined ? String(child.props.value) : text
+      out.push({ value: val, label: text || val, disabled: !!child.props.disabled, group })
+    }
+  })
+  return out
+}
+
+export function Select({
+  id,
+  name,
+  value,
+  defaultValue,
+  onChange,
+  onValueChange,
+  options: optionsProp,
+  children,
+  placeholder,
+  searchable,
+  disabled,
+  className = '',
+  style,
+  title,
+  'aria-label': ariaLabel,
+  'aria-describedby': ariaDescribedBy,
+  'aria-invalid': ariaInvalid,
+}: SelectProps) {
+  const listboxId = useId()
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [highlightIdx, setHighlightIdx] = useState(0)
+  const [uncontrolled, setUncontrolled] = useState(() => (defaultValue != null ? String(defaultValue) : ''))
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; minWidth: number; maxWidth: number }>({
+    top: 0,
+    left: 0,
+    minWidth: 160,
+    maxWidth: 360,
+  })
+
+  const parsedOptions = useMemo(
+    () => (optionsProp ? optionsProp : extractOptionsFromChildren(children)),
+    [optionsProp, children],
+  )
+
+  const currentValue = value !== undefined ? String(value ?? '') : uncontrolled
+  const selectedOption = parsedOptions.find(o => o.value === currentValue)
+  const showSearch = searchable ?? parsedOptions.length >= 10
+  const isSmall = className.includes('input-sm')
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return parsedOptions
+    return parsedOptions.filter(o => o.label.toLowerCase().includes(q) || o.value.toLowerCase().includes(q) || (o.group || '').toLowerCase().includes(q))
+  }, [parsedOptions, query])
+
+  const updatePosition = () => {
+    const el = triggerRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    const spaceBelow = vh - rect.bottom
+    const spaceAbove = rect.top
+    const flipUp = spaceBelow < 220 && spaceAbove > spaceBelow
+    const maxWidth = Math.max(160, vw - 24)
+    const minWidth = Math.min(Math.max(rect.width, 140), maxWidth)
+    const left = Math.max(12, Math.min(rect.left, vw - minWidth - 12))
+    setPos(flipUp ? { bottom: vh - rect.top + 4, left, minWidth, maxWidth } : { top: rect.bottom + 4, left, minWidth, maxWidth })
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const onDocMouseDown = (e: MouseEvent) => {
+      const t = e.target as Node
+      if (triggerRef.current?.contains(t) || menuRef.current?.contains(t)) return
+      setOpen(false)
+      setQuery('')
+    }
+    const onWindowChange = () => updatePosition()
+    document.addEventListener('mousedown', onDocMouseDown)
+    window.addEventListener('resize', onWindowChange)
+    window.addEventListener('scroll', onWindowChange, true)
+    return () => {
+      document.removeEventListener('mousedown', onDocMouseDown)
+      window.removeEventListener('resize', onWindowChange)
+      window.removeEventListener('scroll', onWindowChange, true)
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    if (showSearch) {
+      requestAnimationFrame(() => searchRef.current?.focus())
+    }
+  }, [open, showSearch])
+
+  const clampedIdx = filtered.length > 0 ? Math.min(highlightIdx, filtered.length - 1) : -1
+
+  useEffect(() => {
+    if (!open || clampedIdx < 0 || !listRef.current) return
+    const opt = listRef.current.querySelector<HTMLElement>(`[data-opt-idx="${clampedIdx}"]`)
+    opt?.scrollIntoView({ block: 'nearest' })
+  }, [open, clampedIdx])
+
+  const selectValue = (nextVal: string) => {
+    if (value === undefined) setUncontrolled(nextVal)
+    onValueChange?.(nextVal)
+    if (onChange) {
+      const synthetic = {
+        target: { value: nextVal, name: name || '' },
+        currentTarget: { value: nextVal, name: name || '' },
+      } as ChangeEvent<HTMLSelectElement>
+      onChange(synthetic)
+    }
+    setOpen(false)
+    setQuery('')
+    triggerRef.current?.focus()
+  }
+
+  const toggleOpen = () => {
+    if (disabled) return
+    if (open) {
+      setOpen(false)
+      setQuery('')
+    } else {
+      updatePosition()
+      const idx = Math.max(0, parsedOptions.findIndex(o => o.value === currentValue))
+      setHighlightIdx(idx)
+      setQuery('')
+      setOpen(true)
+    }
+  }
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (disabled) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      if (!open) {
+        toggleOpen()
+      } else if (filtered.length > 0) {
+        setHighlightIdx(i => (i + 1) % filtered.length)
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (!open) {
+        toggleOpen()
+      } else if (filtered.length > 0) {
+        setHighlightIdx(i => (i - 1 + filtered.length) % filtered.length)
+      }
+    } else if (e.key === 'Enter' || (e.key === ' ' && !showSearch)) {
+      if (open) {
+        e.preventDefault()
+        const target = clampedIdx >= 0 ? filtered[clampedIdx] : null
+        if (target && !target.disabled) selectValue(target.value)
+      } else {
+        e.preventDefault()
+        toggleOpen()
+      }
+    } else if (e.key === 'Escape' && open) {
+      e.preventDefault()
+      e.stopPropagation()
+      setOpen(false)
+      setQuery('')
+      triggerRef.current?.focus()
+    } else if (e.key === 'Tab' && open) {
+      setOpen(false)
+      setQuery('')
+    }
+  }
+
+  const displayLabel = selectedOption?.label ?? placeholder ?? parsedOptions[0]?.label ?? ''
+  const isPlaceholder = !selectedOption || (selectedOption.value === '' && parsedOptions.length > 1)
+  const extraClass = className
+    .split(/\s+/)
+    .filter(c => c && c !== 'input')
+    .join(' ')
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        id={id}
+        type="button"
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listboxId : undefined}
+        aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid}
+        title={title || displayLabel}
+        disabled={disabled}
+        className={`ui-select-trigger${isSmall ? ' input-sm' : ''}${extraClass ? ` ${extraClass}` : ''}`}
+        style={style}
+        onClick={toggleOpen}
+        onKeyDown={handleKeyDown}
+      >
+        <span className={`ui-select-label${isPlaceholder ? ' placeholder' : ''}`}>{displayLabel || 'Select…'}</span>
+        <ChevronDown size={isSmall ? 13 : 14} className="ui-select-chevron" aria-hidden="true" />
+      </button>
+
+      {open && typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            id={listboxId}
+            role="listbox"
+            aria-label={ariaLabel || 'Options'}
+            className="ui-select-menu"
+            style={{
+              top: pos.top,
+              bottom: pos.bottom,
+              left: pos.left,
+              minWidth: pos.minWidth,
+              maxWidth: pos.maxWidth,
+            }}
+            onKeyDown={handleKeyDown}
+          >
+            {showSearch && (
+              <div className="ui-select-search">
+                <Search size={13} aria-hidden="true" />
+                <input
+                  ref={searchRef}
+                  type="text"
+                  value={query}
+                  onChange={e => {
+                    setQuery(e.target.value)
+                    setHighlightIdx(0)
+                  }}
+                  placeholder="Search options…"
+                  aria-label="Filter options"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={() => setQuery('')}
+                    style={{ background: 'none', border: 'none', padding: 0, display: 'flex', color: 'var(--icon-color)', cursor: 'pointer' }}
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+            )}
+            <div ref={listRef} className="ui-select-list">
+              {filtered.length === 0 ? (
+                <div className="ui-select-empty">No matching options</div>
+              ) : (
+                filtered.map((opt, idx) => {
+                  const prevGroup = idx > 0 ? filtered[idx - 1].group : undefined
+                  const showGroup = opt.group && opt.group !== prevGroup
+                  const isSelected = opt.value === currentValue
+                  return (
+                    <Fragment key={`${opt.value}-${idx}`}>
+                      {showGroup && <div className="ui-select-group">{opt.group}</div>}
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        data-opt-idx={idx}
+                        data-highlighted={idx === clampedIdx}
+                        disabled={opt.disabled}
+                        className="ui-select-option"
+                        onMouseDown={e => e.preventDefault()}
+                        onMouseEnter={() => setHighlightIdx(idx)}
+                        onClick={() => !opt.disabled && selectValue(opt.value)}
+                      >
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
+                        {isSelected && <Check size={14} style={{ color: 'var(--primary)', flexShrink: 0 }} />}
+                      </button>
+                    </Fragment>
+                  )
+                })
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   )
 }
 

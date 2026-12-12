@@ -14,8 +14,7 @@ import { toast } from '@/store/toast.store'
 import TemplateSender from '@/components/TemplateSender'
 import {
   Avatar, Button, Badge, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, Pagination, SearchInput, confirmDialog, promptDialog,
-  formatPhone, formatDate, formatDateTime,
-} from '@/components/ui'
+  formatPhone, formatDate, formatDateTime, Select } from '@/components/ui'
 import { getErrorMessage } from '@/lib/api'
 import type { Contact, ImportResult } from '@/types/api'
 
@@ -194,15 +193,15 @@ export default function Contacts() {
 
       <div className="toolbar">
         <SearchInput value={search} onChange={setSearch} placeholder="Search by name, phone or email…" aria-label="Search contacts" />
-        <select className="input" value={tag} onChange={e => setTag(e.target.value)} aria-label="Filter by tag">
+        <Select className="input" value={tag} onChange={e => setTag(e.target.value)} aria-label="Filter by tag">
           <option value="">All tags</option>
           {tags.map(t => <option key={t.tag} value={t.tag}>{t.tag} ({t.count})</option>)}
-        </select>
-        <select className="input" value={subscribed} onChange={e => setSubscribed(e.target.value)} aria-label="Filter by subscription">
+        </Select>
+        <Select className="input" value={subscribed} onChange={e => setSubscribed(e.target.value)} aria-label="Filter by subscription">
           <option value="">All contacts</option>
           <option value="true">Subscribed</option>
           <option value="false">Opted out</option>
-        </select>
+        </Select>
       </div>
 
       {selected.length > 0 && (
@@ -423,10 +422,10 @@ function ContactForm({ contact, onClose }: { contact: Contact | 'new'; onClose: 
             <input className="input" type="tel" value={form.phone} onChange={set('phone')} placeholder="+971 50 123 4567" autoFocus={isNew} />
           </Field>
           <Field label="Customer Type">
-            <select className="input" value={form.customerType} onChange={set('customerType')}>
+            <Select className="input" value={form.customerType} onChange={set('customerType')}>
               <option value="COMPANY">Company</option>
               <option value="INDIVIDUAL">Individual</option>
-            </select>
+            </Select>
           </Field>
         </div>
         <div className="form-row">
@@ -439,15 +438,15 @@ function ContactForm({ contact, onClose }: { contact: Contact | 'new'; onClose: 
         </div>
         <div className="form-row">
           <Field label="Customer Category">
-            <select className="input" value={form.customerCategory} onChange={set('customerCategory')}>
+            <Select className="input" value={form.customerCategory} onChange={set('customerCategory')}>
               <option value="">Select category…</option>
               <option value="END_USER">End User</option>
               <option value="DEALER">Dealer</option>
               <option value="DISTRIBUTOR">Distributor</option>
-            </select>
+            </Select>
           </Field>
           <Field label="Industry">
-            <select className="input" value={form.industry} onChange={set('industry')}>
+            <Select className="input" value={form.industry} onChange={set('industry')}>
               <option value="">Select industry…</option>
               <option value="Woodworking">Woodworking</option>
               <option value="Furniture">Furniture</option>
@@ -456,27 +455,27 @@ function ContactForm({ contact, onClose }: { contact: Contact | 'new'; onClose: 
               <option value="Trading">Trading</option>
               <option value="Manufacturing">Manufacturing</option>
               <option value="Other">Other</option>
-            </select>
+            </Select>
           </Field>
         </div>
         <div className="form-row">
           <Field label="Credit Terms">
-            <select className="input" value={form.creditTerms} onChange={set('creditTerms')}>
+            <Select className="input" value={form.creditTerms} onChange={set('creditTerms')}>
               <option value="">Default / None</option>
               <option value="Cash">Cash</option>
               <option value="15 Days">15 Days</option>
               <option value="30 Days">30 Days</option>
               <option value="60 Days">60 Days</option>
-            </select>
+            </Select>
           </Field>
           <Field label="Payment Terms">
-            <select className="input" value={form.paymentTerms} onChange={set('paymentTerms')}>
+            <Select className="input" value={form.paymentTerms} onChange={set('paymentTerms')}>
               <option value="">Default / None</option>
               <option value="Advance">100% Advance</option>
               <option value="50% Advance, 50% On Delivery">50% Advance, 50% On Delivery</option>
               <option value="On Delivery">On Delivery</option>
               <option value="Credit">Credit</option>
-            </select>
+            </Select>
           </Field>
         </div>
         <div className="form-row">

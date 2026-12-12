@@ -12,7 +12,7 @@ import WorkflowVersions, { type VersionChoice } from '@/components/WorkflowVersi
 import FlowCanvas from '@/components/FlowCanvas'
 import SubflowFields from '@/components/SubflowFields'
 import { normalizeFlowGraph, removeFlowNode } from '@/lib/flow-graph'
-import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatDate } from '@/components/ui'
+import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatDate, Select } from '@/components/ui'
 import type { BotState, ChatbotFlow, FlowNode, FlowTriggerType as TriggerType, MenuOption } from '@/types/api'
 
 /** A `next` pointing at no step ends the flow (the engine finds no node and stops). */
@@ -216,7 +216,7 @@ function CreateFlowModal({ onClose, onCreated }: { onClose: () => void; onCreate
   return (
     <Modal open onClose={onClose} title="New chatbot flow" footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={create.isPending || createTemplate.isPending} onClick={submit}>Create draft</Button></>}>
       <ErrorText>{error}</ErrorText>
-      <Field label="Starting point"><select className="input" value={templateId} onChange={e => setTemplateId(e.target.value)}><option value="">Blank flow</option>{templates.data?.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
+      <Field label="Starting point"><Select className="input" value={templateId} onChange={e => setTemplateId(e.target.value)}><option value="">Blank flow</option>{templates.data?.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></Field>
       {templates.error && <ErrorText>{getErrorMessage(templates.error)}</ErrorText>}
       {templateId ? <div className="callout"><strong>{templates.data?.find(t => t.id === templateId)?.description}</strong><p>{templates.data?.find(t => t.id === templateId)?.notes}</p><span className="hint">Creates an editable draft. Review it, test its paths and publish when ready.</span></div> : <>
       <Field label="Name"><input className="input" autoFocus value={name} maxLength={120} onChange={e => setName(e.target.value)} placeholder="Welcome menu" /></Field>
@@ -230,9 +230,9 @@ function TriggerFields({ type, value, onType, onValue, disabled }: { type: Trigg
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
       <Field label="Starts when">
-        <select className="input" value={type} disabled={disabled} onChange={e => onType(e.target.value as TriggerType)}>
+        <Select className="input" value={type} disabled={disabled} onChange={e => onType(e.target.value as TriggerType)}>
           {(Object.keys(TRIGGER_LABEL) as TriggerType[]).map(t => <option key={t} value={t}>{TRIGGER_LABEL[t]}</option>)}
-        </select>
+        </Select>
       </Field>
       {!['all', 'manual'].includes(type) && (
         <Field label="Keywords" hint="Separate several with commas. Matches whole words, ignoring case.">
@@ -436,12 +436,12 @@ function NextSelect({ value, targets, selfIndex, onChange, label = 'Then', defau
   return (
     <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'var(--text-secondary)' }}>
       <span style={{ flexShrink: 0, minWidth: 52 }}>{label}</span>
-      <select className="input input-sm" value={value || (defaultLabel === 'Hand over to the team' ? '' : END)} onChange={e => onChange(e.target.value || undefined)}>
+      <Select className="input input-sm" value={value || (defaultLabel === 'Hand over to the team' ? '' : END)} onChange={e => onChange(e.target.value || undefined)}>
         {defaultLabel === 'Hand over to the team' && <option value="">{defaultLabel}</option>}
         <option value={END}>End / return to caller</option>
         {value && value !== END && !targets.some(t => t.id === value) && <option value={value}>Saved target: {value}</option>}
         {targets.map((t, i) => <option key={t.id} value={t.id}>Go to {t.label}{i === selfIndex ? ' (this step)' : ''}</option>)}
-      </select>
+      </Select>
     </label>
   )
 }
@@ -454,9 +454,9 @@ function StepFields({ parentId, step, index, targets, onChange }: { parentId: st
     case 'question':
       return <>
         <Field label="Question"><textarea className="input" rows={2} maxLength={4000} value={d.text || ''} onChange={e => onChange({ text: e.target.value })} placeholder="What is your email address?" /></Field>
-        <Field label="Answer type"><select className="input" value={d.answerType || 'text'} onChange={e => onChange({ answerType: e.target.value as NonNullable<FlowNode['data']>['answerType'], contactField: undefined, min: undefined, max: undefined })}>{['text', 'email', 'phone', 'number', 'date'].map(type => <option key={type} value={type}>{type === 'date' ? 'Date (YYYY-MM-DD)' : type.charAt(0).toUpperCase() + type.slice(1)}</option>)}</select></Field>
+        <Field label="Answer type"><Select className="input" value={d.answerType || 'text'} onChange={e => onChange({ answerType: e.target.value as NonNullable<FlowNode['data']>['answerType'], contactField: undefined, min: undefined, max: undefined })}>{['text', 'email', 'phone', 'number', 'date'].map(type => <option key={type} value={type}>{type === 'date' ? 'Date (YYYY-MM-DD)' : type.charAt(0).toUpperCase() + type.slice(1)}</option>)}</Select></Field>
         <Field label="Save answer as" hint="Lowercase letters, numbers and underscores, starting with a letter. Example: customer_email."><input className="input" maxLength={40} value={d.variableName || ''} onChange={e => onChange({ variableName: e.target.value })} /></Field>
-        <Field label="Also update contact field"><select className="input" value={d.contactField || ''} onChange={e => onChange({ contactField: e.target.value as NonNullable<FlowNode['data']>['contactField'] || undefined })}><option value="">Variable only</option>{(d.answerType === 'email' ? ['email'] : d.answerType === 'text' ? ['name', 'city', 'country'] : []).map(field => <option key={field} value={field}>{field}</option>)}</select></Field>
+        <Field label="Also update contact field"><Select className="input" value={d.contactField || ''} onChange={e => onChange({ contactField: e.target.value as NonNullable<FlowNode['data']>['contactField'] || undefined })}><option value="">Variable only</option>{(d.answerType === 'email' ? ['email'] : d.answerType === 'text' ? ['name', 'city', 'country'] : []).map(field => <option key={field} value={field}>{field}</option>)}</Select></Field>
         {d.answerType === 'number' && <div style={{ display: 'flex', gap: 8 }}><Field label="Minimum (optional)"><input className="input" type="number" value={d.min ?? ''} onChange={e => onChange({ min: e.target.value === '' ? undefined : Number(e.target.value) })} /></Field><Field label="Maximum (optional)"><input className="input" type="number" value={d.max ?? ''} onChange={e => onChange({ max: e.target.value === '' ? undefined : Number(e.target.value) })} /></Field></div>}
         {d.answerType === 'text' && <Field label="Maximum answer length"><input className="input" type="number" min={1} max={1000} value={d.maxLength ?? 1000} onChange={e => onChange({ maxLength: Number(e.target.value) })} /></Field>}
         <QuestionOptions data={d} index={index} targets={targets} onChange={onChange} />

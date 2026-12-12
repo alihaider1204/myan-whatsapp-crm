@@ -8,7 +8,7 @@ import { useOrg, useUpdateOrg, useWhatsappAccounts } from '@/hooks/useOrg'
 import { useAuthStore, hasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
 import WhatsAppConnect from '@/components/WhatsAppConnect'
-import { Button, ErrorText, Field, Loading, Logo, formatPhone } from '@/components/ui'
+import { Button, ErrorText, Field, Loading, Logo, formatPhone, Select } from '@/components/ui'
 import { getErrorMessage } from '@/lib/api'
 
 const STEPS = [
@@ -114,14 +114,14 @@ function WorkspaceStep({ onNext }: { onNext: () => void }) {
       <Field label="Website (optional)"><input className="input" value={form.website} maxLength={300} onChange={set('website')} placeholder="acme.com" /></Field>
       <div className="form-row">
         <Field label="Time zone">
-          <select className="input" value={form.timezone} onChange={set('timezone')}>
+          <Select className="input" value={form.timezone} onChange={set('timezone')}>
             {(tzs.includes(form.timezone) ? tzs : [form.timezone, ...tzs]).map(t => <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>)}
-          </select>
+          </Select>
         </Field>
         <Field label="Currency">
-          <select className="input" value={form.currency} onChange={set('currency')}>
+          <Select className="input" value={form.currency} onChange={set('currency')}>
             {(CURRENCIES.includes(form.currency) ? CURRENCIES : [form.currency, ...CURRENCIES]).map(c => <option key={c} value={c}>{c}</option>)}
-          </select>
+          </Select>
         </Field>
       </div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 24, paddingTop: 16, borderTop: '1px solid var(--border)' }}>

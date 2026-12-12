@@ -13,7 +13,7 @@ import { useApprovedTemplates, templateVariableCount } from '@/hooks/useTemplate
 import { useContactTags } from '@/hooks/useContacts'
 import { useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
-import { Button, Badge, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatDate } from '@/components/ui'
+import { Button, Badge, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatDate, Select } from '@/components/ui'
 import type { Automation as AutomationRow, CampaignPage, Config, ConfigValue, Paginated, Sequence } from '@/types/api'
 
 const TRIGGERS: Record<string, string> = {
@@ -225,9 +225,9 @@ function AutomationModal({ automation, onClose }: { automation: AutomationRow | 
       <SectionTitle icon={<Zap size={13} />}>When any of these happen</SectionTitle>
       {triggers.map((t, i) => (
         <Row key={i} index={i > 0 ? 'or' : undefined} onRemove={triggers.length > 1 ? () => setTriggers(triggers.filter((_, j) => j !== i)) : undefined}>
-          <select className="input" value={t.type} aria-label="Trigger" onChange={e => setTriggers(triggers.map((x, j) => (j === i ? { type: e.target.value, config: {} } : x)))}>
+          <Select className="input" value={t.type} aria-label="Trigger" onChange={e => setTriggers(triggers.map((x, j) => (j === i ? { type: e.target.value, config: {} } : x)))}>
             {Object.entries(TRIGGERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
+          </Select>
           <TriggerConfig trigger={t} onChange={config => setTriggers(triggers.map((x, j) => (j === i ? { ...x, config } : x)))} />
         </Row>
       ))}
@@ -245,9 +245,9 @@ function AutomationModal({ automation, onClose }: { automation: AutomationRow | 
       {actions.map((a, i) => (
         <Row key={i} index={i + 1} onRemove={actions.length > 1 ? () => removeAction(i) : undefined}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <select className="input" style={{ flex: 1, minWidth: 200 }} value={a.type} aria-label="Action" onChange={e => setActions(actions.map((x, j) => (j === i ? { ...x, type: e.target.value, config: e.target.value === 'WAIT' ? { kind: 'REPLY', timeoutMinutes: 60 } : {} } : x)))}>
+            <Select className="input" style={{ flex: 1, minWidth: 200 }} value={a.type} aria-label="Action" onChange={e => setActions(actions.map((x, j) => (j === i ? { ...x, type: e.target.value, config: e.target.value === 'WAIT' ? { kind: 'REPLY', timeoutMinutes: 60 } : {} } : x)))}>
               {Object.entries(ACTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
+            </Select>
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-secondary)' }}>
               after
               <input className="input tabular" type="number" min={0} max={43200} style={{ width: 84 }} value={a.delayMinutes} aria-label="Delay in minutes" onChange={e => setActions(actions.map((x, j) => (j === i ? { ...x, delayMinutes: Math.max(0, Number(e.target.value) || 0) } : x)))} />
@@ -298,13 +298,13 @@ function TriggerConfig({ trigger, onChange }: { trigger: Trigger; onChange: (c: 
         </>
       )
     case 'LEAD_STATUS_CHANGED':
-      return <Select value={str(cfg.status)} onChange={v => onChange({ status: v })} any="Any status" options={LEAD_STATUSES.map(s => [s, label(s)])} />
+      return <OptionSelect value={str(cfg.status)} onChange={v => onChange({ status: v })} any="Any status" options={LEAD_STATUSES.map(s => [s, label(s)])} />
     case 'DEAL_STAGE_CHANGED':
-      return <Select value={str(cfg.stage)} onChange={v => onChange({ stage: v })} any="Any stage" options={DEAL_STAGES.map(s => [s, label(s)])} />
+      return <OptionSelect value={str(cfg.stage)} onChange={v => onChange({ stage: v })} any="Any stage" options={DEAL_STAGES.map(s => [s, label(s)])} />
     case 'ORDER_EVENT':
-      return <Select value={str(cfg.orderType)} onChange={v => onChange({ orderType: v })} any="Any order event" options={ORDER_TYPES.map(s => [s, label(s)])} />
+      return <OptionSelect value={str(cfg.orderType)} onChange={v => onChange({ orderType: v })} any="Any order event" options={ORDER_TYPES.map(s => [s, label(s)])} />
     case 'CAMPAIGN_REPLIED':
-      return <Select value={str(cfg.campaignId)} onChange={v => onChange({ campaignId: v })} any="Any campaign" options={(campaigns?.data ?? []).map(c => [c.id, c.name])} />
+      return <OptionSelect value={str(cfg.campaignId)} onChange={v => onChange({ campaignId: v })} any="Any campaign" options={(campaigns?.data ?? []).map(c => [c.id, c.name])} />
     default:
       return null
   }
@@ -332,7 +332,7 @@ function ActionConfig({ action, onChange }: { action: Action; onChange: (c: Conf
       const vars = Array.isArray(cfg.variables) ? cfg.variables : []
       return (
         <>
-          <Select value={str(cfg.templateId)} onChange={v => onChange({ templateId: v, variables: [] })} any={templates.length ? 'Choose an approved template' : 'No approved templates yet'} options={templates.map(x => [x.id, `${x.name} (${x.language})`])} />
+          <OptionSelect value={str(cfg.templateId)} onChange={v => onChange({ templateId: v, variables: [] })} any={templates.length ? 'Choose an approved template' : 'No approved templates yet'} options={templates.map(x => [x.id, `${x.name} (${x.language})`])} />
           {Array.from({ length: n }, (_, i) => (
             <input key={i} className="input" placeholder={`Value for {{${i + 1}}}`} value={vars[i] || ''} onChange={e => { const next = [...vars]; next[i] = e.target.value; onChange({ ...cfg, variables: next }) }} />
           ))}
@@ -340,27 +340,27 @@ function ActionConfig({ action, onChange }: { action: Action; onChange: (c: Conf
       )
     }
     case 'ASSIGN_AGENT':
-      return <Select value={str(cfg.userId)} onChange={v => onChange({ userId: v })} any="Auto-assign (using assignment rules)" options={agents} />
+      return <OptionSelect value={str(cfg.userId)} onChange={v => onChange({ userId: v })} any="Auto-assign (using assignment rules)" options={agents} />
     case 'ADD_LABEL':
-      return <Select value={str(cfg.labelId)} onChange={v => onChange({ labelId: v })} any={labels.length ? 'Choose a label' : 'Create labels in Settings first'} options={labels.map(l => [l.id, l.name])} />
+      return <OptionSelect value={str(cfg.labelId)} onChange={v => onChange({ labelId: v })} any={labels.length ? 'Choose a label' : 'Create labels in Settings first'} options={labels.map(l => [l.id, l.name])} />
     case 'ADD_TAG':
       return <input className="input" placeholder="Tag name" maxLength={50} value={str(cfg.tag) || ''} onChange={e => onChange({ tag: e.target.value })} />
     case 'CREATE_TASK':
       return (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
           <input className="input" placeholder="Task title" maxLength={300} value={str(cfg.title) || ''} onChange={e => onChange({ ...cfg, title: e.target.value })} />
-          <Select value={str(cfg.assigneeId)} onChange={v => onChange({ ...cfg, assigneeId: v })} any="Unassigned" options={agents} />
+          <OptionSelect value={str(cfg.assigneeId)} onChange={v => onChange({ ...cfg, assigneeId: v })} any="Unassigned" options={agents} />
           <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-secondary)' }}>
             due in <input className="input" type="number" min={1} style={{ width: 80 }} value={typeof cfg.dueInHours === 'number' ? cfg.dueInHours : 24} onChange={e => onChange({ ...cfg, dueInHours: Math.max(1, Number(e.target.value) || 24) })} /> h
           </label>
         </div>
       )
     case 'UPDATE_LEAD':
-      return <Select value={str(cfg.status)} onChange={v => onChange({ status: v })} any="Choose a status" options={LEAD_STATUSES.map(s => [s, label(s)])} />
+      return <OptionSelect value={str(cfg.status)} onChange={v => onChange({ status: v })} any="Choose a status" options={LEAD_STATUSES.map(s => [s, label(s)])} />
     case 'UPDATE_DEAL':
-      return <Select value={str(cfg.stage)} onChange={v => onChange({ stage: v })} any="Choose a stage" options={DEAL_STAGES.map(s => [s, label(s)])} />
+      return <OptionSelect value={str(cfg.stage)} onChange={v => onChange({ stage: v })} any="Choose a stage" options={DEAL_STAGES.map(s => [s, label(s)])} />
     case 'ENROLL_SEQUENCE':
-      return <Select value={str(cfg.sequenceId)} onChange={v => onChange({ sequenceId: v })} any="Choose a sequence" options={(seq?.data ?? []).map(s => [s.id, s.name])} />
+      return <OptionSelect value={str(cfg.sequenceId)} onChange={v => onChange({ sequenceId: v })} any="Choose a sequence" options={(seq?.data ?? []).map(s => [s.id, s.name])} />
     case 'WEBHOOK':
       return (
         <Field hint="Leave empty to send to the outbound webhook configured in Settings. Must be a public https:// URL.">
@@ -377,38 +377,38 @@ function WaitConfigEditor({ config, index, actions, onChange }: { config: Config
   const set = (patch: Config) => onChange({ ...config, ...patch })
   return <>
     <Field label="Wait for">
-      <select className="input" value={kind} onChange={e => onChange({ kind: e.target.value, timeoutMinutes: config.timeoutMinutes || 60, successAction: config.successAction, timeoutAction: config.timeoutAction })}>
+      <Select className="input" value={kind} onChange={e => onChange({ kind: e.target.value, timeoutMinutes: config.timeoutMinutes || 60, successAction: config.successAction, timeoutAction: config.timeoutAction })}>
         <option value="REPLY">Customer reply in this conversation</option>
         <option value="PAYMENT">Confirmed payment for this order</option>
         <option value="DEAL_STAGE">Deal reaches a stage</option>
         <option value="BUSINESS_HOURS">Business hours open</option>
-      </select>
+      </Select>
     </Field>
     {kind === 'REPLY' && <Field label="Reply keyword (optional)" hint="Only replies received after this wait becomes active count. Leave empty to accept any reply, including media. Requires a conversation in the triggering event."><input className="input" maxLength={100} value={str(config.keyword) || ''} onChange={e => set({ keyword: e.target.value })} placeholder="Any reply" /></Field>}
     {kind === 'PAYMENT' && <Field label="Order ID (optional)" hint="Defaults to the triggering order ID. The confirmation must match both this customer and this exact order; payment reminders do not count."><input className="input" maxLength={100} value={str(config.orderId) || ''} onChange={e => set({ orderId: e.target.value })} placeholder="Use the triggering order" /></Field>}
     {kind === 'DEAL_STAGE' && <>
       <Field label="Deal ID (optional)" hint="Defaults to the deal in the triggering event."><input className="input" maxLength={100} value={str(config.dealId) || ''} onChange={e => set({ dealId: e.target.value })} /></Field>
-      <Field label="Target stage"><Select value={str(config.stage)} onChange={stage => set({ stage })} any="Choose a stage" options={DEAL_STAGES.map(s => [s, label(s)])} /></Field>
+      <Field label="Target stage"><OptionSelect value={str(config.stage)} onChange={stage => set({ stage })} any="Choose a stage" options={DEAL_STAGES.map(s => [s, label(s)])} /></Field>
     </>}
     {kind === 'BUSINESS_HOURS' && <p className="hint">Uses your workspace schedule and timezone from Settings. Continues immediately when open or when no schedule is configured.</p>}
     <Field label="Timeout in minutes" hint="1 minute to 30 days. The clock starts when this step becomes active."><input className="input" type="number" min={1} max={43200} step={1} value={typeof config.timeoutMinutes === 'number' ? config.timeoutMinutes : 60} onChange={e => set({ timeoutMinutes: Number(e.target.value) })} /></Field>
     {(['successAction', 'timeoutAction'] as const).map(key => <Field key={key} label={key === 'successAction' ? 'When matched' : 'When timed out'}>
-      <select className="input" value={typeof config[key] === 'number' ? String(config[key]) : ''} onChange={e => set({ [key]: e.target.value === '' ? undefined : Number(e.target.value) })}>
+      <Select className="input" value={typeof config[key] === 'number' ? String(config[key]) : ''} onChange={e => set({ [key]: e.target.value === '' ? undefined : Number(e.target.value) })}>
         <option value="">{key === 'successAction' ? 'Continue to the next action' : 'End this execution'}</option>
         <option value="-1">End this execution</option>
         {actions.map((a, j) => j > index && <option key={j} value={j}>Action {j + 1}: {ACTIONS[a.type] || a.type}</option>)}
-      </select>
+      </Select>
     </Field>)}
     <p className="hint">Choose later actions to create separate success and timeout paths. Add “End this execution” after each branch to stop it falling through to the other branch. Removing a path’s destination changes that path to End.</p>
   </>
 }
 
-function Select({ value, onChange, options, any }: { value?: string; onChange: (v: string | undefined) => void; options: Array<[string, string]>; any: string }) {
+function OptionSelect({ value, onChange, options, any }: { value?: string; onChange: (v: string | undefined) => void; options: Array<[string, string]>; any: string }) {
   return (
-    <select className="input" value={value || ''} onChange={e => onChange(e.target.value || undefined)}>
+    <Select className="input" value={value || ''} onChange={e => onChange(e.target.value || undefined)}>
       <option value="">{any}</option>
       {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-    </select>
+    </Select>
   )
 }
 
@@ -552,10 +552,10 @@ function SequenceModal({ sequence, onClose }: { sequence: Sequence | 'new'; onCl
             <input className="input tabular" type="number" min={0} max={2160} style={{ width: 84 }} value={s.delayHours} aria-label="Delay in hours" onChange={e => setStep(i, { delayHours: Math.max(0, Number(e.target.value) || 0) })} />
             hours {i === 0 ? 'after enrollment' : 'after the previous step'}
           </label>
-          <select className="input" value={s.templateId || ''} aria-label="Message type" onChange={e => setStep(i, { templateId: e.target.value || null })}>
+          <Select className="input" value={s.templateId || ''} aria-label="Message type" onChange={e => setStep(i, { templateId: e.target.value || null })}>
             <option value="">Free-form text (only delivered within 24h of the contact&apos;s last message)</option>
             {templates.map(t => <option key={t.id} value={t.id}>Template: {t.name} ({t.language})</option>)}
-          </select>
+          </Select>
           {!s.templateId && <textarea className="input" rows={2} maxLength={4096} placeholder="Message text" value={s.bodyText} onChange={e => setStep(i, { bodyText: e.target.value })} />}
         </Row>
       ))}

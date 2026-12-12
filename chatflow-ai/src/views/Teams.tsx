@@ -11,7 +11,7 @@ import {
 import { useSubscription } from '@/hooks/useBilling'
 import { useAuthStore, hasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
-import { Avatar, Button, Badge, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatDate } from '@/components/ui'
+import { Avatar, Button, Badge, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatDate, Select } from '@/components/ui'
 import type { AssignmentRule, Member, Paginated, PermissionsMatrix, Role, SlaTransferLog } from '@/types/api'
 
 const ROLE_INFO: Record<Role, string> = {
@@ -118,9 +118,9 @@ function Members() {
                       </td>
                       <td>
                         {canManage(m) ? (
-                          <select className="input input-sm" style={{ width: 96 }} value={m.role} aria-label="Role" onChange={e => updateRole.mutate({ id: m.id, role: e.target.value as Role }, { onSuccess: () => toast.success('Role updated') })}>
+                          <Select className="input input-sm" style={{ width: 96 }} value={m.role} aria-label="Role" onChange={e => updateRole.mutate({ id: m.id, role: e.target.value as Role }, { onSuccess: () => toast.success('Role updated') })}>
                             {grantable.concat(grantable.includes(m.role) ? [] : [m.role]).map(r => <option key={r} value={r}>{r.charAt(0) + r.slice(1).toLowerCase()}</option>)}
-                          </select>
+                          </Select>
                         ) : (
                           <Badge color={m.role === 'OWNER' ? '#D97706' : '#64748B'}>{m.role === 'OWNER' && <Crown size={11} />} {m.role.charAt(0) + m.role.slice(1).toLowerCase()}</Badge>
                         )}
@@ -295,11 +295,11 @@ function MemberPermissionsModal({ member, onClose }: { member: Member; onClose: 
             <input className="input tabular" type="number" min={0} max={100} step={0.5} value={approvalRequiredAbovePercent} onChange={e => setApprovalRequiredAbovePercent(e.target.value)} placeholder={maxDiscountPercent} />
           </Field>
           <Field label="Required Approver Level">
-            <select className="input" value={approverLevel} onChange={e => setApproverLevel(e.target.value)}>
+            <Select className="input" value={approverLevel} onChange={e => setApproverLevel(e.target.value)}>
               <option value="OWNER">CEO / Owner</option>
               <option value="ADMIN">Admin / Accounts</option>
               <option value="MANAGER">Sales / Branch Manager</option>
-            </select>
+            </Select>
           </Field>
         </div>
       </div>
@@ -307,26 +307,26 @@ function MemberPermissionsModal({ member, onClose }: { member: Member; onClose: 
         <div className="text-xs" style={{ fontWeight: 700, marginBottom: 8 }}>Per-User Permission Overrides</div>
         <div className="form-row">
           <Field label="View cost price (P.Price)">
-            <select className="input" value={canViewCostPrice} onChange={e => setCanViewCostPrice(e.target.value)}>
+            <Select className="input" value={canViewCostPrice} onChange={e => setCanViewCostPrice(e.target.value)}>
               <option value="default">Role default</option>
               <option value="true">Yes (Allow)</option>
               <option value="false">No (Hide)</option>
-            </select>
+            </Select>
           </Field>
           <Field label="View profit margin">
-            <select className="input" value={canViewProfitMargin} onChange={e => setCanViewProfitMargin(e.target.value)}>
+            <Select className="input" value={canViewProfitMargin} onChange={e => setCanViewProfitMargin(e.target.value)}>
               <option value="default">Role default</option>
               <option value="true">Yes (Allow)</option>
               <option value="false">No (Hide)</option>
-            </select>
+            </Select>
           </Field>
         </div>
         <Field label="Delete records permission">
-          <select className="input" value={canDeleteRecords} onChange={e => setCanDeleteRecords(e.target.value)}>
+          <Select className="input" value={canDeleteRecords} onChange={e => setCanDeleteRecords(e.target.value)}>
             <option value="default">Role default</option>
             <option value="true">Yes (Allow)</option>
             <option value="false">No (Deny)</option>
-          </select>
+          </Select>
         </Field>
       </div>
     </Modal>
@@ -528,16 +528,16 @@ function AssignmentRules() {
           <>
             <Field label="Name"><input className="input" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Sales round robin" /></Field>
             <Field label="Strategy">
-              <select className="input" value={form.strategy} onChange={e => setForm({ ...form, strategy: e.target.value as RuleForm['strategy'] })}>
+              <Select className="input" value={form.strategy} onChange={e => setForm({ ...form, strategy: e.target.value as RuleForm['strategy'] })}>
                 {Object.entries(strategyLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </select>
+              </Select>
             </Field>
             {form.strategy === 'SPECIFIC_USER' && (
               <Field label="Assign to">
-                <select className="input" value={form.userId} onChange={e => setForm({ ...form, userId: e.target.value })}>
+                <Select className="input" value={form.userId} onChange={e => setForm({ ...form, userId: e.target.value })}>
                   <option value="">Choose a member…</option>
                   {active.map(m => <option key={m.userId} value={m.userId}>{m.user.firstName} {m.user.lastName}</option>)}
-                </select>
+                </Select>
               </Field>
             )}
             <Field label="No-reply SLA auto-transfer (minutes)" hint="Set to 15 to auto-transfer leads if no human replies within 15 minutes (0 = disabled)">

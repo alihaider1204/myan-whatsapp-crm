@@ -8,7 +8,7 @@ import {
 import api, { getErrorMessage } from '@/lib/api'
 import { useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
-import { Avatar, Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, Tabs, confirmDialog } from '@/components/ui'
+import { Avatar, Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, Tabs, confirmDialog, Select } from '@/components/ui'
 
 interface JobOpening {
   id: string
@@ -220,13 +220,13 @@ export default function Recruitment() {
         <>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', flex: '1 1 280px' }}>
-              <select className="input input-sm" style={{ width: 220 }} value={jobFilter} onChange={e => setJobFilter(e.target.value)} aria-label="Filter by job">
+              <Select className="input input-sm" style={{ width: 220 }} value={jobFilter} onChange={e => setJobFilter(e.target.value)} aria-label="Filter by job">
                 <option value="">All Jobs &amp; Talent Pool</option>
                 <option value="unassigned">General Talent Pool (No job)</option>
                 {jobs.map(j => (
                   <option key={j.id} value={j.id}>{j.title}</option>
                 ))}
-              </select>
+              </Select>
               <input
                 className="input input-sm"
                 style={{ width: 220 }}
@@ -384,7 +384,7 @@ export default function Recruitment() {
                             </div>
                           </div>
                           {isManager && (
-                            <select
+                            <Select
                               className="input input-sm"
                               value={c.stage}
                               aria-label={`Move ${c.name} stage`}
@@ -393,7 +393,7 @@ export default function Recruitment() {
                               {ALL_STAGES.map(opt => (
                                 <option key={opt.id} value={opt.id}>Move to: {opt.label}</option>
                               ))}
-                            </select>
+                            </Select>
                           )}
                         </div>
                       ))}
@@ -530,18 +530,18 @@ function JobModal({ job, onClose }: { job: JobOpening | 'new'; onClose: () => vo
       </div>
       <div className="form-row">
         <Field label="Employment Type">
-          <select className="input" value={employmentType} onChange={e => setEmploymentType(e.target.value)}>
+          <Select className="input" value={employmentType} onChange={e => setEmploymentType(e.target.value)}>
             <option value="FULL_TIME">Full-Time</option>
             <option value="PART_TIME">Part-Time</option>
             <option value="CONTRACT">Contract</option>
-          </select>
+          </Select>
         </Field>
         <Field label="Status">
-          <select className="input" value={status} onChange={e => setStatus(e.target.value as JobOpening['status'])}>
+          <Select className="input" value={status} onChange={e => setStatus(e.target.value as JobOpening['status'])}>
             <option value="OPEN">Open</option>
             <option value="PAUSED">Paused</option>
             <option value="CLOSED">Closed</option>
-          </select>
+          </Select>
         </Field>
       </div>
       <Field label="Salary Range"><input className="input" value={salaryRange} onChange={e => setSalaryRange(e.target.value)} placeholder="AED 6,000 – 9,000 + Commission" /></Field>
@@ -662,15 +662,15 @@ function CandidateModal({
       </div>
       <div className="form-row">
         <Field label="Job Role">
-          <select className="input" value={jobId} onChange={e => setJobId(e.target.value)}>
+          <Select className="input" value={jobId} onChange={e => setJobId(e.target.value)}>
             <option value="">General Talent Pool</option>
             {jobs.map(j => <option key={j.id} value={j.id}>{j.title}</option>)}
-          </select>
+          </Select>
         </Field>
         <Field label="Stage">
-          <select className="input" value={stage} onChange={e => setStage(e.target.value as Candidate['stage'])}>
+          <Select className="input" value={stage} onChange={e => setStage(e.target.value as Candidate['stage'])}>
             {ALL_STAGES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
-          </select>
+          </Select>
         </Field>
       </div>
       <Field label="Upload CV (PDF, DOCX, TXT — max 8 MB)">
@@ -690,13 +690,13 @@ function CandidateModal({
       </Field>
       <div className="form-row">
         <Field label="Source">
-          <select className="input" value={source} onChange={e => setSource(e.target.value)}>
+          <Select className="input" value={source} onChange={e => setSource(e.target.value)}>
             <option value="DIRECT">Direct / Email</option>
             <option value="WHATSAPP">WhatsApp</option>
             <option value="WEBSITE">Website</option>
             <option value="LINKEDIN">LinkedIn</option>
             <option value="REFERRAL">Referral</option>
-          </select>
+          </Select>
         </Field>
         <Field label="Internal Notes">
           <input className="input" value={notes} onChange={e => setNotes(e.target.value)} placeholder="Notice period, salary expectation…" />

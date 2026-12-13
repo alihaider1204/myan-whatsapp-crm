@@ -143,7 +143,7 @@ export default function Billing() {
                     <td>{formatDate(inv.paidAt || inv.createdAt)}</td>
                     <td className="tabular">{new Intl.NumberFormat(undefined, { style: 'currency', currency: (inv.currency || 'usd').toUpperCase() }).format(inv.amount / 100)}</td>
                     <td><Badge color={inv.status === 'paid' ? '#16A34A' : '#D97706'}>{inv.status}</Badge></td>
-                    <td style={{ textAlign: 'right' }}>{inv.pdfUrl && <a href={inv.pdfUrl} target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm"><Download size={13} /> PDF</a>}</td>
+                    <td style={{ textAlign: 'right' }}>{inv.pdfUrl && <a href={inv.pdfUrl} target="_blank" rel="noopener noreferrer" className="btn btn-ghost btn-sm"><Download size={13} /> PDF</a>}</td>
                   </tr>
                 ))}
               </tbody>

@@ -92,7 +92,7 @@ export default function MessageMedia({ messageId, type, caption, fileName }: Mes
 
   return (
     <div style={{ minWidth: 120, maxWidth: 320 }}>
-      <a href={src} target="_blank" rel="noreferrer">
+      <a href={src} target="_blank" rel="noopener noreferrer">
         {/* A local blob URL: nothing for the image optimizer to do */}
         <Image src={src} alt={caption || 'Image'} unoptimized width={0} height={0} style={{ width: '100%', height: 'auto', maxHeight: 360, objectFit: 'cover', borderRadius: 8, display: 'block' }} />
       </a>

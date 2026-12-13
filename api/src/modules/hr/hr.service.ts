@@ -23,6 +23,7 @@ export function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: 
 }
 
 export function computeLateMinutes(checkIn: Date, shiftStartHHmm: string, graceMinutes = 15, timeZone?: string): number {
+  if (!(checkIn instanceof Date) || Number.isNaN(checkIn.getTime())) return 0
   const [hStr, mStr] = String(shiftStartHHmm || '09:00').split(':')
   const shiftH = Number(hStr)
   const shiftM = Number(mStr)
@@ -48,9 +49,18 @@ export function computeLateMinutes(checkIn: Date, shiftStartHHmm: string, graceM
 }
 
 export function computeLeaveDays(startDate: string, endDate: string): number {
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/
+  if (!dateRe.test(String(startDate || '')) || !dateRe.test(String(endDate || ''))) {
+    throw new BadRequestException('Invalid leave dates (use YYYY-MM-DD)')
+  }
   const s = new Date(`${startDate}T00:00:00Z`)
   const e = new Date(`${endDate}T00:00:00Z`)
-  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) {
+  if (
+    Number.isNaN(s.getTime()) ||
+    Number.isNaN(e.getTime()) ||
+    s.toISOString().slice(0, 10) !== startDate ||
+    e.toISOString().slice(0, 10) !== endDate
+  ) {
     throw new BadRequestException('Invalid leave dates (use YYYY-MM-DD)')
   }
   if (e.getTime() < s.getTime()) {
@@ -80,12 +90,14 @@ export function computePayrollLine(input: {
   paidLeaveDays: number
   unpaidLeaveDays: number
 }) {
-  const workingDays = input.workingDays || 26
+  const workingDays = Math.max(1, Number(input.workingDays) || 26)
   const baseSalary = Math.max(0, Number(input.baseSalary) || 0)
+  const unpaidLeaveDays = Math.max(0, Number(input.unpaidLeaveDays) || 0)
+  const lateDays = Math.max(0, Number(input.lateDays) || 0)
   const dailyRate = workingDays > 0 ? baseSalary / workingDays : 0
-  const unpaidDeduction = Number((input.unpaidLeaveDays * dailyRate).toFixed(2))
+  const unpaidDeduction = Number((unpaidLeaveDays * dailyRate).toFixed(2))
   // Standard policy: every 3 late arrivals = 0.5 day deduction
-  const latePenaltyDays = Math.floor(input.lateDays / 3) * 0.5
+  const latePenaltyDays = Math.floor(lateDays / 3) * 0.5
   const lateDeduction = Number((latePenaltyDays * dailyRate).toFixed(2))
   const totalDeductions = Number((unpaidDeduction + lateDeduction).toFixed(2))
   const netPayable = Number(Math.max(0, baseSalary - totalDeductions).toFixed(2))
@@ -109,7 +121,12 @@ export function computeUaeGratuity(baseSalary: number, joiningDate: Date | null 
   if (!joiningDate || basic <= 0) {
     return { yearsOfService: 0, dailyBasic: Number((basic / 30).toFixed(2)), gratuityAmount: 0, capped: false, eligible: false }
   }
-  const ms = Math.max(0, asOf.getTime() - new Date(joiningDate).getTime())
+  const joinTime = new Date(joiningDate).getTime()
+  const asOfTime = asOf instanceof Date ? asOf.getTime() : NaN
+  if (!Number.isFinite(joinTime) || !Number.isFinite(asOfTime)) {
+    return { yearsOfService: 0, dailyBasic: Number((basic / 30).toFixed(2)), gratuityAmount: 0, capped: false, eligible: false }
+  }
+  const ms = Math.max(0, asOfTime - joinTime)
   const years = ms / (365.25 * 86400_000)
   const dailyBasic = basic / 30
   if (years < 1) {

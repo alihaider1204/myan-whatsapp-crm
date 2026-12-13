@@ -181,7 +181,7 @@ export default function WhatsAppConnect({ open, onClose, onConnected }: { open: 
         <div>
           <ErrorText>{error}</ErrorText>
           <ol style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.7, paddingLeft: 18, margin: '0 0 16px' }}>
-            <li>In <a href="https://developers.facebook.com/apps" target="_blank" rel="noreferrer" className="link">Meta for Developers</a>, open your app → WhatsApp → API Setup.</li>
+            <li>In <a href="https://developers.facebook.com/apps" target="_blank" rel="noopener noreferrer" className="link">Meta for Developers</a>, open your app → WhatsApp → API Setup.</li>
             <li>Copy the <strong>Phone number ID</strong> and <strong>WhatsApp Business Account ID</strong>.</li>
             <li>Create a <strong>permanent System User access token</strong> with <code>whatsapp_business_messaging</code> and <code>whatsapp_business_management</code> permissions.</li>
             <li>Under WhatsApp → Configuration, set the webhook below and subscribe to <code>messages</code> and <code>message_template_status_update</code>.</li>

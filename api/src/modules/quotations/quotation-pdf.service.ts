@@ -179,7 +179,18 @@ export class QuotationPdfService {
     }
   }
 
-  async render(input: QuotationPdfInput): Promise<Buffer> {
+  async render(rawInput: QuotationPdfInput): Promise<Buffer> {
+    const input: QuotationPdfInput = {
+      ...rawInput,
+      template: rawInput.template || {
+        companyDisplayName: 'Company Quotation',
+        primaryColor: '#0F172A',
+        accentColor: '#D97706',
+        coverTitle: 'QUOTATION',
+        termsAndConditions: 'Standard terms and conditions apply.',
+        backCoverTitle: 'Thank You For Your Business',
+      },
+    }
     const primary = safeColor(input.template.primaryColor, '#0F172A')
     const accent = safeColor(input.template.accentColor, '#D97706')
     const isCompact = input.mode === 'compact'

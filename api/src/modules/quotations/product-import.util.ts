@@ -199,11 +199,11 @@ export async function parseSpreadsheetBuffer(buffer: Buffer, originalName = '', 
     return rows
   }
 
-  // CSV / TSV fallback
+  // CSV / TSV / semicolon-CSV fallback
   const text = buffer.toString('utf8').replace(/^\uFEFF/, '').trim()
   if (!text) throw new BadRequestException('CSV file is empty')
   try {
-    const parsed = await csvtojson({ trim: true, ignoreEmpty: true }).fromString(text)
+    const parsed = await csvtojson({ trim: true, ignoreEmpty: true, delimiter: 'auto' }).fromString(text)
     return parsed.slice(0, MAX_PRODUCT_IMPORT_ROWS)
   } catch {
     throw new BadRequestException('Could not parse CSV file. Please export as UTF-8 CSV or Excel (.xlsx).')

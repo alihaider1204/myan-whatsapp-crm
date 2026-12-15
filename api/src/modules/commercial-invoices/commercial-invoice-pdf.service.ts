@@ -1,0 +1,294 @@
+import { Injectable } from '@nestjs/common'
+import * as PDFDocument from 'pdfkit'
+import { amountInWords } from '../quotations/quotation-pdf.service'
+
+export interface CommercialInvoicePdfItem {
+  sku?: string | null
+  name: string
+  quantity: number
+  unitPrice: number
+  vatRate: number
+  vatAmount: number
+  netAmount: number
+}
+
+export interface CommercialInvoicePdfInput {
+  docType: 'invoice' | 'delivery-note'
+  invoiceType: 'TAX_INVOICE' | 'PROFORMA'
+  invoiceNumber: string
+  status: string
+  currency: string
+  issueDate: Date
+  dueDate?: Date | null
+  poNumber?: string | null
+  paymentTerms?: string | null
+  notes?: string | null
+  subtotal: number
+  discountAmount: number
+  totalExclVat: number
+  vatAmount: number
+  total: number
+  amountPaid: number
+  balanceDue: number
+  org: {
+    name: string
+    trn?: string | null
+    tradeLicenseNumber?: string | null
+    phone?: string | null
+    email?: string | null
+    address?: string | null
+    bankDetails?: string | null
+    primaryColor?: string | null
+    accentColor?: string | null
+  }
+  customer: {
+    name?: string | null
+    company?: string | null
+    phone?: string | null
+    email?: string | null
+    trn?: string | null
+    address?: string | null
+  }
+  items: CommercialInvoicePdfItem[]
+  payments?: Array<{
+    amount: number
+    method: string
+    reference?: string | null
+    paidAt: Date
+  }>
+}
+
+function fmtMoney(n: number, cur: string) {
+  return `${cur} ${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+function fmtDate(d?: Date | string | null) {
+  if (!d) return '—'
+  const dt = new Date(d)
+  return Number.isNaN(dt.getTime()) ? '—' : dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+}
+
+function safeHex(c: string | null | undefined, fallback: string) {
+  return c && /^#[0-9a-fA-F]{6}$/.test(c.trim()) ? c.trim() : fallback
+}
+
+@Injectable()
+export class CommercialInvoicePdfService {
+  render(input: CommercialInvoicePdfInput): Promise<Buffer> {
+    const primary = safeHex(input.org.primaryColor, '#0F172A')
+    const accent = safeHex(input.org.accentColor, '#059669')
+    const isDeliveryNote = input.docType === 'delivery-note'
+    const docHeading = isDeliveryNote
+      ? 'DELIVERY NOTE / PACKING SLIP'
+      : input.invoiceType === 'PROFORMA'
+        ? 'PROFORMA INVOICE'
+        : 'TAX INVOICE'
+
+    return new Promise<Buffer>((resolve, reject) => {
+      const doc = new PDFDocument({ size: 'A4', margin: 42, bufferPages: true })
+      const chunks: Buffer[] = []
+      doc.on('data', chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))
+      doc.on('error', reject)
+      doc.on('end', () => resolve(Buffer.concat(chunks)))
+
+      const pageW = doc.page.width
+      const pageH = doc.page.height
+      const contentW = pageW - 84
+
+      // Header Banner
+      doc.rect(0, 0, pageW, 74).fill(primary)
+      doc.rect(0, 74, pageW, 4).fill(accent)
+      doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(15).text(input.org.name || 'Company', 42, 16, { width: contentW - 180 })
+      const orgMeta = [
+        input.org.tradeLicenseNumber ? `License: ${input.org.tradeLicenseNumber}` : null,
+        input.org.trn ? `TRN: ${input.org.trn}` : null,
+        input.org.phone || null,
+        input.org.email || null,
+      ].filter(Boolean).join('  ·  ')
+      if (orgMeta) {
+        doc.fillColor('#CBD5E1').font('Helvetica').fontSize(8).text(orgMeta, 42, 36, { width: contentW - 180 })
+      }
+      if (input.org.address) {
+        doc.fillColor('#94A3B8').font('Helvetica').fontSize(7.5).text(input.org.address, 42, 49, { width: contentW - 180 })
+      }
+
+      doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(14).text(docHeading, pageW - 230, 18, { width: 188, align: 'right' })
+      doc.fillColor('#E2E8F0').font('Helvetica-Bold').fontSize(10).text(input.invoiceNumber, pageW - 230, 38, { width: 188, align: 'right' })
+
+      if (!isDeliveryNote) {
+        const statusColor =
+          input.status === 'PAID' ? '#10B981' : input.status === 'PARTIAL' ? '#F59E0B' : input.status === 'VOID' ? '#EF4444' : '#94A3B8'
+        doc.fillColor(statusColor).font('Helvetica-Bold').fontSize(8.5).text(`STATUS: ${input.status}`, pageW - 230, 54, { width: 188, align: 'right' })
+      }
+
+      // Bill To & Invoice Metadata Row
+      let y = 94
+      doc.roundedRect(42, y, contentW * 0.56, 86, 6).fillAndStroke('#F8FAFC', '#E2E8F0')
+      doc.fillColor('#64748B').font('Helvetica-Bold').fontSize(7.5).text(isDeliveryNote ? 'DELIVER TO' : 'BILL TO', 52, y + 8)
+      doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(10.5).text(input.customer.company || input.customer.name || 'Customer', 52, y + 20, { width: contentW * 0.56 - 20 })
+      const custLines = [
+        input.customer.name && input.customer.company ? `Attn: ${input.customer.name}` : null,
+        input.customer.trn ? `Customer TRN: ${input.customer.trn}` : null,
+        [input.customer.phone, input.customer.email].filter(Boolean).join('  ·  ') || null,
+        input.customer.address || null,
+      ].filter(Boolean)
+      doc.fillColor('#334155').font('Helvetica').fontSize(8.5).text(custLines.join('\n'), 52, y + 36, { width: contentW * 0.56 - 20, lineGap: 2 })
+
+      const metaX = 42 + contentW * 0.58
+      const metaW = contentW * 0.42
+      doc.roundedRect(metaX, y, metaW, 86, 6).fillAndStroke('#FFFFFF', '#E2E8F0')
+      const metaRows: Array<[string, string]> = [
+        ['Issue Date', fmtDate(input.issueDate)],
+        ...(isDeliveryNote ? [['Reference', input.invoiceNumber] as [string, string]] : [['Due Date', fmtDate(input.dueDate)] as [string, string]]),
+        ['PO Number', input.poNumber || '—'],
+        ['Payment Terms', (input.paymentTerms || 'Standard').slice(0, 26)],
+      ]
+      let my = y + 10
+      for (const [k, v] of metaRows) {
+        doc.fillColor('#64748B').font('Helvetica').fontSize(8).text(k, metaX + 10, my, { width: 80 })
+        doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(8.5).text(v, metaX + 92, my, { width: metaW - 102, align: 'right' })
+        my += 18
+      }
+
+      // Items Table
+      y += 102
+      doc.rect(42, y, contentW, 24).fill(primary)
+      doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(8)
+      if (isDeliveryNote) {
+        doc.text('#', 50, y + 8, { width: 24 })
+        doc.text('SKU / CODE', 76, y + 8, { width: 100 })
+        doc.text('ITEM / MACHINE DESCRIPTION', 180, y + 8, { width: contentW - 230 })
+        doc.text('QTY', pageW - 100, y + 8, { width: 50, align: 'right' })
+      } else {
+        doc.text('#', 48, y + 8, { width: 20 })
+        doc.text('ITEM DESCRIPTION', 70, y + 8, { width: 195 })
+        doc.text('QTY', 268, y + 8, { width: 32, align: 'right' })
+        doc.text('UNIT PRICE', 304, y + 8, { width: 72, align: 'right' })
+        doc.text('VAT %', 380, y + 8, { width: 36, align: 'right' })
+        doc.text('VAT AMT', 420, y + 8, { width: 60, align: 'right' })
+        doc.text('NET TOTAL', 484, y + 8, { width: 65, align: 'right' })
+      }
+
+      y += 24
+      for (let idx = 0; idx < input.items.length; idx++) {
+        const it = input.items[idx]
+        if (y > pageH - 220) {
+          doc.addPage()
+          y = 48
+        }
+        const rowH = 24
+        if (idx % 2 === 1) doc.rect(42, y, contentW, rowH).fill('#F8FAFC')
+        doc.fillColor('#0F172A').font('Helvetica').fontSize(8.5)
+        if (isDeliveryNote) {
+          doc.text(String(idx + 1), 50, y + 7, { width: 24 })
+          doc.font('Helvetica-Bold').text(it.sku || '—', 76, y + 7, { width: 100 })
+          doc.font('Helvetica').text(it.name, 180, y + 7, { width: contentW - 230 })
+          doc.font('Helvetica-Bold').text(String(it.quantity), pageW - 100, y + 7, { width: 50, align: 'right' })
+        } else {
+          doc.text(String(idx + 1), 48, y + 7, { width: 20 })
+          doc.font('Helvetica-Bold').text(it.name.slice(0, 44), 70, y + 7, { width: 195 })
+          doc.font('Helvetica').text(String(it.quantity), 268, y + 7, { width: 32, align: 'right' })
+          doc.text(Number(it.unitPrice || 0).toLocaleString('en-US', { minimumFractionDigits: 2 }), 304, y + 7, { width: 72, align: 'right' })
+          doc.text(`${Number(it.vatRate || 0)}%`, 380, y + 7, { width: 36, align: 'right' })
+          doc.text(Number(it.vatAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 }), 420, y + 7, { width: 60, align: 'right' })
+          doc.font('Helvetica-Bold').text(Number(it.netAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 }), 484, y + 7, { width: 65, align: 'right' })
+        }
+        doc.moveTo(42, y + rowH).lineTo(pageW - 42, y + rowH).strokeColor('#E2E8F0').lineWidth(0.5).stroke()
+        y += rowH
+      }
+
+      y += 14
+      if (isDeliveryNote) {
+        const totalQty = input.items.reduce((s, i) => s + Number(i.quantity || 0), 0)
+        doc.roundedRect(42, y, contentW, 28, 5).fillAndStroke('#ECFDF5', '#A7F3D0')
+        doc.fillColor('#065F46').font('Helvetica-Bold').fontSize(9.5).text(`Total Units Dispatched: ${totalQty}`, 54, y + 9)
+        y += 44
+        if (input.notes) {
+          doc.fillColor('#475569').font('Helvetica').fontSize(8.5).text(`Dispatch Notes: ${input.notes}`, 42, y, { width: contentW })
+          y += 28
+        }
+        // Receiver Sign-off Box
+        const boxW = (contentW - 16) / 2
+        doc.roundedRect(42, y, boxW, 82, 6).strokeColor('#CBD5E1').stroke()
+        doc.fillColor('#64748B').font('Helvetica-Bold').fontSize(8).text('DISPATCHED BY (WAREHOUSE)', 52, y + 10)
+        doc.fillColor('#94A3B8').font('Helvetica').fontSize(8).text('Name: __________________________', 52, y + 32)
+        doc.text('Sign & Date: ____________________', 52, y + 54)
+
+        doc.roundedRect(42 + boxW + 16, y, boxW, 82, 6).strokeColor('#CBD5E1').stroke()
+        doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(8).text('RECEIVED IN GOOD CONDITION BY CUSTOMER', 52 + boxW + 16, y + 10)
+        doc.fillColor('#64748B').font('Helvetica').fontSize(8).text('Name: __________________________', 52 + boxW + 16, y + 32)
+        doc.text('Sign / Stamp / Date: ____________', 52 + boxW + 16, y + 54)
+      } else {
+        // Totals Box (Right) + Amount in Words & Bank Details (Left)
+        const leftW = contentW * 0.54
+        const rightX = 42 + contentW * 0.57
+        const rightW = contentW * 0.43
+
+        doc.roundedRect(42, y, leftW, 44, 5).fillAndStroke('#F8FAFC', '#E2E8F0')
+        doc.fillColor('#64748B').font('Helvetica-Bold').fontSize(7.5).text('AMOUNT IN WORDS', 52, y + 7)
+        doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(8.5).text(amountInWords(input.total, input.currency), 52, y + 19, { width: leftW - 20 })
+
+        if (input.org.bankDetails) {
+          doc.roundedRect(42, y + 52, leftW, 74, 5).fillAndStroke('#FFFFFF', '#E2E8F0')
+          doc.fillColor('#059669').font('Helvetica-Bold').fontSize(7.5).text('BANK / PAYMENT DETAILS', 52, y + 59)
+          doc.fillColor('#334155').font('Helvetica').fontSize(8).text(input.org.bankDetails, 52, y + 71, { width: leftW - 20, lineGap: 1.5 })
+        }
+
+        const totRows: Array<[string, string, boolean?, string?]> = [
+          ['Subtotal', fmtMoney(input.subtotal, input.currency)],
+          ...(input.discountAmount > 0 ? [['Discount', `- ${fmtMoney(input.discountAmount, input.currency)}`] as [string, string]] : []),
+          ['Total Excl. VAT', fmtMoney(input.totalExclVat, input.currency)],
+          ['VAT Amount', fmtMoney(input.vatAmount, input.currency)],
+          ['Grand Total', fmtMoney(input.total, input.currency), true, primary],
+          ['Amount Paid', fmtMoney(input.amountPaid, input.currency), false, '#059669'],
+          ['Balance Due', fmtMoney(input.balanceDue, input.currency), true, input.balanceDue > 0 ? '#DC2626' : '#059669'],
+        ]
+        let ty = y
+        for (const [label, val, bold, col] of totRows) {
+          if (bold && col === primary) {
+            doc.rect(rightX, ty, rightW, 20).fill(primary)
+            doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(9).text(label, rightX + 8, ty + 5, { width: 100 })
+            doc.text(val, rightX + 100, ty + 5, { width: rightW - 108, align: 'right' })
+            ty += 22
+          } else {
+            doc.fillColor(col || '#334155').font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 9.5 : 8.5)
+              .text(label, rightX + 8, ty + 3, { width: 100 })
+            doc.text(val, rightX + 100, ty + 3, { width: rightW - 108, align: 'right' })
+            ty += 17
+          }
+        }
+
+        // Payment history if any
+        if (input.payments && input.payments.length > 0) {
+          let py = Math.max(y + 138, ty + 14)
+          if (py < pageH - 110) {
+            doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(8.5).text('RECORDED PAYMENTS', 42, py)
+            py += 14
+            for (const p of input.payments.slice(0, 6)) {
+              doc.fillColor('#334155').font('Helvetica').fontSize(8).text(
+                `${fmtDate(p.paidAt)}  ·  ${p.method.replace('_', ' ')}${p.reference ? ` (Ref: ${p.reference})` : ''}  —  ${fmtMoney(p.amount, input.currency)}`,
+                42,
+                py,
+              )
+              py += 13
+            }
+          }
+        }
+      }
+
+      // Footer on all pages
+      const range = doc.bufferedPageRange()
+      for (let i = range.start; i < range.start + range.count; i++) {
+        doc.switchToPage(i)
+        doc.fillColor('#94A3B8').font('Helvetica').fontSize(7.5).text(
+          `${input.org.name}  ·  ${docHeading} ${input.invoiceNumber}  ·  Page ${i + 1} of ${range.count}`,
+          42,
+          pageH - 28,
+          { width: contentW, align: 'center' },
+        )
+      }
+
+      doc.end()
+    })
+  }
+}

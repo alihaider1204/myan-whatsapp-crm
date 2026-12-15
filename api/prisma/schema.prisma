@@ -248,6 +248,11 @@ model Organization {
   candidates        Candidate[]
   incomingLeads     IncomingLead[]
   salesTargets      SalesTarget[]
+  commercialInvoices CommercialInvoice[]
+  invoicePayments   InvoicePayment[]
+  installedAssets   InstalledAsset[]
+  amcContracts      AmcContract[]
+  serviceTickets    ServiceTicket[]
 
   @@map("organizations")
 }
@@ -411,6 +416,10 @@ model Contact {
   campaignContacts CampaignContact[]
   sequenceEnrollments SequenceEnrollment[]
   quotations   Quotation[]
+  commercialInvoices CommercialInvoice[]
+  installedAssets InstalledAsset[]
+  amcContracts AmcContract[]
+  serviceTickets ServiceTicket[]
 
   @@unique([orgId, phone])
   @@index([orgId, createdAt])
@@ -1394,16 +1403,29 @@ model Quotation {
   attachmentPageIds String[]        @default([])
   pdfStorageKey     String?
   pdfUrl          String?
-  sentAt          DateTime?
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
+  sentAt              DateTime?
+  publicToken         String?         @unique @map("public_token")
+  publicViewedAt      DateTime?       @map("public_viewed_at")
+  publicViewCount     Int             @default(0) @map("public_view_count")
+  signedByName        String?         @map("signed_by_name")
+  signedByTitle       String?         @map("signed_by_title")
+  signedPoNumber      String?         @map("signed_po_number")
+  signatureDataUrl    String?         @map("signature_data_url")
+  signedIp            String?         @map("signed_ip")
+  signedAt            DateTime?       @map("signed_at")
+  revisionRequestNote String?         @map("revision_request_note")
+  followUpCount       Int             @default(0) @map("follow_up_count")
+  lastFollowUpAt      DateTime?       @map("last_follow_up_at")
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
 
-  org             Organization        @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  contact         Contact?            @relation(fields: [contactId], references: [id], onDelete: SetNull)
-  lead            Lead?               @relation(fields: [leadId], references: [id], onDelete: SetNull)
-  createdBy       User                @relation("QuotationCreator", fields: [createdById], references: [id])
-  revisions       QuotationRevision[]
-  tasks           Task[]
+  org                Organization        @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  contact            Contact?            @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  lead               Lead?               @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  createdBy          User                @relation("QuotationCreator", fields: [createdById], references: [id])
+  revisions          QuotationRevision[]
+  tasks              Task[]
+  commercialInvoices CommercialInvoice[]
 
   @@unique([orgId, quoteNumber])
   @@index([orgId, createdAt])
@@ -1781,4 +1803,170 @@ model SalesTarget {
   @@unique([orgId, userId, month])
   @@index([orgId, month])
   @@map("sales_targets")
+}
+
+// ── Tier 1: Commercial Invoices, Payments & Accounts Receivable ──────────────
+
+model CommercialInvoice {
+  id              String   @id @default(uuid())
+  orgId           String   @map("org_id")
+  quotationId     String?  @map("quotation_id")
+  contactId       String?  @map("contact_id")
+  invoiceNumber   String   @map("invoice_number")
+  type            String   @default("TAX_INVOICE") // PROFORMA | TAX_INVOICE
+  status          String   @default("UNPAID") // UNPAID | PARTIAL | PAID | VOID
+  currency        String   @default("AED")
+  subtotal        Float    @default(0)
+  discountAmount  Float    @default(0) @map("discount_amount")
+  totalExclVat    Float    @default(0) @map("total_excl_vat")
+  vatAmount       Float    @default(0) @map("vat_amount")
+  total           Float    @default(0)
+  amountPaid      Float    @default(0) @map("amount_paid")
+  balanceDue      Float    @default(0) @map("balance_due")
+  issueDate       DateTime @default(now()) @map("issue_date")
+  dueDate         DateTime? @map("due_date")
+  poNumber        String?  @map("po_number")
+  paymentTerms    String?  @map("payment_terms")
+  notes           String?
+  customerName    String?  @map("customer_name")
+  customerCompany String?  @map("customer_company")
+  customerPhone   String?  @map("customer_phone")
+  customerEmail   String?  @map("customer_email")
+  customerTrn     String?  @map("customer_trn")
+  customerAddress String?  @map("customer_address")
+  items           Json     @default("[]")
+  createdById     String?  @map("created_by_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  org             Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  quotation       Quotation?       @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  contact         Contact?         @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  payments        InvoicePayment[]
+
+  @@unique([orgId, invoiceNumber])
+  @@index([orgId, status, createdAt])
+  @@index([orgId, contactId])
+  @@map("commercial_invoices")
+}
+
+model InvoicePayment {
+  id           String    @id @default(uuid())
+  orgId        String    @map("org_id")
+  invoiceId    String    @map("invoice_id")
+  amount       Float
+  method       String    @default("BANK_TRANSFER") // BANK_TRANSFER | CASH | CHEQUE | CARD | ONLINE
+  reference    String?
+  chequeNumber String?   @map("cheque_number")
+  chequeDate   DateTime? @map("cheque_date")
+  paidAt       DateTime  @default(now()) @map("paid_at")
+  notes        String?
+  recordedById String?   @map("recorded_by_id")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  org          Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  invoice      CommercialInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, invoiceId])
+  @@map("invoice_payments")
+}
+
+// ── Tier 1: After-Sales Service, Installed Machines, Warranty & AMC ──────────
+
+model InstalledAsset {
+  id              String    @id @default(uuid())
+  orgId           String    @map("org_id")
+  contactId       String?   @map("contact_id")
+  productId       String?   @map("product_id")
+  quotationId     String?   @map("quotation_id")
+  serialNumber    String    @map("serial_number")
+  machineName     String    @map("machine_name")
+  modelNumber     String?   @map("model_number")
+  brand           String?
+  installDate     DateTime? @map("install_date")
+  warrantyMonths  Int       @default(12) @map("warranty_months")
+  warrantyExpiry  DateTime? @map("warranty_expiry")
+  locationAddress String?   @map("location_address")
+  notes           String?
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  org             Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  contact         Contact?        @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  amcContracts    AmcContract[]
+  tickets         ServiceTicket[]
+
+  @@unique([orgId, serialNumber])
+  @@index([orgId, contactId])
+  @@index([orgId, warrantyExpiry])
+  @@map("installed_assets")
+}
+
+model AmcContract {
+  id               String    @id @default(uuid())
+  orgId            String    @map("org_id")
+  contactId        String?   @map("contact_id")
+  assetId          String?   @map("asset_id")
+  contractNumber   String    @map("contract_number")
+  title            String
+  startDate        DateTime  @map("start_date")
+  endDate          DateTime  @map("end_date")
+  annualValue      Float     @default(0) @map("annual_value")
+  currency         String    @default("AED")
+  visitsIncluded   Int       @default(4) @map("visits_included")
+  visitsCompleted  Int       @default(0) @map("visits_completed")
+  status           String    @default("ACTIVE") // ACTIVE | EXPIRED | RENEWED | CANCELLED
+  notes            String?
+  renewalAlertSentAt DateTime? @map("renewal_alert_sent_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  org              Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  contact          Contact?        @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  asset            InstalledAsset? @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  tickets          ServiceTicket[]
+
+  @@unique([orgId, contractNumber])
+  @@index([orgId, status, endDate])
+  @@map("amc_contracts")
+}
+
+model ServiceTicket {
+  id               String    @id @default(uuid())
+  orgId            String    @map("org_id")
+  ticketNumber     String    @map("ticket_number")
+  contactId        String?   @map("contact_id")
+  assetId          String?   @map("asset_id")
+  amcId            String?   @map("amc_id")
+  assignedToId     String?   @map("assigned_to_id")
+  title            String
+  description      String?
+  issueType        String    @default("BREAKDOWN") @map("issue_type") // BREAKDOWN | PREVENTIVE_PM | INSTALLATION | COMMISSIONING | WARRANTY_CLAIM | SPARE_PARTS
+  priority         String    @default("MEDIUM") // LOW | MEDIUM | HIGH | URGENT
+  status           String    @default("OPEN") // OPEN | ASSIGNED | IN_PROGRESS | WAITING_PARTS | COMPLETED | CANCELLED
+  scheduledAt      DateTime? @map("scheduled_at")
+  completedAt      DateTime? @map("completed_at")
+  gpsLat           Float?    @map("gps_lat")
+  gpsLng           Float?    @map("gps_lng")
+  gpsAddress       String?   @map("gps_address")
+  checkedInAt      DateTime? @map("checked_in_at")
+  sparePartsUsed   Json      @default("[]") @map("spare_parts_used")
+  laborCharge      Float     @default(0) @map("labor_charge")
+  partsCharge      Float     @default(0) @map("parts_charge")
+  isUnderWarranty  Boolean   @default(false) @map("is_under_warranty")
+  resolutionNotes  String?   @map("resolution_notes")
+  customerSignName String?   @map("customer_sign_name")
+  createdById      String?   @map("created_by_id")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  org              Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  contact          Contact?        @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  asset            InstalledAsset? @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  amc              AmcContract?    @relation(fields: [amcId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, ticketNumber])
+  @@index([orgId, status, priority])
+  @@index([orgId, assignedToId])
+  @@map("service_tickets")
 }

@@ -317,6 +317,14 @@ export interface QuotationRecord {
   validUntil: string | null
   notes: string | null
   currentRevision: number
+  publicToken?: string | null
+  publicViewedAt?: string | null
+  publicViewCount?: number
+  signedByName?: string | null
+  signedPoNumber?: string | null
+  signedAt?: string | null
+  revisionRequestNote?: string | null
+  followUpCount?: number
   items: QuotationLineItem[]
   attachmentPageIds?: string[]
   sentAt: string | null

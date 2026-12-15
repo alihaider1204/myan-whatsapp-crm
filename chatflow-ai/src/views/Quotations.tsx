@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileText, Plus, PlusCircle, ChevronDown, Search, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X, Images, Upload, UserPlus, FileSpreadsheet } from 'lucide-react'
+import { FileText, Plus, PlusCircle, ChevronDown, Search, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X, Images, Upload, UserPlus, FileSpreadsheet, Receipt, Link2, BellRing, PenTool } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
+import CommercialInvoicesTab from '@/components/CommercialInvoicesTab'
 import { useContacts, useCreateContact } from '@/hooks/useContacts'
 import { useOrg } from '@/hooks/useOrg'
 import { useHasRole } from '@/store/auth.store'
@@ -130,6 +131,7 @@ async function openQuotationPdf(quotationId: string, quoteNumber: string, rev?: 
 }
 
 export default function Quotations() {
+  const searchParams = useSearchParams()
   const isOwner = useHasRole('OWNER')
   const isAdmin = useHasRole('ADMIN')
   const isManager = useHasRole('MANAGER')
@@ -139,17 +141,23 @@ export default function Quotations() {
   const defaultVatRate = org?.vatRate ?? 5
   const canViewCost = org?.currentPermissions?.canViewCostPrice ?? isAdmin
   const canViewMargin = org?.currentPermissions?.canViewProfitMargin ?? isAdmin
-  const [tab, setTab] = useState<'quotes' | 'approvals' | 'products' | 'pages' | 'template'>('quotes')
+  const urlTab = searchParams.get('tab')
+  const [tab, setTab] = useState<'quotes' | 'invoices' | 'approvals' | 'products' | 'pages' | 'template'>(() =>
+    urlTab === 'invoices' ? 'invoices' : urlTab === 'products' ? 'products' : urlTab === 'pages' ? 'pages' : 'quotes',
+  )
 
   return (
     <div className="page">
       <PageHeader
-        title="Quotations & Catalog"
-        subtitle={`Create branded VAT-ready PDF quotations in ${currency} with numbered attachment pages, internal margins, discount approvals, and revision history.`}
+        title="Quotations, Invoices & Catalog"
+        subtitle={`Create branded VAT-ready PDF quotations in ${currency} with online e-signatures, Tax Invoices & Delivery Notes, internal margins, and discount approvals.`}
       />
       <div className="tabs-line" role="tablist" style={{ marginBottom: 18, overflowX: 'auto' }}>
         <button type="button" role="tab" aria-selected={tab === 'quotes'} className={`tab-line${tab === 'quotes' ? ' active' : ''}`} onClick={() => setTab('quotes')}>
           <FileText size={14} /> Quotations
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'invoices'} className={`tab-line${tab === 'invoices' ? ' active' : ''}`} onClick={() => setTab('invoices')}>
+          <Receipt size={14} /> Invoices &amp; AR
         </button>
         {isOwner && (
           <button type="button" role="tab" aria-selected={tab === 'approvals'} className={`tab-line${tab === 'approvals' ? ' active' : ''}`} onClick={() => setTab('approvals')}>
@@ -177,8 +185,10 @@ export default function Quotations() {
           isManager={isManager}
           canViewCost={canViewCost}
           canViewMargin={canViewMargin}
+          onConvertedToInvoice={() => setTab('invoices')}
         />
       )}
+      {tab === 'invoices' && <CommercialInvoicesTab currency={currency} />}
       {tab === 'approvals' && isOwner && <ApprovalsTab isOwner={isOwner} />}
       {tab === 'products' && (
         <ProductsTab
@@ -331,6 +341,7 @@ function QuotationsTab({
   isManager,
   canViewCost,
   canViewMargin,
+  onConvertedToInvoice,
 }: {
   currency: string
   orgName: string
@@ -338,6 +349,7 @@ function QuotationsTab({
   isManager: boolean
   canViewCost: boolean
   canViewMargin: boolean
+  onConvertedToInvoice: () => void
 }) {
   const qc = useQueryClient()
   const router = useRouter()
@@ -403,6 +415,47 @@ function QuotationsTab({
     onError: e => toast.error(e),
   })
 
+  const convertToInvoice = useMutation({
+    mutationFn: ({ id, type }: { id: string; type: 'TAX_INVOICE' | 'PROFORMA' }) =>
+      api.post<{ invoiceNumber: string }>(`/commercial-invoices/from-quotation/${id}`, { type }).then(r => r.data),
+    onSuccess: d => {
+      toast.success(`Created ${d.invoiceNumber} — ready in Invoices & AR`)
+      qc.invalidateQueries({ queryKey: ['commercial-invoices'] })
+      qc.invalidateQueries({ queryKey: ['party-balances'] })
+      qc.invalidateQueries({ queryKey: ['quotations'] })
+      onConvertedToInvoice()
+    },
+    onError: e => toast.error(e),
+  })
+
+  const runFollowUps = useMutation({
+    mutationFn: () =>
+      api.post<{ tasksCreated: number; quotesNudged: number; amcRemindersCreated: number }>('/quotations/run-followups').then(r => r.data),
+    onSuccess: d => {
+      const total = d.tasksCreated + d.amcRemindersCreated
+      toast.success(total > 0 ? `Created ${d.tasksCreated} quote follow-ups & ${d.amcRemindersCreated} AMC renewal tasks` : 'All sent quotations & AMCs are up to date')
+      qc.invalidateQueries({ queryKey: ['quotations'] })
+      qc.invalidateQueries({ queryKey: ['tasks'] })
+    },
+    onError: e => toast.error(e),
+  })
+
+  const handleCopyShareLink = async (q: QuotationRecord) => {
+    try {
+      const res = await api.post<{ token: string; path: string }>(`/quotations/${q.id}/share-link`).then(r => r.data)
+      const fullUrl = `${window.location.origin}${res.path}`
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(fullUrl)
+        toast.success(`Customer E-Sign link copied for ${q.quoteNumber}`)
+      } else {
+        window.open(fullUrl, '_blank', 'noopener,noreferrer')
+      }
+      qc.invalidateQueries({ queryKey: ['quotations'] })
+    } catch (e) {
+      toast.error(e, 'Could not generate share link')
+    }
+  }
+
   const rows = data?.data ?? []
   const products = productsRes?.data ?? []
   const contacts = contactsRes?.data ?? []
@@ -425,6 +478,11 @@ function QuotationsTab({
           {data?.total ?? 0} quotations · Active company: <strong>{orgName}</strong> ({currency})
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {isManager && (
+            <Button variant="secondary" loading={runFollowUps.isPending} onClick={() => runFollowUps.mutate()} title="Auto-create follow-up tasks for unanswered / expiring sent quotations and expiring AMCs">
+              <BellRing size={14} /> Run Follow-Ups
+            </Button>
+          )}
           <Button variant="secondary" onClick={() => setAddPartyOpen(true)}>
             <UserPlus size={15} /> Add New Party
           </Button>
@@ -466,7 +524,20 @@ function QuotationsTab({
                           <div className="text-xs text-secondary truncate">{q.customerCompany || q.contact?.company}</div>
                         )}
                       </td>
-                      <td style={{ whiteSpace: 'nowrap' }}><Badge color={STATUS_COLORS[q.status] || '#64748B'}>{q.status.replace('_', ' ')}</Badge></td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <Badge color={STATUS_COLORS[q.status] || '#64748B'}>{q.status.replace('_', ' ')}</Badge>
+                        {q.signedAt && (
+                          <div className="text-xs" style={{ color: '#047857', fontWeight: 600, marginTop: 3, display: 'flex', alignItems: 'center', gap: 3 }} title={`Signed by ${q.signedByName || 'Customer'}`}>
+                            <PenTool size={10} /> E-Signed
+                          </div>
+                        )}
+                        {!q.signedAt && Number(q.publicViewCount || 0) > 0 && (
+                          <div className="text-xs text-secondary" style={{ marginTop: 2 }}>Viewed {q.publicViewCount}×</div>
+                        )}
+                        {q.revisionRequestNote && !q.signedAt && (
+                          <div className="text-xs" style={{ color: '#D97706', fontWeight: 600, marginTop: 2 }} title={q.revisionRequestNote}>Revision requested</div>
+                        )}
+                      </td>
                       <td className="tabular" style={{ whiteSpace: 'nowrap' }}>
                         <div style={{ fontWeight: 600 }}>{formatMoney(q.total, q.currency)}</div>
                         <div className="text-xs text-secondary">
@@ -498,9 +569,29 @@ function QuotationsTab({
                             1-Page
                           </Button>
                           {q.status !== 'PENDING_APPROVAL' && q.status !== 'REJECTED' && (
-                            <Button size="sm" onClick={() => setSendTarget(q)} title="Send PDF via WhatsApp or Email">
-                              <Send size={13} />
-                            </Button>
+                            <>
+                              <Button size="sm" onClick={() => setSendTarget(q)} title="Send PDF via WhatsApp or Email">
+                                <Send size={13} />
+                              </Button>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                title="Copy Shareable Customer E-Sign Link"
+                                aria-label="Copy Shareable Customer E-Sign Link"
+                                onClick={() => handleCopyShareLink(q)}
+                              >
+                                <Link2 size={14} />
+                              </button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                loading={convertToInvoice.isPending}
+                                onClick={() => convertToInvoice.mutate({ id: q.id, type: 'TAX_INVOICE' })}
+                                title="Convert Quotation to UAE Tax Invoice"
+                              >
+                                <Receipt size={12} /> Invoice
+                              </Button>
+                            </>
                           )}
                           {(q.status === 'SENT' || q.status === 'APPROVED' || q.status === 'DRAFT') && (
                             <>
@@ -980,6 +1071,13 @@ function PartyCombobox({
     return () => document.removeEventListener('mousedown', onDocDown)
   }, [open])
 
+  const { data: partyBalances = {} } = useQuery({
+    queryKey: ['party-balances'],
+    queryFn: () =>
+      api.get<Record<string, { totalInvoiced: number; totalPaid: number; balanceDue: number; invoiceCount: number; currency: string }>>('/commercial-invoices/party-balances').then(r => r.data),
+    staleTime: 30_000,
+  })
+
   const filteredContacts = useMemo(() => {
     const byId = new Map<string, Contact>()
     for (const c of contacts) byId.set(c.id, c)
@@ -1246,7 +1344,7 @@ function PartyCombobox({
               <span>Add Party</span>
             </button>
             <span className="text-xs" style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>
-              Total Quoted
+              Party Balance
             </span>
           </div>
 
@@ -1326,20 +1424,33 @@ function PartyCombobox({
                       )}
                     </div>
                     <div style={{ flexShrink: 0, textAlign: 'right' }} className="tabular">
-                      <div
-                        style={{
-                          fontSize: 13,
-                          fontWeight: stat ? 600 : 500,
-                          color: stat ? 'var(--text-primary)' : 'var(--text-tertiary)',
-                        }}
-                      >
-                        {stat ? formatMoney(stat.total, stat.currency) : '0'}
-                      </div>
-                      {stat && (
-                        <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                          {stat.count} {stat.count === 1 ? 'quote' : 'quotes'}
-                        </div>
-                      )}
+                      {(() => {
+                        const bal = partyBalances[c.id]
+                        if (bal) {
+                          return (
+                            <>
+                              <div style={{ fontSize: 13, fontWeight: 700, color: bal.balanceDue > 0 ? '#DC2626' : '#16A34A' }}>
+                                {formatMoney(bal.balanceDue, bal.currency)}
+                              </div>
+                              <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                                {bal.balanceDue > 0 ? 'AR Balance' : 'Settled'} · {bal.invoiceCount} inv
+                              </div>
+                            </>
+                          )
+                        }
+                        return (
+                          <>
+                            <div style={{ fontSize: 13, fontWeight: stat ? 600 : 500, color: stat ? 'var(--text-primary)' : 'var(--text-tertiary)' }}>
+                              {stat ? formatMoney(stat.total, stat.currency) : '0'}
+                            </div>
+                            {stat && (
+                              <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                                {stat.count} {stat.count === 1 ? 'quote' : 'quotes'}
+                              </div>
+                            )}
+                          </>
+                        )
+                      })()}
                     </div>
                   </button>
                 )

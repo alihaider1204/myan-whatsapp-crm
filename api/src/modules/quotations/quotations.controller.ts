@@ -3,6 +3,8 @@ import { FileInterceptor } from '@nestjs/platform-express'
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger'
 import { Response } from 'express'
 import { QuotationsService, canViewCostAndMargin } from './quotations.service'
+import { PublicQuotationsService } from './public-quotations.service'
+import { QuotationFollowUpService } from './quotation-followup.service'
 import { OrgId } from '../../common/decorators/org-id.decorator'
 import { CurrentUser } from '../../common/decorators/current-user.decorator'
 import { Roles } from '../../common/decorators/roles.decorator'
@@ -12,7 +14,11 @@ import { agentScopeUserId } from '../../common/utils/agent-scope.util'
 @ApiBearerAuth()
 @Controller('quotations')
 export class QuotationsController {
-  constructor(private quotations: QuotationsService) {}
+  constructor(
+    private quotations: QuotationsService,
+    private publicQuotations: PublicQuotationsService,
+    private followUps: QuotationFollowUpService,
+  ) {}
 
   // ── Company PDF Template ──────────────────────
 
@@ -195,6 +201,17 @@ export class QuotationsController {
     @CurrentUser() user: any,
   ) {
     return this.quotations.sendMultiChannel(orgId, id, body, user.id, agentScopeUserId(user))
+  }
+
+  @Post('run-followups')
+  @Roles('MANAGER')
+  runFollowUps(@OrgId() orgId: string) {
+    return this.followUps.runForOrg(orgId)
+  }
+
+  @Post(':id/share-link')
+  shareLink(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: any) {
+    return this.publicQuotations.ensureShareToken(orgId, id, agentScopeUserId(user))
   }
 
   @Delete(':id')

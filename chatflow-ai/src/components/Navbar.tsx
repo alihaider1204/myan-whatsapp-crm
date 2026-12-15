@@ -31,6 +31,8 @@ const PAGES = [
   { label: 'Incoming Leads AI Triage', path: '/crm?tab=incoming' },
   { label: 'Sales Targets', path: '/crm?tab=targets' },
   { label: 'Quotations & Catalog', path: '/quotations' },
+  { label: 'Commercial Invoices & AR', path: '/quotations?tab=invoices' },
+  { label: 'Service, Warranty & AMC', path: '/service' },
   { label: 'HR & Attendance', path: '/hr' },
   { label: 'HR Employee Documents', path: '/hr?tab=documents' },
   { label: 'Recruitment & AI CV Screener', path: '/recruitment' },

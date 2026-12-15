@@ -172,6 +172,8 @@ model User {
   leaveRequests     LeaveRequest[]
   employeeDocuments EmployeeDocument[]
   salesTargets      SalesTarget[]
+  expenseClaims     ExpenseClaim[]
+  salaryAdvances    SalaryAdvance[]
 
   @@map("users")
 }
@@ -253,6 +255,8 @@ model Organization {
   installedAssets   InstalledAsset[]
   amcContracts      AmcContract[]
   serviceTickets    ServiceTicket[]
+  expenseClaims     ExpenseClaim[]
+  salaryAdvances    SalaryAdvance[]
 
   @@map("organizations")
 }
@@ -1573,8 +1577,13 @@ model EmployeeProfile {
   shiftStart       String       @default("09:00") @map("shift_start")
   shiftEnd         String       @default("18:00") @map("shift_end")
   graceMinutes     Int          @default(15) @map("grace_minutes")
-  baseSalary       Float        @default(0) @map("base_salary")
-  joiningDate      DateTime?    @map("joining_date")
+  baseSalary         Float        @default(0) @map("base_salary")
+  housingAllowance   Float        @default(0) @map("housing_allowance")
+  transportAllowance Float        @default(0) @map("transport_allowance")
+  otherAllowance     Float        @default(0) @map("other_allowance")
+  bankIban           String?      @map("bank_iban")
+  laborCardNumber    String?      @map("labor_card_number")
+  joiningDate        DateTime?    @map("joining_date")
   currency         String       @default("AED")
   annualLeaveQuota Int          @default(24) @map("annual_leave_quota")
   sickLeaveQuota   Int          @default(12) @map("sick_leave_quota")
@@ -1656,8 +1665,14 @@ model PayrollSnapshot {
   employeeCode    String?  @map("employee_code")
   designation     String?
   currency        String   @default("AED")
-  baseSalary      Float    @map("base_salary")
-  workingDays     Int      @default(26) @map("working_days")
+  baseSalary           Float    @map("base_salary")
+  housingAllowance     Float    @default(0) @map("housing_allowance")
+  transportAllowance   Float    @default(0) @map("transport_allowance")
+  otherAllowance       Float    @default(0) @map("other_allowance")
+  grossSalary          Float    @default(0) @map("gross_salary")
+  expenseReimbursement Float    @default(0) @map("expense_reimbursement")
+  loanDeduction        Float    @default(0) @map("loan_deduction")
+  workingDays          Int      @default(26) @map("working_days")
   presentDays     Int      @default(0) @map("present_days")
   lateDays        Int      @default(0) @map("late_days")
   paidLeaveDays   Int      @default(0) @map("paid_leave_days")
@@ -1969,4 +1984,63 @@ model ServiceTicket {
   @@index([orgId, status, priority])
   @@index([orgId, assignedToId])
   @@map("service_tickets")
+}
+
+// ── Tier 2: Employee Expense Claims & Salary Advances / Loans ────────────────
+
+model ExpenseClaim {
+  id           String    @id @default(uuid())
+  orgId        String    @map("org_id")
+  userId       String    @map("user_id")
+  claimNumber  String    @map("claim_number")
+  category     String    @default("OTHER") // FUEL | SALIK_TOLLS | TRAVEL | SPARE_PARTS | CLIENT_MEAL | OFFICE | OTHER
+  title        String
+  amount       Float
+  currency     String    @default("AED")
+  expenseDate  String    @map("expense_date") // YYYY-MM-DD
+  receiptUrl   String?   @map("receipt_url")
+  notes        String?
+  status       String    @default("PENDING") // PENDING | APPROVED | REJECTED | REIMBURSED
+  payrollMonth String?   @map("payroll_month") // YYYY-MM when included in payroll
+  reviewedById String?   @map("reviewed_by_id")
+  reviewedAt   DateTime? @map("reviewed_at")
+  reviewNote   String?   @map("review_note")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, claimNumber])
+  @@index([orgId, status, payrollMonth])
+  @@index([orgId, userId, createdAt])
+  @@map("expense_claims")
+}
+
+model SalaryAdvance {
+  id                 String    @id @default(uuid())
+  orgId              String    @map("org_id")
+  userId             String    @map("user_id")
+  advanceNumber      String    @map("advance_number")
+  amount             Float
+  monthlyInstallment Float     @map("monthly_installment")
+  totalRepaid        Float     @default(0) @map("total_repaid")
+  remainingBalance   Float     @map("remaining_balance")
+  currency           String    @default("AED")
+  startMonth         String    @map("start_month") // YYYY-MM
+  reason             String?
+  status             String    @default("PENDING") // PENDING | ACTIVE | SETTLED | REJECTED
+  reviewedById       String?   @map("reviewed_by_id")
+  reviewedAt         DateTime? @map("reviewed_at")
+  reviewNote         String?   @map("review_note")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  org                Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user               User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, advanceNumber])
+  @@index([orgId, status, startMonth])
+  @@index([orgId, userId])
+  @@map("salary_advances")
 }

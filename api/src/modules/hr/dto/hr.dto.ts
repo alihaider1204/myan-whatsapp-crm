@@ -64,6 +64,31 @@ export class UpdateEmployeeProfileDto {
   @IsOptional()
   baseSalary?: number
 
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  housingAllowance?: number
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  transportAllowance?: number
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  otherAllowance?: number
+
+  @IsString()
+  @MaxLength(40)
+  @IsOptional()
+  bankIban?: string
+
+  @IsString()
+  @MaxLength(30)
+  @IsOptional()
+  laborCardNumber?: string
+
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   @IsOptional()
   joiningDate?: string

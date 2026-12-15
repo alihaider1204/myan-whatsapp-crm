@@ -8,6 +8,7 @@ import { LeaveType, AttendanceStatus } from '@prisma/client'
 import { PrismaService } from '../../prisma/prisma.service'
 import { NotificationsService } from '../notifications/notifications.service'
 import { CheckInOutDto, CreateLeaveRequestDto, ReviewLeaveDto, UpdateEmployeeProfileDto } from './dto/hr.dto'
+import { HrPayslipPdfService } from './hr-payslip-pdf.service'
 
 const USER_SELECT = { select: { id: true, firstName: true, lastName: true, email: true, avatarUrl: true } } as const
 
@@ -84,6 +85,11 @@ export function listDateRange(startDate: string, endDate: string): string[] {
 
 export function computePayrollLine(input: {
   baseSalary: number
+  housingAllowance?: number
+  transportAllowance?: number
+  otherAllowance?: number
+  expenseReimbursement?: number
+  loanDeduction?: number
   workingDays?: number
   presentDays: number
   lateDays: number
@@ -92,17 +98,29 @@ export function computePayrollLine(input: {
 }) {
   const workingDays = Math.max(1, Number(input.workingDays) || 26)
   const baseSalary = Math.max(0, Number(input.baseSalary) || 0)
+  const housingAllowance = Math.max(0, Number(input.housingAllowance) || 0)
+  const transportAllowance = Math.max(0, Number(input.transportAllowance) || 0)
+  const otherAllowance = Math.max(0, Number(input.otherAllowance) || 0)
+  const grossSalary = Number((baseSalary + housingAllowance + transportAllowance + otherAllowance).toFixed(2))
+  const expenseReimbursement = Number(Math.max(0, Number(input.expenseReimbursement) || 0).toFixed(2))
+  const loanDeduction = Number(Math.max(0, Number(input.loanDeduction) || 0).toFixed(2))
   const unpaidLeaveDays = Math.max(0, Number(input.unpaidLeaveDays) || 0)
   const lateDays = Math.max(0, Number(input.lateDays) || 0)
-  const dailyRate = workingDays > 0 ? baseSalary / workingDays : 0
+  const dailyRate = workingDays > 0 ? grossSalary / workingDays : 0
   const unpaidDeduction = Number((unpaidLeaveDays * dailyRate).toFixed(2))
   // Standard policy: every 3 late arrivals = 0.5 day deduction
   const latePenaltyDays = Math.floor(lateDays / 3) * 0.5
   const lateDeduction = Number((latePenaltyDays * dailyRate).toFixed(2))
-  const totalDeductions = Number((unpaidDeduction + lateDeduction).toFixed(2))
-  const netPayable = Number(Math.max(0, baseSalary - totalDeductions).toFixed(2))
+  const totalDeductions = Number((unpaidDeduction + lateDeduction + loanDeduction).toFixed(2))
+  const netPayable = Number(Math.max(0, grossSalary + expenseReimbursement - totalDeductions).toFixed(2))
   return {
     baseSalary,
+    housingAllowance,
+    transportAllowance,
+    otherAllowance,
+    grossSalary,
+    expenseReimbursement,
+    loanDeduction,
     workingDays,
     dailyRate: Number(dailyRate.toFixed(2)),
     presentDays: input.presentDays,
@@ -155,6 +173,7 @@ export class HrService {
   constructor(
     private prisma: PrismaService,
     private notifications: NotificationsService,
+    private payslipPdf: HrPayslipPdfService,
   ) {}
 
   private async resolveOrgScope(orgId: string, user: any, scope?: string): Promise<string[]> {
@@ -346,6 +365,11 @@ export class HrService {
       const p = byKey.get(`${m.orgId}:${m.userId}`)
       const isOwnerMember = m.role === 'OWNER'
       const showSalary = !isOwnerMember && (canViewAllSalaries || m.userId === user.id)
+      const baseSalary = p?.baseSalary ?? 0
+      const housingAllowance = p?.housingAllowance ?? 0
+      const transportAllowance = p?.transportAllowance ?? 0
+      const otherAllowance = p?.otherAllowance ?? 0
+      const grossSalary = Number((baseSalary + housingAllowance + transportAllowance + otherAllowance).toFixed(2))
       return {
         orgId: m.orgId,
         orgName: m.org.name,
@@ -362,8 +386,15 @@ export class HrService {
         joiningDate: p?.joiningDate ? p.joiningDate.toISOString().slice(0, 10) : null,
         ...(showSalary
           ? {
-              baseSalary: p?.baseSalary ?? 0,
-              gratuity: computeUaeGratuity(p?.baseSalary ?? 0, p?.joiningDate),
+              baseSalary,
+              housingAllowance,
+              transportAllowance,
+              otherAllowance,
+              grossSalary,
+              bankIban: p?.bankIban || null,
+              laborCardNumber: p?.laborCardNumber || null,
+              // UAE Federal Decree-Law No. 33: Gratuity is strictly calculated on Basic Salary only
+              gratuity: computeUaeGratuity(baseSalary, p?.joiningDate),
             }
           : {}),
         annualLeaveQuota: p?.annualLeaveQuota ?? 24,
@@ -386,10 +417,19 @@ export class HrService {
     const previous = await this.prisma.employeeProfile.findUnique({
       where: { orgId_userId: { orgId, userId: targetUserId } },
     })
-    // Preserve historical payslips BEFORE mutating baseSalary so past months never change retroactively
-    if (previous && dto.baseSalary !== undefined && dto.baseSalary !== previous.baseSalary) {
+    const salaryChanged =
+      previous &&
+      ((dto.baseSalary !== undefined && dto.baseSalary !== previous.baseSalary) ||
+        (dto.housingAllowance !== undefined && dto.housingAllowance !== previous.housingAllowance) ||
+        (dto.transportAllowance !== undefined && dto.transportAllowance !== previous.transportAllowance) ||
+        (dto.otherAllowance !== undefined && dto.otherAllowance !== previous.otherAllowance))
+    // Preserve historical payslips BEFORE mutating salary components so past months never change retroactively
+    if (salaryChanged) {
       await this.snapshotPriorMonthsForEmployee(orgId, targetUserId, previous, member.org.currency || 'AED')
     }
+
+    const cleanIban = dto.bankIban !== undefined ? (dto.bankIban.replace(/\s+/g, '').toUpperCase().slice(0, 40) || null) : undefined
+    const cleanLaborCard = dto.laborCardNumber !== undefined ? (dto.laborCardNumber.trim().slice(0, 30) || null) : undefined
 
     return this.prisma.employeeProfile.upsert({
       where: { orgId_userId: { orgId, userId: targetUserId } },
@@ -404,6 +444,11 @@ export class HrService {
         shiftEnd: dto.shiftEnd || '18:00',
         graceMinutes: dto.graceMinutes ?? 15,
         baseSalary: dto.baseSalary ?? 0,
+        housingAllowance: dto.housingAllowance ?? 0,
+        transportAllowance: dto.transportAllowance ?? 0,
+        otherAllowance: dto.otherAllowance ?? 0,
+        bankIban: cleanIban ?? null,
+        laborCardNumber: cleanLaborCard ?? null,
         joiningDate: dto.joiningDate ? new Date(`${dto.joiningDate}T00:00:00Z`) : null,
         annualLeaveQuota: dto.annualLeaveQuota ?? 24,
         sickLeaveQuota: dto.sickLeaveQuota ?? 12,
@@ -420,6 +465,11 @@ export class HrService {
         ...(dto.shiftEnd !== undefined ? { shiftEnd: dto.shiftEnd } : {}),
         ...(dto.graceMinutes !== undefined ? { graceMinutes: dto.graceMinutes } : {}),
         ...(dto.baseSalary !== undefined ? { baseSalary: dto.baseSalary } : {}),
+        ...(dto.housingAllowance !== undefined ? { housingAllowance: dto.housingAllowance } : {}),
+        ...(dto.transportAllowance !== undefined ? { transportAllowance: dto.transportAllowance } : {}),
+        ...(dto.otherAllowance !== undefined ? { otherAllowance: dto.otherAllowance } : {}),
+        ...(cleanIban !== undefined ? { bankIban: cleanIban } : {}),
+        ...(cleanLaborCard !== undefined ? { laborCardNumber: cleanLaborCard } : {}),
         ...(dto.joiningDate !== undefined ? { joiningDate: dto.joiningDate ? new Date(`${dto.joiningDate}T00:00:00Z`) : null } : {}),
         ...(dto.annualLeaveQuota !== undefined ? { annualLeaveQuota: dto.annualLeaveQuota } : {}),
         ...(dto.sickLeaveQuota !== undefined ? { sickLeaveQuota: dto.sickLeaveQuota } : {}),
@@ -586,6 +636,9 @@ export class HrService {
       const paidLeaveDays = empLeaves.filter(l => l.type !== 'UNPAID').reduce((s, l) => s + l.days, 0)
       const calc = computePayrollLine({
         baseSalary: prevProfile.baseSalary ?? 0,
+        housingAllowance: prevProfile.housingAllowance ?? 0,
+        transportAllowance: prevProfile.transportAllowance ?? 0,
+        otherAllowance: prevProfile.otherAllowance ?? 0,
         presentDays,
         lateDays,
         paidLeaveDays,
@@ -600,7 +653,22 @@ export class HrService {
           employeeCode: prevProfile.employeeCode || null,
           designation: prevProfile.designation || null,
           currency: prevProfile.currency || fallbackCurrency,
-          ...calc,
+          baseSalary: calc.baseSalary,
+          housingAllowance: calc.housingAllowance,
+          transportAllowance: calc.transportAllowance,
+          otherAllowance: calc.otherAllowance,
+          grossSalary: calc.grossSalary,
+          expenseReimbursement: calc.expenseReimbursement,
+          loanDeduction: calc.loanDeduction,
+          workingDays: calc.workingDays,
+          presentDays: calc.presentDays,
+          lateDays: calc.lateDays,
+          paidLeaveDays: calc.paidLeaveDays,
+          unpaidLeaveDays: calc.unpaidLeaveDays,
+          unpaidDeduction: calc.unpaidDeduction,
+          lateDeduction: calc.lateDeduction,
+          totalDeductions: calc.totalDeductions,
+          netPayable: calc.netPayable,
         },
         update: {},
       })
@@ -609,31 +677,75 @@ export class HrService {
 
   async lockPayrollMonth(orgId: string, user: any, query: { month?: string; scope?: string }) {
     const summary = await this.getPayrollSummary(orgId, user, query)
-    for (const line of summary.lines) {
-      await this.prisma.payrollSnapshot.upsert({
-        where: { orgId_userId_month: { orgId: line.orgId, userId: line.userId, month: summary.month } },
-        create: {
-          orgId: line.orgId,
-          userId: line.userId,
-          month: summary.month,
-          employeeCode: line.employeeCode,
-          designation: line.designation,
-          currency: line.currency,
-          baseSalary: line.baseSalary,
-          workingDays: line.workingDays,
-          presentDays: line.presentDays,
-          lateDays: line.lateDays,
-          paidLeaveDays: line.paidLeaveDays,
-          unpaidLeaveDays: line.unpaidLeaveDays,
-          unpaidDeduction: line.unpaidDeduction,
-          lateDeduction: line.lateDeduction,
-          totalDeductions: line.totalDeductions,
-          netPayable: line.netPayable,
-        },
-        update: {},
-      })
+    const unlockedLines = summary.lines.filter(l => !l.locked)
+    if (!unlockedLines.length) {
+      return { month: summary.month, lockedCount: summary.lines.length, newlyLocked: 0 }
     }
-    return { month: summary.month, lockedCount: summary.lines.length }
+
+    await this.prisma.$transaction(async tx => {
+      for (const line of unlockedLines) {
+        await tx.payrollSnapshot.upsert({
+          where: { orgId_userId_month: { orgId: line.orgId, userId: line.userId, month: summary.month } },
+          create: {
+            orgId: line.orgId,
+            userId: line.userId,
+            month: summary.month,
+            employeeCode: line.employeeCode,
+            designation: line.designation,
+            currency: line.currency,
+            baseSalary: line.baseSalary,
+            housingAllowance: line.housingAllowance,
+            transportAllowance: line.transportAllowance,
+            otherAllowance: line.otherAllowance,
+            grossSalary: line.grossSalary,
+            expenseReimbursement: line.expenseReimbursement,
+            loanDeduction: line.loanDeduction,
+            workingDays: line.workingDays,
+            presentDays: line.presentDays,
+            lateDays: line.lateDays,
+            paidLeaveDays: line.paidLeaveDays,
+            unpaidLeaveDays: line.unpaidLeaveDays,
+            unpaidDeduction: line.unpaidDeduction,
+            lateDeduction: line.lateDeduction,
+            totalDeductions: line.totalDeductions,
+            netPayable: line.netPayable,
+          },
+          update: {},
+        })
+
+        // Mark approved expense claims for this month as REIMBURSED
+        if (line.expenseReimbursement > 0 && tx.expenseClaim) {
+          await tx.expenseClaim.updateMany({
+            where: { orgId: line.orgId, userId: line.userId, status: 'APPROVED', payrollMonth: summary.month },
+            data: { status: 'REIMBURSED' },
+          })
+        }
+
+        // Deduct monthly installment from active salary advances
+        if (line.loanDeduction > 0 && tx.salaryAdvance) {
+          const advances = await tx.salaryAdvance.findMany({
+            where: { orgId: line.orgId, userId: line.userId, status: 'ACTIVE', startMonth: { lte: summary.month } },
+            orderBy: { createdAt: 'asc' },
+          })
+          for (const adv of advances) {
+            if (adv.remainingBalance <= 0) continue
+            const deducted = Number(Math.min(adv.monthlyInstallment, adv.remainingBalance).toFixed(2))
+            const nextRepaid = Number((adv.totalRepaid + deducted).toFixed(2))
+            const nextRemaining = Number(Math.max(0, adv.remainingBalance - deducted).toFixed(2))
+            await tx.salaryAdvance.update({
+              where: { id: adv.id },
+              data: {
+                totalRepaid: nextRepaid,
+                remainingBalance: nextRemaining,
+                status: nextRemaining <= 0.01 ? 'SETTLED' : 'ACTIVE',
+              },
+            })
+          }
+        }
+      }
+    })
+
+    return { month: summary.month, lockedCount: summary.lines.length, newlyLocked: unlockedLines.length }
   }
 
   async getPayrollSummary(orgId: string, user: any, query: { month?: string; scope?: string }) {
@@ -658,7 +770,8 @@ export class HrService {
       orderBy: { createdAt: 'asc' },
     })
 
-    const [profiles, attendance, leaves, snapshots] = await Promise.all([
+    // Single batched Promise.all — ZERO N+1 queries regardless of employee count
+    const [profiles, attendance, leaves, snapshots, expenses, advances] = await Promise.all([
       this.prisma.employeeProfile.findMany({ where: { orgId: { in: orgIds } } }),
       this.prisma.attendanceRecord.findMany({ where: { orgId: { in: orgIds }, date: { startsWith: month } } }),
       this.prisma.leaveRequest.findMany({
@@ -667,14 +780,68 @@ export class HrService {
       this.prisma.payrollSnapshot
         ? this.prisma.payrollSnapshot.findMany({ where: { orgId: { in: orgIds }, month } })
         : Promise.resolve([]),
+      this.prisma.expenseClaim
+        ? this.prisma.expenseClaim.findMany({
+            where: { orgId: { in: orgIds }, status: { in: ['APPROVED', 'REIMBURSED'] }, payrollMonth: month },
+            select: { orgId: true, userId: true, amount: true },
+          })
+        : Promise.resolve([]),
+      this.prisma.salaryAdvance
+        ? this.prisma.salaryAdvance.findMany({
+            where: { orgId: { in: orgIds }, status: 'ACTIVE', startMonth: { lte: month } },
+            select: { orgId: true, userId: true, monthlyInstallment: true, remainingBalance: true },
+          })
+        : Promise.resolve([]),
     ])
 
     const profileMap = new Map(profiles.map(p => [`${p.orgId}:${p.userId}`, p]))
     const snapMap = new Map((snapshots as any[]).map(s => [`${s.orgId}:${s.userId}`, s]))
 
+    const attMap = new Map<string, { present: number; late: number }>()
+    for (const a of attendance) {
+      const k = `${a.orgId}:${a.userId}`
+      const cur = attMap.get(k) || { present: 0, late: 0 }
+      if (a.status === 'PRESENT' || a.status === 'LATE') cur.present += 1
+      if (a.status === 'LATE') cur.late += 1
+      attMap.set(k, cur)
+    }
+
+    const leaveMap = new Map<string, { paid: number; unpaid: number }>()
+    for (const l of leaves) {
+      const k = `${l.orgId}:${l.userId}`
+      const cur = leaveMap.get(k) || { paid: 0, unpaid: 0 }
+      if (l.type === 'UNPAID') cur.unpaid += l.days
+      else cur.paid += l.days
+      leaveMap.set(k, cur)
+    }
+
+    const expenseMap = new Map<string, number>()
+    for (const e of expenses as Array<{ orgId: string; userId: string; amount: number }>) {
+      const k = `${e.orgId}:${e.userId}`
+      expenseMap.set(k, Number(((expenseMap.get(k) || 0) + Number(e.amount || 0)).toFixed(2)))
+    }
+
+    const advanceMap = new Map<string, number>()
+    for (const adv of advances as Array<{ orgId: string; userId: string; monthlyInstallment: number; remainingBalance: number }>) {
+      if (adv.remainingBalance <= 0) continue
+      const k = `${adv.orgId}:${adv.userId}`
+      const inst = Math.min(Number(adv.monthlyInstallment || 0), Number(adv.remainingBalance || 0))
+      advanceMap.set(k, Number(((advanceMap.get(k) || 0) + inst).toFixed(2)))
+    }
+
     const lines = members.map(m => {
-      const snap = snapMap.get(`${m.orgId}:${m.userId}`)
+      const key = `${m.orgId}:${m.userId}`
+      const p = profileMap.get(key)
+      const snap = snapMap.get(key)
       if (snap) {
+        const snapHousing = Number(snap.housingAllowance ?? 0)
+        const snapTransport = Number(snap.transportAllowance ?? 0)
+        const snapOther = Number(snap.otherAllowance ?? 0)
+        const snapGross = Number(
+          snap.grossSalary && snap.grossSalary > 0
+            ? snap.grossSalary
+            : (snap.baseSalary + snapHousing + snapTransport + snapOther).toFixed(2),
+        )
         return {
           orgId: m.orgId,
           orgName: m.org.name,
@@ -683,8 +850,17 @@ export class HrService {
           user: m.user,
           employeeCode: snap.employeeCode || null,
           designation: snap.designation || null,
+          department: p?.department || null,
+          bankIban: p?.bankIban || null,
+          laborCardNumber: p?.laborCardNumber || null,
           currency: snap.currency || m.org.currency || 'AED',
           baseSalary: snap.baseSalary,
+          housingAllowance: snapHousing,
+          transportAllowance: snapTransport,
+          otherAllowance: snapOther,
+          grossSalary: snapGross,
+          expenseReimbursement: Number(snap.expenseReimbursement ?? 0),
+          loanDeduction: Number(snap.loanDeduction ?? 0),
           workingDays: snap.workingDays,
           presentDays: snap.presentDays,
           lateDays: snap.lateDays,
@@ -698,20 +874,19 @@ export class HrService {
         }
       }
 
-      const p = profileMap.get(`${m.orgId}:${m.userId}`)
-      const att = attendance.filter(a => a.orgId === m.orgId && a.userId === m.userId)
-      const presentDays = att.filter(a => a.status === 'PRESENT' || a.status === 'LATE').length
-      const lateDays = att.filter(a => a.status === 'LATE').length
-      const empLeaves = leaves.filter(l => l.orgId === m.orgId && l.userId === m.userId)
-      const unpaidLeaveDays = empLeaves.filter(l => l.type === 'UNPAID').reduce((s, l) => s + l.days, 0)
-      const paidLeaveDays = empLeaves.filter(l => l.type !== 'UNPAID').reduce((s, l) => s + l.days, 0)
-
+      const att = attMap.get(key) || { present: 0, late: 0 }
+      const lv = leaveMap.get(key) || { paid: 0, unpaid: 0 }
       const calc = computePayrollLine({
         baseSalary: p?.baseSalary ?? 0,
-        presentDays,
-        lateDays,
-        paidLeaveDays,
-        unpaidLeaveDays,
+        housingAllowance: p?.housingAllowance ?? 0,
+        transportAllowance: p?.transportAllowance ?? 0,
+        otherAllowance: p?.otherAllowance ?? 0,
+        expenseReimbursement: expenseMap.get(key) || 0,
+        loanDeduction: advanceMap.get(key) || 0,
+        presentDays: att.present,
+        lateDays: att.late,
+        paidLeaveDays: lv.paid,
+        unpaidLeaveDays: lv.unpaid,
       })
 
       return {
@@ -722,6 +897,9 @@ export class HrService {
         user: m.user,
         employeeCode: p?.employeeCode || null,
         designation: p?.designation || null,
+        department: p?.department || null,
+        bankIban: p?.bankIban || null,
+        laborCardNumber: p?.laborCardNumber || null,
         currency: p?.currency || m.org.currency || 'AED',
         ...calc,
         locked: false,
@@ -729,6 +907,196 @@ export class HrService {
     })
 
     return { month, count: lines.length, lines }
+  }
+
+  /** Computes a single employee's payslip data (used by Employee Self-Service & Payslip PDF). */
+  async getEmployeePayslipData(orgId: string, requester: any, targetUserId: string, monthInput?: string) {
+    const month = monthInput || todayIsoDate().slice(0, 7)
+    if (!/^\d{4}-\d{2}$/.test(month)) throw new BadRequestException('Month must be YYYY-MM')
+
+    const isSelf = targetUserId === requester?.id
+    const isAdmin = ['OWNER', 'ADMIN'].includes(requester?.role)
+    if (!isSelf && !isAdmin) {
+      throw new ForbiddenException('You can only access your own payslip')
+    }
+
+    const orgIds = isAdmin ? await this.resolveOrgScope(orgId, requester, 'all') : [orgId]
+    // Prefer current orgId if employee belongs to it, otherwise search owned orgs for multi-company CEO
+    const orgSelect = {
+      id: true,
+      name: true,
+      currency: true,
+      tradeLicenseNumber: true,
+      address: true,
+      phone: true,
+      email: true,
+    } as const
+
+    let member = await this.prisma.membership.findUnique({
+      where: { userId_orgId: { userId: targetUserId, orgId } },
+      include: { user: USER_SELECT, org: { select: orgSelect } },
+    })
+    if (!member && orgIds.length > 1) {
+      member = await this.prisma.membership.findFirst({
+        where: { userId: targetUserId, orgId: { in: orgIds }, status: 'ACTIVE' },
+        include: { user: USER_SELECT, org: { select: orgSelect } },
+      })
+    }
+    if (!member) throw new NotFoundException('Employee not found in this workspace')
+
+    const targetOrgId = member.orgId
+    const [profile, snap, attendance, leaves, expenses, advances, tpl] = await Promise.all([
+      this.prisma.employeeProfile.findUnique({ where: { orgId_userId: { orgId: targetOrgId, userId: targetUserId } } }),
+      this.prisma.payrollSnapshot.findUnique({ where: { orgId_userId_month: { orgId: targetOrgId, userId: targetUserId, month } } }),
+      this.prisma.attendanceRecord.findMany({ where: { orgId: targetOrgId, userId: targetUserId, date: { startsWith: month } } }),
+      this.prisma.leaveRequest.findMany({ where: { orgId: targetOrgId, userId: targetUserId, status: 'APPROVED', startDate: { startsWith: month } } }),
+      this.prisma.expenseClaim.findMany({
+        where: { orgId: targetOrgId, userId: targetUserId, status: { in: ['APPROVED', 'REIMBURSED'] }, payrollMonth: month },
+        select: { amount: true },
+      }),
+      this.prisma.salaryAdvance.findMany({
+        where: { orgId: targetOrgId, userId: targetUserId, status: 'ACTIVE', startMonth: { lte: month } },
+        select: { monthlyInstallment: true, remainingBalance: true },
+      }),
+      this.prisma.quotationTemplate
+        ? this.prisma.quotationTemplate.findUnique({
+            where: { orgId: targetOrgId },
+            select: { primaryColor: true, accentColor: true },
+          })
+        : Promise.resolve(null),
+    ])
+
+    let line: any
+    if (snap) {
+      const housingAllowance = Number(snap.housingAllowance ?? 0)
+      const transportAllowance = Number(snap.transportAllowance ?? 0)
+      const otherAllowance = Number(snap.otherAllowance ?? 0)
+      const grossSalary = Number(
+        snap.grossSalary && snap.grossSalary > 0
+          ? snap.grossSalary
+          : (snap.baseSalary + housingAllowance + transportAllowance + otherAllowance).toFixed(2),
+      )
+      line = {
+        orgId: targetOrgId,
+        orgName: member.org.name,
+        userId: targetUserId,
+        currency: snap.currency || member.org.currency || 'AED',
+        baseSalary: snap.baseSalary,
+        housingAllowance,
+        transportAllowance,
+        otherAllowance,
+        grossSalary,
+        expenseReimbursement: Number(snap.expenseReimbursement ?? 0),
+        loanDeduction: Number(snap.loanDeduction ?? 0),
+        workingDays: snap.workingDays,
+        presentDays: snap.presentDays,
+        lateDays: snap.lateDays,
+        paidLeaveDays: snap.paidLeaveDays,
+        unpaidLeaveDays: snap.unpaidLeaveDays,
+        unpaidDeduction: snap.unpaidDeduction,
+        lateDeduction: snap.lateDeduction,
+        totalDeductions: snap.totalDeductions,
+        netPayable: snap.netPayable,
+        locked: true,
+      }
+    } else {
+      const presentDays = attendance.filter(a => a.status === 'PRESENT' || a.status === 'LATE').length
+      const lateDays = attendance.filter(a => a.status === 'LATE').length
+      const unpaidLeaveDays = leaves.filter(l => l.type === 'UNPAID').reduce((s, l) => s + l.days, 0)
+      const paidLeaveDays = leaves.filter(l => l.type !== 'UNPAID').reduce((s, l) => s + l.days, 0)
+      const expenseReimbursement = Number(expenses.reduce((s, e) => s + Number(e.amount || 0), 0).toFixed(2))
+      const loanDeduction = Number(
+        advances
+          .filter(a => a.remainingBalance > 0)
+          .reduce((s, a) => s + Math.min(a.monthlyInstallment, a.remainingBalance), 0)
+          .toFixed(2),
+      )
+      const calc = computePayrollLine({
+        baseSalary: profile?.baseSalary ?? 0,
+        housingAllowance: profile?.housingAllowance ?? 0,
+        transportAllowance: profile?.transportAllowance ?? 0,
+        otherAllowance: profile?.otherAllowance ?? 0,
+        expenseReimbursement,
+        loanDeduction,
+        presentDays,
+        lateDays,
+        paidLeaveDays,
+        unpaidLeaveDays,
+      })
+      line = {
+        orgId: targetOrgId,
+        orgName: member.org.name,
+        userId: targetUserId,
+        currency: profile?.currency || member.org.currency || 'AED',
+        ...calc,
+        locked: false,
+      }
+    }
+
+    const gratuity = computeUaeGratuity(line.baseSalary, profile?.joiningDate)
+
+    return {
+      month,
+      org: {
+        ...member.org,
+        primaryColor: tpl?.primaryColor || null,
+        accentColor: tpl?.accentColor || null,
+      },
+      employee: {
+        id: member.userId,
+        name: `${member.user.firstName || ''} ${member.user.lastName || ''}`.trim() || member.user.email,
+        email: member.user.email,
+        employeeCode: snap?.employeeCode || profile?.employeeCode || null,
+        designation: snap?.designation || profile?.designation || null,
+        department: profile?.department || null,
+        joiningDate: profile?.joiningDate ? profile.joiningDate.toISOString().slice(0, 10) : null,
+        bankIban: profile?.bankIban || null,
+        laborCardNumber: profile?.laborCardNumber || null,
+      },
+      line,
+      gratuity,
+    }
+  }
+
+  async renderPayslipPdf(orgId: string, requester: any, targetUserId: string, monthInput?: string) {
+    const data = await this.getEmployeePayslipData(orgId, requester, targetUserId, monthInput)
+    const buffer = await this.payslipPdf.render({
+      month: data.month,
+      locked: data.line.locked,
+      currency: data.line.currency,
+      org: data.org,
+      employee: data.employee,
+      attendance: {
+        workingDays: data.line.workingDays,
+        presentDays: data.line.presentDays,
+        lateDays: data.line.lateDays,
+        paidLeaveDays: data.line.paidLeaveDays,
+        unpaidLeaveDays: data.line.unpaidLeaveDays,
+      },
+      earnings: {
+        baseSalary: data.line.baseSalary,
+        housingAllowance: data.line.housingAllowance,
+        transportAllowance: data.line.transportAllowance,
+        otherAllowance: data.line.otherAllowance,
+        grossSalary: data.line.grossSalary,
+        expenseReimbursement: data.line.expenseReimbursement,
+      },
+      deductions: {
+        unpaidDeduction: data.line.unpaidDeduction,
+        lateDeduction: data.line.lateDeduction,
+        loanDeduction: data.line.loanDeduction,
+        totalDeductions: data.line.totalDeductions,
+      },
+      netPayable: data.line.netPayable,
+      gratuity: data.gratuity,
+    })
+    const safeTag = String(data.employee.employeeCode || data.employee.name || 'Employee')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 32)
+    return {
+      fileName: `Payslip-${safeTag}-${data.month}.pdf`,
+      buffer,
+    }
   }
 
   /** Exports UAE WPS (Wage Protection System) standard .SIF file (EDR rows + SCR summary footer). */
@@ -747,13 +1115,18 @@ export class HrService {
     const rows: string[] = []
     let totalNet = 0
     for (const line of summary.lines) {
-      const empId = (line.employeeCode || line.userId.slice(0, 14)).replace(/,/g, '').padStart(14, '0').slice(0, 14)
+      const rawId = line.laborCardNumber || line.employeeCode || line.userId.slice(0, 14)
+      const empId = String(rawId).replace(/[^a-zA-Z0-9]/g, '').padStart(14, '0').slice(-14)
       const routingCode = '000000000'
-      const iban = 'AE000000000000000000000'
-      const fixedIncome = Number(line.netPayable || 0).toFixed(2)
-      const variableIncome = '0.00'
+      const rawIban = line.bankIban ? String(line.bankIban).replace(/[^a-zA-Z0-9]/g, '').toUpperCase() : ''
+      const iban = rawIban.length >= 16 ? rawIban.slice(0, 34) : 'AE000000000000000000000'
+      const net = Number(line.netPayable || 0)
+      const variableVal = Math.min(net, Math.max(0, Number(line.expenseReimbursement || 0)))
+      const fixedVal = Math.max(0, net - variableVal)
+      const fixedIncome = fixedVal.toFixed(2)
+      const variableIncome = variableVal.toFixed(2)
       const unpaidDays = Math.round(Number(line.unpaidLeaveDays || 0))
-      totalNet += Number(line.netPayable || 0)
+      totalNet += net
       rows.push(['EDR', empId, routingCode, iban, payStart, payEnd, String(line.workingDays || 26), fixedIncome, variableIncome, String(unpaidDays)].join(','))
     }
 

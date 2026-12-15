@@ -34,6 +34,8 @@ const PAGES = [
   { label: 'Commercial Invoices & AR', path: '/quotations?tab=invoices' },
   { label: 'Service, Warranty & AMC', path: '/service' },
   { label: 'HR & Attendance', path: '/hr' },
+  { label: 'My Payslip (PDF)', path: '/hr?tab=payslip' },
+  { label: 'Expense Claims & Salary Advances', path: '/hr?tab=expenses' },
   { label: 'HR Employee Documents', path: '/hr?tab=documents' },
   { label: 'Recruitment & AI CV Screener', path: '/recruitment' },
   { label: 'CEO Monitor', path: '/ceo' },

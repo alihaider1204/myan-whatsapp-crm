@@ -4,6 +4,7 @@ import { Response } from 'express'
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger'
 import { HrService } from './hr.service'
 import { HrDocumentsService } from './hr-documents.service'
+import { HrExpensesService } from './hr-expenses.service'
 import { CheckInOutDto, CreateLeaveRequestDto, ReviewLeaveDto, UpdateEmployeeProfileDto } from './dto/hr.dto'
 import { Roles } from '../../common/decorators/roles.decorator'
 import { OrgId } from '../../common/decorators/org-id.decorator'
@@ -13,7 +14,11 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator'
 @ApiBearerAuth()
 @Controller('hr')
 export class HrController {
-  constructor(private hr: HrService, private hrDocs: HrDocumentsService) {}
+  constructor(
+    private hr: HrService,
+    private hrDocs: HrDocumentsService,
+    private hrExpenses: HrExpensesService,
+  ) {}
 
   @Get('me')
   getMyDashboard(@OrgId() orgId: string, @CurrentUser() user: any) {
@@ -166,5 +171,112 @@ export class HrController {
   @Roles('MANAGER')
   sendDocumentReminders(@OrgId() orgId: string, @CurrentUser() user: any, @Query('scope') scope?: string) {
     return this.hrDocs.sendExpiryReminders(orgId, user, scope)
+  }
+
+  // ── Employee Self-Service Payslips & Branded Payslip PDF ──────────────────
+
+  @Get('my-payslip')
+  getMyPayslip(@OrgId() orgId: string, @CurrentUser() user: any, @Query('month') month?: string) {
+    return this.hr.getEmployeePayslipData(orgId, user, user.id, month)
+  }
+
+  @Get('my-payslip/pdf')
+  async downloadMyPayslipPdf(
+    @OrgId() orgId: string,
+    @CurrentUser() user: any,
+    @Query('month') month: string | undefined,
+    @Res() res: Response,
+  ) {
+    const pdf = await this.hr.renderPayslipPdf(orgId, user, user.id, month)
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${pdf.fileName}"`,
+      'Cache-Control': 'no-store',
+    })
+    res.send(pdf.buffer)
+  }
+
+  @Get('payroll/payslip/:userId/pdf')
+  @Roles('ADMIN')
+  async downloadEmployeePayslipPdf(
+    @OrgId() orgId: string,
+    @CurrentUser() user: any,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Query('month') month: string | undefined,
+    @Res() res: Response,
+  ) {
+    const pdf = await this.hr.renderPayslipPdf(orgId, user, userId, month)
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${pdf.fileName}"`,
+      'Cache-Control': 'no-store',
+    })
+    res.send(pdf.buffer)
+  }
+
+  // ── Employee Expense Claims & Petty Cash ──────────────────────────────────
+
+  @Get('expenses')
+  listExpenses(
+    @OrgId() orgId: string,
+    @CurrentUser() user: any,
+    @Query('status') status?: string,
+    @Query('scope') scope?: string,
+  ) {
+    return this.hrExpenses.listExpenses(orgId, user, { status, scope })
+  }
+
+  @Post('expenses')
+  createExpense(@OrgId() orgId: string, @CurrentUser() user: any, @Body() body: any) {
+    return this.hrExpenses.createExpense(orgId, user.id, body)
+  }
+
+  @Post('expenses/:id/review')
+  @Roles('MANAGER')
+  reviewExpense(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: any,
+    @Body() body: any,
+  ) {
+    return this.hrExpenses.reviewExpense(orgId, id, user, body)
+  }
+
+  @Delete('expenses/:id')
+  deleteExpense(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: any) {
+    return this.hrExpenses.deleteExpense(orgId, id, user)
+  }
+
+  // ── Employee Salary Advances / Loans ──────────────────────────────────────
+
+  @Get('advances')
+  listAdvances(
+    @OrgId() orgId: string,
+    @CurrentUser() user: any,
+    @Query('status') status?: string,
+    @Query('scope') scope?: string,
+  ) {
+    return this.hrExpenses.listAdvances(orgId, user, { status, scope })
+  }
+
+  @Post('advances')
+  createAdvance(@OrgId() orgId: string, @CurrentUser() user: any, @Body() body: any) {
+    return this.hrExpenses.createAdvance(orgId, user.id, body)
+  }
+
+  @Post('advances/:id/review')
+  @Roles('ADMIN')
+  reviewAdvance(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: any,
+    @Body() body: any,
+  ) {
+    return this.hrExpenses.reviewAdvance(orgId, id, user, body)
+  }
+
+  @Delete('advances/:id')
+  deleteAdvance(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: any) {
+    return this.hrExpenses.deleteAdvance(orgId, id, user)
   }
 }

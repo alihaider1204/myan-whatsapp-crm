@@ -5,12 +5,14 @@ import { useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   MapPin, Clock, CalendarDays, Users, Wallet, Check, X, Plus, LogIn, LogOut, Edit, Download, Calculator,
-  FileText, BellRing, Trash2, Upload, ShieldAlert,
+  FileText, BellRing, Trash2, Upload, ShieldAlert, Receipt, Lock, FileDown,
 } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import { useAuthStore, useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
 import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatMoney, Select } from '@/components/ui'
+import { HrMyPayslipPanel } from '@/components/HrMyPayslipPanel'
+import { HrExpensesPanel } from '@/components/HrExpensesPanel'
 
 interface EmployeeProfile {
   orgId: string
@@ -27,6 +29,12 @@ interface EmployeeProfile {
   currency: string
   joiningDate?: string | null
   baseSalary?: number
+  housingAllowance?: number
+  transportAllowance?: number
+  otherAllowance?: number
+  grossSalary?: number
+  bankIban?: string | null
+  laborCardNumber?: string | null
   gratuity?: { yearsOfService: number; dailyBasic: number; gratuityAmount: number; capped: boolean; eligible: boolean }
   annualLeaveQuota: number
   sickLeaveQuota: number
@@ -80,6 +88,12 @@ interface PayrollLine {
   designation: string | null
   currency: string
   baseSalary: number
+  housingAllowance?: number
+  transportAllowance?: number
+  otherAllowance?: number
+  grossSalary?: number
+  expenseReimbursement?: number
+  loanDeduction?: number
   workingDays: number
   presentDays: number
   lateDays: number
@@ -89,6 +103,7 @@ interface PayrollLine {
   lateDeduction: number
   totalDeductions: number
   netPayable: number
+  locked?: boolean
 }
 
 const ATT_COLOR: Record<string, string> = {
@@ -135,12 +150,18 @@ export default function Hr() {
   const isOwner = useHasRole('OWNER')
   const isAdmin = useHasRole('ADMIN')
   const isManager = useHasRole('MANAGER')
-  const [tab, setTab] = useState<'my' | 'leaves' | 'team' | 'payroll' | 'documents'>(
-    initialTab === 'documents' || initialTab === 'leaves' || initialTab === 'payroll' || initialTab === 'team' ? initialTab : 'my',
+  const [tab, setTab] = useState<'my' | 'leaves' | 'expenses' | 'payslip' | 'documents' | 'team' | 'payroll'>(
+    initialTab === 'documents' ||
+      initialTab === 'leaves' ||
+      initialTab === 'payroll' ||
+      initialTab === 'team' ||
+      initialTab === 'expenses' ||
+      initialTab === 'payslip'
+      ? initialTab
+      : 'my',
   )
   const [scopeAll, setScopeAll] = useState(false)
-  const currentMonth = new Date().toISOString().slice(0, 7)
-  const [month, setMonth] = useState(currentMonth)
+  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7))
 
   const { data: docCountData } = useQuery({
     queryKey: ['hr-docs-badge', isOwner && scopeAll],
@@ -154,9 +175,9 @@ export default function Hr() {
     <div className="page">
       <PageHeader
         title="HR & Attendance"
-        subtitle="GPS check-in/out, leave requests, employee document expiry alerts, and UAE payroll / WPS."
+        subtitle="GPS check-in/out, leave requests, expense claims, salary advances, payslips, document expiry alerts, and UAE payroll / WPS."
         actions={
-          isOwner && tab !== 'my' ? (
+          isOwner && tab !== 'my' && tab !== 'payslip' ? (
             <label className="check" style={{ alignItems: 'center' }}>
               <input type="checkbox" checked={scopeAll} onChange={e => setScopeAll(e.target.checked)} />
               All 5 Companies
@@ -172,6 +193,12 @@ export default function Hr() {
         <button type="button" role="tab" aria-selected={tab === 'leaves'} className="tab-line" onClick={() => setTab('leaves')}>
           <CalendarDays size={14} /> Leaves
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'expenses'} className="tab-line" onClick={() => setTab('expenses')}>
+          <Receipt size={14} /> Expenses &amp; Advances
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'payslip'} className="tab-line" onClick={() => setTab('payslip')}>
+          <FileDown size={14} /> My Payslip
+        </button>
         <button type="button" role="tab" aria-selected={tab === 'documents'} className="tab-line" onClick={() => setTab('documents')}>
           <FileText size={14} /> Documents
           {docsAlertCount > 0 && (
@@ -185,16 +212,20 @@ export default function Hr() {
             <Users size={14} /> Team Register
           </button>
         )}
-        <button type="button" role="tab" aria-selected={tab === 'payroll'} className="tab-line" onClick={() => setTab('payroll')}>
-          <Wallet size={14} /> {isAdmin ? 'Employees & Payroll' : 'My Salary Slip'}
-        </button>
+        {isAdmin && (
+          <button type="button" role="tab" aria-selected={tab === 'payroll'} className="tab-line" onClick={() => setTab('payroll')}>
+            <Wallet size={14} /> Employees &amp; Payroll
+          </button>
+        )}
       </div>
 
       {tab === 'my' && <MyAttendanceTab month={month} />}
       {tab === 'leaves' && <LeavesTab isManager={isManager} scopeAll={isOwner && scopeAll} />}
+      {tab === 'expenses' && <HrExpensesPanel isManager={isManager} isAdmin={isAdmin} scopeAll={isOwner && scopeAll} />}
+      {tab === 'payslip' && <HrMyPayslipPanel month={month} setMonth={setMonth} />}
       {tab === 'documents' && <DocumentsTab isManager={isManager} scopeAll={isOwner && scopeAll} />}
       {tab === 'team' && isManager && <TeamAttendanceTab month={month} setMonth={setMonth} scopeAll={isOwner && scopeAll} />}
-      {tab === 'payroll' && <PayrollTab month={month} setMonth={setMonth} isAdmin={isAdmin} scopeAll={isOwner && scopeAll} />}
+      {tab === 'payroll' && isAdmin && <PayrollTab month={month} setMonth={setMonth} isAdmin={isAdmin} scopeAll={isOwner && scopeAll} />}
     </div>
   )
 }
@@ -638,8 +669,10 @@ function TeamAttendanceTab({ month, setMonth, scopeAll }: { month: string; setMo
 }
 
 function PayrollTab({ month, setMonth, isAdmin, scopeAll }: { month: string; setMonth: (m: string) => void; isAdmin: boolean; scopeAll: boolean }) {
+  const qc = useQueryClient()
   const [editing, setEditing] = useState<EmployeeProfile | null>(null)
   const [exportingWps, setExportingWps] = useState(false)
+  const [downloadingId, setDownloadingId] = useState<string | null>(null)
   const [calcSalary, setCalcSalary] = useState('8000')
   const [calcYears, setCalcYears] = useState('3')
 
@@ -655,8 +688,46 @@ function PayrollTab({ month, setMonth, isAdmin, scopeAll }: { month: string; set
     enabled: isAdmin,
   })
 
+  const lockMonth = useMutation({
+    mutationFn: () =>
+      api.post<{ month: string; lockedCount: number; newlyLocked?: number }>('/hr/payroll/lock', {}, { params: { month, ...(scopeAll ? { scope: 'all' } : {}) } }).then(r => r.data),
+    onSuccess: res => {
+      toast.success(`Locked ${res.month} payroll (${res.newlyLocked ?? res.lockedCount} staff finalized)`)
+      qc.invalidateQueries({ queryKey: ['hr-payroll'] })
+      qc.invalidateQueries({ queryKey: ['hr-expenses'] })
+      qc.invalidateQueries({ queryKey: ['hr-advances'] })
+      qc.invalidateQueries({ queryKey: ['hr-my-payslip'] })
+    },
+    onError: e => toast.error(e),
+  })
+
   const lines = payroll?.lines || []
   const wpsCurrency = lines[0]?.currency || 'AED'
+  const allLocked = lines.length > 0 && lines.every(l => l.locked)
+
+  const handleDownloadPayslip = async (line: PayrollLine) => {
+    setDownloadingId(`${line.orgId}:${line.userId}`)
+    try {
+      const res = await api.get<Blob>(`/hr/payroll/payslip/${line.userId}/pdf`, {
+        params: { month },
+        responseType: 'blob',
+      })
+      const url = URL.createObjectURL(res.data)
+      const a = document.createElement('a')
+      a.href = url
+      const tag = (line.employeeCode || line.user.firstName || 'Employee').replace(/[^a-zA-Z0-9_-]/g, '_')
+      a.download = `Payslip-${tag}-${month}.pdf`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 5000)
+      toast.success(`Downloaded payslip for ${line.user.firstName}`)
+    } catch (e) {
+      toast.error(e, 'Could not download payslip PDF')
+    } finally {
+      setDownloadingId(null)
+    }
+  }
 
   const handleExportWps = async () => {
     setExportingWps(true)
@@ -691,13 +762,34 @@ function PayrollTab({ month, setMonth, isAdmin, scopeAll }: { month: string; set
   return (
     <div style={{ display: 'grid', gap: 18 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-        <div className="text-sm text-secondary">{isAdmin ? `Monthly Payroll Summary (${lines.length} staff)` : 'My Monthly Salary Slip'}</div>
+        <div className="text-sm text-secondary" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span>{isAdmin ? `Monthly Payroll Summary (${lines.length} staff)` : 'My Monthly Salary Slip'}</span>
+          {allLocked && <Badge color="#16A34A">Locked</Badge>}
+        </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <input className="input input-sm" style={{ width: 160 }} type="month" value={month} onChange={e => setMonth(e.target.value)} aria-label="Payroll month" />
           {isAdmin && (
-            <Button size="sm" variant="secondary" loading={exportingWps} onClick={handleExportWps}>
-              <Download size={13} /> Export WPS (.SIF)
-            </Button>
+            <>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={allLocked || !lines.length}
+                loading={lockMonth.isPending}
+                onClick={async () => {
+                  const ok = await confirmDialog({
+                    title: `Finalize & Lock ${month} Payroll?`,
+                    message: 'Locking freezes payslips for this month, marks approved expense claims as REIMBURSED, and deducts active salary advance installments.',
+                    confirmLabel: 'Lock Payroll',
+                  })
+                  if (ok) lockMonth.mutate()
+                }}
+              >
+                <Lock size={13} /> {allLocked ? 'Month Locked' : 'Lock Month'}
+              </Button>
+              <Button size="sm" variant="secondary" loading={exportingWps} onClick={handleExportWps}>
+                <Download size={13} /> Export WPS (.SIF)
+              </Button>
+            </>
           )}
         </div>
       </div>
@@ -712,28 +804,65 @@ function PayrollTab({ month, setMonth, isAdmin, scopeAll }: { month: string; set
                 <tr>
                   <th>Employee</th>
                   {scopeAll && <th>Company</th>}
-                  <th>Base Salary</th>
+                  <th>Basic / Gross</th>
                   <th>Present / Late</th>
-                  <th>Unpaid Days</th>
+                  <th>Reimb.</th>
                   <th>Deductions</th>
                   <th>Net Payable</th>
+                  <th style={{ textAlign: 'right' }}>Payslip</th>
                 </tr>
               </thead>
               <tbody>
-                {lines.map(l => (
-                  <tr key={`${l.orgId}:${l.userId}`}>
-                    <td>
-                      <div style={{ fontWeight: 500 }}>{l.user.firstName} {l.user.lastName}</div>
-                      <div className="text-xs text-secondary">{l.designation || l.user.email}</div>
-                    </td>
-                    {scopeAll && <td className="text-xs text-secondary">{l.orgName}</td>}
-                    <td className="tabular">{formatMoney(l.baseSalary, l.currency)}</td>
-                    <td className="tabular">{l.presentDays}d / {l.lateDays} late</td>
-                    <td className="tabular">{l.unpaidLeaveDays}d</td>
-                    <td className="tabular text-danger">{l.totalDeductions > 0 ? `-${formatMoney(l.totalDeductions, l.currency)}` : '—'}</td>
-                    <td className="tabular" style={{ fontWeight: 700 }}>{formatMoney(l.netPayable, l.currency)}</td>
-                  </tr>
-                ))}
+                {lines.map(l => {
+                  const gross = l.grossSalary ?? l.baseSalary
+                  const allowances = Math.max(0, gross - l.baseSalary)
+                  const rowKey = `${l.orgId}:${l.userId}`
+                  return (
+                    <tr key={rowKey}>
+                      <td>
+                        <div style={{ fontWeight: 500, display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span>{l.user.firstName} {l.user.lastName}</span>
+                          {l.locked && <Badge color="#16A34A">Locked</Badge>}
+                        </div>
+                        <div className="text-xs text-secondary">{l.designation || l.user.email}</div>
+                      </td>
+                      {scopeAll && <td className="text-xs text-secondary">{l.orgName}</td>}
+                      <td className="tabular">
+                        <div style={{ fontWeight: 600 }}>{formatMoney(gross, l.currency)}</div>
+                        <div className="text-xs text-tertiary">
+                          Basic {formatMoney(l.baseSalary, l.currency)}
+                          {allowances > 0 ? ` + ${formatMoney(allowances, l.currency)} allw.` : ''}
+                        </div>
+                      </td>
+                      <td className="tabular">
+                        <div>{l.presentDays}d / {l.lateDays} late</div>
+                        {l.unpaidLeaveDays > 0 && <div className="text-xs text-danger">{l.unpaidLeaveDays}d unpaid</div>}
+                      </td>
+                      <td className="tabular" style={{ color: (l.expenseReimbursement || 0) > 0 ? '#16A34A' : undefined }}>
+                        {(l.expenseReimbursement || 0) > 0 ? `+${formatMoney(l.expenseReimbursement || 0, l.currency)}` : '—'}
+                      </td>
+                      <td className="tabular text-danger">
+                        {l.totalDeductions > 0 ? (
+                          <div>
+                            <div>-{formatMoney(l.totalDeductions, l.currency)}</div>
+                            {(l.loanDeduction || 0) > 0 && <div className="text-xs">incl. {formatMoney(l.loanDeduction || 0, l.currency)} loan</div>}
+                          </div>
+                        ) : '—'}
+                      </td>
+                      <td className="tabular" style={{ fontWeight: 700 }}>{formatMoney(l.netPayable, l.currency)}</td>
+                      <td style={{ textAlign: 'right' }}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          loading={downloadingId === rowKey}
+                          onClick={() => handleDownloadPayslip(l)}
+                        >
+                          <FileDown size={13} /> PDF
+                        </Button>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -743,7 +872,7 @@ function PayrollTab({ month, setMonth, isAdmin, scopeAll }: { month: string; set
       {isAdmin && employees.length > 0 && (
         <div className="card">
           <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)', fontWeight: 600, fontSize: 13.5 }}>
-            Employee Profiles, Shifts &amp; Base Salaries
+            Employee Profiles, UAE Salary Structure (Basic + Allowances) &amp; WPS Bank Info
           </div>
           <div className="table-wrap">
             <table className="table table-compact">
@@ -752,40 +881,59 @@ function PayrollTab({ month, setMonth, isAdmin, scopeAll }: { month: string; set
                   <th>Employee</th>
                   <th>Designation</th>
                   <th>Shift</th>
-                  <th>Base Salary</th>
+                  <th>Basic / Gross</th>
                   <th>UAE Gratuity</th>
                   <th style={{ textAlign: 'right' }}>Edit</th>
                 </tr>
               </thead>
               <tbody>
-                {employees.map(emp => (
-                  <tr key={`${emp.orgId}:${emp.userId}`}>
-                    <td style={{ fontWeight: 500 }}>
-                      <div>{emp.user ? `${emp.user.firstName} ${emp.user.lastName}` : emp.userId}</div>
-                      {emp.joiningDate && <div className="text-xs text-tertiary">Joined {emp.joiningDate}</div>}
-                    </td>
-                    <td className="text-secondary">{emp.designation || emp.department || '—'}</td>
-                    <td className="tabular">{emp.shiftStart} – {emp.shiftEnd}</td>
-                    <td className="tabular">{emp.role === 'OWNER' ? <span className="text-tertiary">Owner (N/A)</span> : formatMoney(emp.baseSalary ?? 0, emp.currency)}</td>
-                    <td className="tabular">
-                      {emp.role === 'OWNER' ? (
-                        <span className="text-tertiary">—</span>
-                      ) : emp.gratuity?.eligible ? (
-                        <div>
-                          <strong>{formatMoney(emp.gratuity.gratuityAmount, emp.currency)}</strong>
-                          <div className="text-xs text-tertiary">{emp.gratuity.yearsOfService} yrs</div>
+                {employees.map(emp => {
+                  const gross = emp.grossSalary ?? (emp.baseSalary ?? 0)
+                  const allw = Math.max(0, gross - (emp.baseSalary ?? 0))
+                  return (
+                    <tr key={`${emp.orgId}:${emp.userId}`}>
+                      <td style={{ fontWeight: 500 }}>
+                        <div>{emp.user ? `${emp.user.firstName} ${emp.user.lastName}` : emp.userId}</div>
+                        <div className="text-xs text-tertiary">
+                          {emp.joiningDate ? `Joined ${emp.joiningDate}` : 'No join date'}
+                          {emp.bankIban ? ` · IBAN ✓` : ''}
                         </div>
-                      ) : (
-                        <span className="text-xs text-tertiary">{emp.joiningDate ? '< 1 yr' : 'Set join date'}</span>
-                      )}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <button type="button" className="icon-btn" title="Edit HR profile" aria-label="Edit HR profile" onClick={() => setEditing(emp)}>
-                        <Edit size={14} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="text-secondary">{emp.designation || emp.department || '—'}</td>
+                      <td className="tabular">{emp.shiftStart} – {emp.shiftEnd}</td>
+                      <td className="tabular">
+                        {emp.role === 'OWNER' ? (
+                          <span className="text-tertiary">Owner (N/A)</span>
+                        ) : (
+                          <div>
+                            <strong>{formatMoney(gross, emp.currency)}</strong>
+                            <div className="text-xs text-tertiary">
+                              Basic {formatMoney(emp.baseSalary ?? 0, emp.currency)}
+                              {allw > 0 ? ` + ${formatMoney(allw, emp.currency)}` : ''}
+                            </div>
+                          </div>
+                        )}
+                      </td>
+                      <td className="tabular">
+                        {emp.role === 'OWNER' ? (
+                          <span className="text-tertiary">—</span>
+                        ) : emp.gratuity?.eligible ? (
+                          <div>
+                            <strong>{formatMoney(emp.gratuity.gratuityAmount, emp.currency)}</strong>
+                            <div className="text-xs text-tertiary">{emp.gratuity.yearsOfService} yrs (on Basic)</div>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-tertiary">{emp.joiningDate ? '< 1 yr' : 'Set join date'}</span>
+                        )}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <button type="button" className="icon-btn" title="Edit HR profile" aria-label="Edit HR profile" onClick={() => setEditing(emp)}>
+                          <Edit size={14} />
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -797,7 +945,7 @@ function PayrollTab({ month, setMonth, isAdmin, scopeAll }: { month: string; set
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
             <Calculator size={15} />
             <span style={{ fontWeight: 600, fontSize: 13.5 }}>UAE End-of-Service Gratuity Calculator</span>
-            <span className="text-xs text-tertiary">(21 days/yr for 1–5 yrs · 30 days/yr after 5 yrs · max 24 mos)</span>
+            <span className="text-xs text-tertiary">(21 days/yr for 1–5 yrs · 30 days/yr after 5 yrs · max 24 mos · Basic Salary only)</span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, alignItems: 'end' }}>
             <Field label={`Monthly Basic Salary (${wpsCurrency})`}>
@@ -829,10 +977,21 @@ function EditEmployeeModal({ emp, onClose }: { emp: EmployeeProfile; onClose: ()
   const [shiftStart, setShiftStart] = useState(emp.shiftStart || '09:00')
   const [shiftEnd, setShiftEnd] = useState(emp.shiftEnd || '18:00')
   const [baseSalary, setBaseSalary] = useState(String(emp.baseSalary ?? 0))
+  const [housingAllowance, setHousingAllowance] = useState(String(emp.housingAllowance ?? 0))
+  const [transportAllowance, setTransportAllowance] = useState(String(emp.transportAllowance ?? 0))
+  const [otherAllowance, setOtherAllowance] = useState(String(emp.otherAllowance ?? 0))
+  const [bankIban, setBankIban] = useState(emp.bankIban || '')
+  const [laborCardNumber, setLaborCardNumber] = useState(emp.laborCardNumber || '')
   const [joiningDate, setJoiningDate] = useState(emp.joiningDate || '')
   const [error, setError] = useState<string | null>(null)
 
   const isOwnerEmp = emp.role === 'OWNER'
+  const grossPreview =
+    Math.max(0, Number(baseSalary) || 0) +
+    Math.max(0, Number(housingAllowance) || 0) +
+    Math.max(0, Number(transportAllowance) || 0) +
+    Math.max(0, Number(otherAllowance) || 0)
+
   const save = useMutation({
     mutationFn: () =>
       api.patch(`/hr/employees/${emp.userId}`, {
@@ -842,12 +1001,22 @@ function EditEmployeeModal({ emp, onClose }: { emp: EmployeeProfile; onClose: ()
         shiftStart,
         shiftEnd,
         joiningDate: joiningDate || undefined,
-        ...(!isOwnerEmp ? { baseSalary: Number(baseSalary || 0) } : {}),
+        ...(!isOwnerEmp
+          ? {
+              baseSalary: Number(baseSalary || 0),
+              housingAllowance: Number(housingAllowance || 0),
+              transportAllowance: Number(transportAllowance || 0),
+              otherAllowance: Number(otherAllowance || 0),
+              bankIban: bankIban.trim(),
+              laborCardNumber: laborCardNumber.trim(),
+            }
+          : {}),
       }).then(r => r.data),
     onSuccess: () => {
       toast.success('Employee HR profile updated')
       qc.invalidateQueries({ queryKey: ['hr-employees'] })
       qc.invalidateQueries({ queryKey: ['hr-payroll'] })
+      qc.invalidateQueries({ queryKey: ['hr-my-payslip'] })
       onClose()
     },
     onError: e => setError(getErrorMessage(e)),
@@ -868,9 +1037,7 @@ function EditEmployeeModal({ emp, onClose }: { emp: EmployeeProfile; onClose: ()
       <ErrorText>{error}</ErrorText>
       <div className="form-row">
         <Field label="Employee Code"><input className="input" value={employeeCode} onChange={e => setEmployeeCode(e.target.value)} placeholder="EMP-001" /></Field>
-        {!isOwnerEmp && (
-          <Field label={`Monthly Base Salary (${emp.currency})`}><input className="input tabular" type="number" min={0} value={baseSalary} onChange={e => setBaseSalary(e.target.value)} /></Field>
-        )}
+        <Field label="Joining Date (UAE Gratuity)"><input className="input" type="date" value={joiningDate} onChange={e => setJoiningDate(e.target.value)} /></Field>
       </div>
       <div className="form-row">
         <Field label="Department"><input className="input" value={department} onChange={e => setDepartment(e.target.value)} placeholder="Sales" /></Field>
@@ -881,9 +1048,36 @@ function EditEmployeeModal({ emp, onClose }: { emp: EmployeeProfile; onClose: ()
         <Field label="Shift End"><input className="input" type="time" value={shiftEnd} onChange={e => setShiftEnd(e.target.value)} /></Field>
       </div>
       {!isOwnerEmp && (
-        <Field label="Joining Date (for UAE Gratuity)">
-          <input className="input" type="date" value={joiningDate} onChange={e => setJoiningDate(e.target.value)} />
-        </Field>
+        <>
+          <div style={{ margin: '10px 0 6px', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between' }}>
+            <span>UAE Salary Structure ({emp.currency})</span>
+            <span className="tabular" style={{ color: 'var(--primary)' }}>Gross: {formatMoney(grossPreview, emp.currency)}</span>
+          </div>
+          <div className="form-row">
+            <Field label="Basic Salary (Gratuity Base)">
+              <input className="input tabular" type="number" min={0} value={baseSalary} onChange={e => setBaseSalary(e.target.value)} />
+            </Field>
+            <Field label="Housing Allowance">
+              <input className="input tabular" type="number" min={0} value={housingAllowance} onChange={e => setHousingAllowance(e.target.value)} />
+            </Field>
+          </div>
+          <div className="form-row">
+            <Field label="Transport Allowance">
+              <input className="input tabular" type="number" min={0} value={transportAllowance} onChange={e => setTransportAllowance(e.target.value)} />
+            </Field>
+            <Field label="Other Allowance">
+              <input className="input tabular" type="number" min={0} value={otherAllowance} onChange={e => setOtherAllowance(e.target.value)} />
+            </Field>
+          </div>
+          <div className="form-row">
+            <Field label="Bank IBAN (UAE WPS)">
+              <input className="input tabular" value={bankIban} onChange={e => setBankIban(e.target.value)} placeholder="AE070331234567890123456" />
+            </Field>
+            <Field label="Labor Card / MOL ID">
+              <input className="input tabular" value={laborCardNumber} onChange={e => setLaborCardNumber(e.target.value)} placeholder="14-digit MOL ID" />
+            </Field>
+          </div>
+        </>
       )}
     </Modal>
   )

@@ -6,6 +6,7 @@ COPY prisma ./prisma
 RUN npm ci --legacy-peer-deps && npx prisma generate
 COPY tsconfig*.json nest-cli.json ./
 COPY src ./src
+COPY assets ./assets
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
 RUN chmod +x ./docker-entrypoint.sh && npm run build && mkdir -p uploads data/wa-qr-auth && chown -R node:node uploads data
 ENV NODE_ENV=production PORT=4000 LOCAL_UPLOAD_PATH=/app/uploads WA_QR_AUTH_DIR=/app/data/wa-qr-auth

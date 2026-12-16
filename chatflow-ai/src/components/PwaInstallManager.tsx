@@ -150,16 +150,16 @@ export const PwaInstallManager = memo(function PwaInstallManager() {
             gap: 10,
             padding: '10px 12px',
             borderRadius: 12,
-            background: 'var(--bg-elevated, #0F172A)',
-            color: 'var(--text-primary, #F8FAFC)',
-            border: '1px solid var(--border, #334155)',
-            boxShadow: '0 10px 30px rgba(0,0,0,0.22)',
+            background: 'var(--card)',
+            color: 'var(--text-primary)',
+            border: '1px solid var(--border)',
+            boxShadow: 'var(--shadow-lg)',
           }}
         >
-          <Smartphone size={18} style={{ color: '#16A34A', flexShrink: 0 }} />
+          <Smartphone size={18} style={{ color: 'var(--primary)', flexShrink: 0 }} />
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 12.5, fontWeight: 700, lineHeight: 1.2 }}>Install MYAN CRM</div>
-            <div className="text-xs text-secondary">Quick GPS check-in &amp; field quotes</div>
+            <div style={{ fontSize: 12.5, fontWeight: 700, lineHeight: 1.25, color: 'var(--text-primary)' }}>Install MYAN CRM</div>
+            <div style={{ fontSize: 11.5, lineHeight: 1.3, color: 'var(--text-secondary)', marginTop: 1 }}>Quick GPS check-in &amp; field quotes</div>
           </div>
           {deferredPrompt ? (
             <Button size="sm" variant="primary" loading={installing} onClick={handleInstall}>

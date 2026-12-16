@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -172,6 +173,7 @@ export default function Navbar({ sidebarWidth, darkMode, onDarkMode, onOpenMenu,
   }
 
   return (
+    <>
     <header
       className="app-navbar"
       style={{
@@ -341,8 +343,9 @@ export default function Navbar({ sidebarWidth, darkMode, onDarkMode, onOpenMenu,
           </div>
         )}
       </div>
+    </header>
 
-      {searchOpen && (
+      {searchOpen && typeof document !== 'undefined' && createPortal(
         <div className="modal-backdrop" style={{ alignItems: 'flex-start', paddingTop: isMobile ? 16 : 96 }} onMouseDown={e => e.target === e.currentTarget && closeSearch()}>
           <div className="modal" role="dialog" aria-modal="true" aria-label="Quick search" style={{ maxWidth: 560 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
@@ -387,8 +390,9 @@ export default function Navbar({ sidebarWidth, darkMode, onDarkMode, onOpenMenu,
               {!pages.length && <div style={{ padding: '6px 10px 10px', fontSize: 13, color: 'var(--text-secondary)' }}>No pages match</div>}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
-    </header>
+    </>
   )
 }

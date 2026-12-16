@@ -266,6 +266,8 @@ model Organization {
   commissionPayouts CommissionPayout[]
   creditNotes       CreditNote[]
   postDatedCheques  PostDatedCheque[]
+  suppliers         Supplier[]
+  purchaseOrders    PurchaseOrder[]
 
   @@map("organizations")
 }
@@ -2080,9 +2082,10 @@ model Warehouse {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   org           Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  stocks        WarehouseStock[]
-  outgoingMoves StockMovement[]  @relation("MovementFromWarehouse")
-  incomingMoves StockMovement[]  @relation("MovementToWarehouse")
+  stocks         WarehouseStock[]
+  outgoingMoves  StockMovement[]  @relation("MovementFromWarehouse")
+  incomingMoves  StockMovement[]  @relation("MovementToWarehouse")
+  purchaseOrders PurchaseOrder[]
 
   @@unique([orgId, code])
   @@index([orgId, isActive])
@@ -2242,4 +2245,73 @@ model PostDatedCheque {
   @@index([orgId, status, maturityDate])
   @@index([orgId, contactId])
   @@map("post_dated_cheques")
+}
+
+// ── Tier 7: Procurement, Suppliers Directory & Purchase Orders (PO + GRN) ────
+
+model Supplier {
+  id              String   @id @default(uuid())
+  orgId           String   @map("org_id")
+  name            String
+  code            String
+  supplierType    String   @default("OVERSEAS_FACTORY") @map("supplier_type") // OVERSEAS_FACTORY | LOCAL_VENDOR | PARTS_DISTRIBUTOR
+  country         String   @default("China")
+  city            String?
+  contactPerson   String?  @map("contact_person")
+  phone           String?
+  email           String?
+  website         String?
+  trn             String?
+  paymentTerms    String?  @map("payment_terms")
+  defaultCurrency String   @default("USD") @map("default_currency")
+  leadTimeDays    Int      @default(30) @map("lead_time_days")
+  bankDetails     String?  @map("bank_details")
+  notes           String?
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  org            Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  purchaseOrders PurchaseOrder[]
+
+  @@unique([orgId, code])
+  @@index([orgId, isActive, country])
+  @@map("suppliers")
+}
+
+model PurchaseOrder {
+  id              String    @id @default(uuid())
+  orgId           String    @map("org_id")
+  supplierId      String    @map("supplier_id")
+  warehouseId     String?   @map("warehouse_id")
+  poNumber        String    @map("po_number")
+  status          String    @default("DRAFT") // DRAFT | SENT | IN_TRANSIT | PARTIAL_RECEIVED | RECEIVED | CANCELLED
+  currency        String    @default("USD")
+  fxRateToBase    Float     @default(3.6725) @map("fx_rate_to_base")
+  incoterms       String    @default("FOB") // FOB | CIF | EXW | DDP | LOCAL
+  orderDate       DateTime  @default(now()) @map("order_date")
+  expectedEta     DateTime? @map("expected_eta")
+  receivedAt      DateTime? @map("received_at")
+  containerNumber String?   @map("container_number")
+  vesselOrCarrier String?   @map("vessel_or_carrier")
+  portOfDischarge String?   @map("port_of_discharge")
+  fobSubtotal     Float     @default(0) @map("fob_subtotal")
+  shippingCost    Float     @default(0) @map("shipping_cost")
+  customsDuty     Float     @default(0) @map("customs_duty")
+  otherLandedCost Float     @default(0) @map("other_landed_cost")
+  totalLandedBase Float     @default(0) @map("total_landed_base")
+  notes           String?
+  items           Json      @default("[]")
+  createdById     String?   @map("created_by_id")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  supplier  Supplier     @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  warehouse Warehouse?   @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, poNumber])
+  @@index([orgId, status, expectedEta])
+  @@index([orgId, supplierId])
+  @@map("purchase_orders")
 }

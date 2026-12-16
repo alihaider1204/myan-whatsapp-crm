@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileText, Plus, PlusCircle, ChevronDown, Search, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X, Images, Upload, UserPlus, FileSpreadsheet, Receipt, Link2, BellRing, PenTool, Building2, Languages, Landmark } from 'lucide-react'
+import { FileText, Plus, PlusCircle, ChevronDown, Search, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X, Images, Upload, UserPlus, FileSpreadsheet, Receipt, Link2, BellRing, PenTool, Building2, Languages, Landmark, Ship } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import { useContacts, useCreateContact } from '@/hooks/useContacts'
 import { useOrg } from '@/hooks/useOrg'
@@ -23,6 +23,10 @@ const WarehouseInventoryPanel = dynamic(
 const FinanceArToolsPanel = dynamic(
   () => import('@/components/FinanceArToolsPanel').then(m => ({ default: m.FinanceArToolsPanel })),
   { loading: () => <Loading label="Loading SOA, PDC & Credit Notes…" /> },
+)
+const ProcurementPanel = dynamic(
+  () => import('@/components/ProcurementPanel').then(m => ({ default: m.ProcurementPanel })),
+  { loading: () => <Loading label="Loading procurement & suppliers…" /> },
 )
 
 const STATUS_COLORS: Record<string, string> = {
@@ -161,25 +165,27 @@ export default function Quotations() {
   const canViewCost = org?.currentPermissions?.canViewCostPrice ?? isAdmin
   const canViewMargin = org?.currentPermissions?.canViewProfitMargin ?? isAdmin
   const urlTab = searchParams.get('tab')
-  const [tab, setTab] = useState<'quotes' | 'invoices' | 'finance' | 'inventory' | 'approvals' | 'products' | 'pages' | 'template'>(() =>
+  const [tab, setTab] = useState<'quotes' | 'invoices' | 'finance' | 'procurement' | 'inventory' | 'approvals' | 'products' | 'pages' | 'template'>(() =>
     urlTab === 'invoices'
       ? 'invoices'
       : urlTab === 'finance'
         ? 'finance'
-        : urlTab === 'inventory'
-          ? 'inventory'
-          : urlTab === 'products'
-            ? 'products'
-            : urlTab === 'pages'
-              ? 'pages'
-              : 'quotes',
+        : urlTab === 'procurement'
+          ? 'procurement'
+          : urlTab === 'inventory'
+            ? 'inventory'
+            : urlTab === 'products'
+              ? 'products'
+              : urlTab === 'pages'
+                ? 'pages'
+                : 'quotes',
   )
 
   return (
     <div className="page">
       <PageHeader
         title="Quotations & Billing"
-        subtitle={`Manage quotations, invoices, statements, PDC cheques, credit notes, and warehouse stock in ${currency}.`}
+        subtitle={`Manage quotations, invoices, statements, PDC cheques, credit notes, procurement POs, and warehouse stock in ${currency}.`}
       />
       <div className="tabs-line" role="tablist" style={{ marginBottom: 18, overflowX: 'auto' }}>
         <button type="button" role="tab" aria-selected={tab === 'quotes'} className={`tab-line${tab === 'quotes' ? ' active' : ''}`} onClick={() => setTab('quotes')}>
@@ -189,8 +195,13 @@ export default function Quotations() {
           <Receipt size={14} /> Invoices &amp; AR
         </button>
         <button type="button" role="tab" aria-selected={tab === 'finance'} className={`tab-line${tab === 'finance' ? ' active' : ''}`} onClick={() => setTab('finance')}>
-          <Landmark size={14} /> SOA, PDC &amp; Credits
+          <Landmark size={14} /> SOA, PDC &amp; VAT
         </button>
+        {isManager && (
+          <button type="button" role="tab" aria-selected={tab === 'procurement'} className={`tab-line${tab === 'procurement' ? ' active' : ''}`} onClick={() => setTab('procurement')}>
+            <Ship size={14} /> Procurement &amp; POs
+          </button>
+        )}
         <button type="button" role="tab" aria-selected={tab === 'inventory'} className={`tab-line${tab === 'inventory' ? ' active' : ''}`} onClick={() => setTab('inventory')}>
           <Building2 size={14} /> Warehouses &amp; Stock
         </button>
@@ -225,6 +236,7 @@ export default function Quotations() {
       )}
       {tab === 'invoices' && <CommercialInvoicesTab currency={currency} />}
       {tab === 'finance' && <FinanceArToolsPanel currency={currency} />}
+      {tab === 'procurement' && isManager && <ProcurementPanel currency={currency} />}
       {tab === 'inventory' && <WarehouseInventoryPanel />}
       {tab === 'approvals' && isOwner && <ApprovalsTab isOwner={isOwner} />}
       {tab === 'products' && (

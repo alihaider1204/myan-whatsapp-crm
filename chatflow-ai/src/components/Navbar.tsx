@@ -35,6 +35,7 @@ const PAGES = [
   { label: 'Commercial Invoices & AR', path: '/quotations?tab=invoices' },
   { label: 'Customer SOA, PDC & Credit Notes', path: '/quotations?tab=finance' },
   { label: 'UAE FTA VAT Return & ERP Export', path: '/quotations?tab=finance&sub=vat' },
+  { label: 'Procurement, Suppliers & Purchase Orders', path: '/quotations?tab=procurement' },
   { label: 'Warehouses & Stock Transfers', path: '/quotations?tab=inventory' },
   { label: 'Service & Maintenance', path: '/service' },
   { label: 'HR & Payroll', path: '/hr' },

@@ -96,7 +96,7 @@ export default function CRM() {
           )
         }
       />
-      <div role="tablist" className="tabs-line" style={{ marginBottom: 20, overflowX: 'auto' }}>
+      <div role="tablist" className="tabs-line" style={{ marginBottom: 20 }}>
         {TABS.map(t => {
           const Icon = TAB_META[t].icon
           return (

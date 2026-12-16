@@ -187,7 +187,7 @@ export default function Quotations() {
         title="Quotations & Billing"
         subtitle={`Manage quotations, invoices, statements, PDC cheques, credit notes, procurement POs, and warehouse stock in ${currency}.`}
       />
-      <div className="tabs-line" role="tablist" style={{ marginBottom: 18, overflowX: 'auto' }}>
+      <div className="tabs-line" role="tablist" style={{ marginBottom: 18 }}>
         <button type="button" role="tab" aria-selected={tab === 'quotes'} className={`tab-line${tab === 'quotes' ? ' active' : ''}`} onClick={() => setTab('quotes')}>
           <FileText size={14} /> Quotations
         </button>

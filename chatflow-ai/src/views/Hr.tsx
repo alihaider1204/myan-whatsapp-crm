@@ -199,7 +199,7 @@ export default function Hr() {
         }
       />
 
-      <div className="tabs-line" role="tablist" style={{ marginBottom: 18, overflowX: 'auto' }}>
+      <div className="tabs-line" role="tablist" style={{ marginBottom: 18 }}>
         <button type="button" role="tab" aria-selected={tab === 'my'} className="tab-line" onClick={() => setTab('my')}>
           <MapPin size={14} /> My Attendance
         </button>

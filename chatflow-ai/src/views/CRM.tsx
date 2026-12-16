@@ -6,8 +6,9 @@ import { useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Plus, Trash2, Edit, CheckCircle2, Circle, Briefcase, ListTodo, Target, CalendarClock, User, FileText,
-  Inbox as InboxIcon, Check, X, ShieldAlert, Award, Sparkles,
+  Inbox as InboxIcon, Check, X, ShieldAlert, Award, Sparkles, Coins,
 } from 'lucide-react'
+import { SalesCommissionsPanel } from '@/components/SalesCommissionsPanel'
 import {
   useDeals, useCreateDeal, useUpdateDeal, useDeleteDeal, useLeads, useCreateLead, useUpdateLead, useDeleteLead,
   useTasks, useCreateTask, useUpdateTask, useDeleteTask,
@@ -33,7 +34,7 @@ const LOST_REASONS = [
   { id: 'OTHER', label: 'Other' },
 ]
 const LEAD_STATUSES: LeadStatus[] = ['NEW', 'QUALIFIED', 'NURTURING', 'WON', 'LOST']
-const TABS = ['deals', 'leads', 'incoming', 'targets', 'tasks'] as const
+const TABS = ['deals', 'leads', 'incoming', 'targets', 'commissions', 'tasks'] as const
 type CrmTab = (typeof TABS)[number]
 const isTab = (v: string | null): v is CrmTab => TABS.includes(v as CrmTab)
 const STAGE_COLORS: Record<string, string> = { new: '#64748B', qualified: '#2563EB', proposal: '#7C3AED', negotiation: '#D97706', won: '#16A34A', lost: '#DC2626' }
@@ -43,6 +44,7 @@ const TAB_META: Record<CrmTab, { label: string; icon: typeof Target }> = {
   leads: { label: 'Leads', icon: Briefcase },
   incoming: { label: 'Incoming Leads', icon: InboxIcon },
   targets: { label: 'Sales Targets', icon: Award },
+  commissions: { label: 'Commissions', icon: Coins },
   tasks: { label: 'Tasks', icon: ListTodo },
 }
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase()
@@ -82,7 +84,7 @@ export default function CRM() {
             <Button variant="primary" onClick={() => setIncomingOpen(true)}>
               <Plus size={15} /> Log / Test Inquiry
             </Button>
-          ) : tab === 'targets' ? undefined : (
+          ) : tab === 'targets' || tab === 'commissions' ? undefined : (
             <Button variant="primary" onClick={() => (tab === 'deals' ? setDealModal('new') : tab === 'leads' ? setLeadModal('new') : setTaskModal('new'))}>
               <Plus size={15} /> New {tab.slice(0, -1)}
             </Button>
@@ -108,6 +110,7 @@ export default function CRM() {
       {tab === 'leads' && <LeadsTable currency={currency} onEdit={setLeadModal} />}
       {tab === 'incoming' && <IncomingLeadsTab openModal={incomingOpen} onCloseModal={() => setIncomingOpen(false)} />}
       {tab === 'targets' && <SalesTargetsTab currency={currency} />}
+      {tab === 'commissions' && <SalesCommissionsPanel />}
       {tab === 'tasks' && <TasksList onEdit={setTaskModal} />}
 
       {dealModal && <DealModal key={dealModal === 'new' ? 'new' : dealModal.id} deal={dealModal} currency={currency} onClose={() => setDealModal(null)} />}

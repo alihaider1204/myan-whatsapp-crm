@@ -620,11 +620,13 @@ export class QuotationsService {
     items: QuotationPdfItem[],
     attachmentPages: QuotationPdfAttachmentPage[] = [],
     mode: 'brochure' | 'compact' = 'brochure',
+    languageOverride?: 'EN' | 'EN_AR',
   ) {
     const [template, creator] = await Promise.all([
       this.getTemplate(orgId),
       this.prisma.user.findUnique({ where: { id: quotation.createdById }, select: { firstName: true, lastName: true } }),
     ])
+    const language: 'EN' | 'EN_AR' = languageOverride || (quotation.language === 'EN_AR' ? 'EN_AR' : 'EN')
     const buffer = await this.pdf.render({
       quoteNumber: quotation.quoteNumber,
       revisionNumber,
@@ -640,6 +642,7 @@ export class QuotationsService {
       paymentTerms: quotation.paymentTerms || null,
       notes: quotation.notes,
       mode,
+      language,
       customer: quotation.contact
         ? {
             ...quotation.contact,
@@ -662,9 +665,9 @@ export class QuotationsService {
       items,
       attachmentPages,
     })
-    const suffix = mode === 'compact' ? '-1Page' : ''
+    const suffix = `${mode === 'compact' ? '-1Page' : ''}${language === 'EN_AR' ? '-EN-AR' : ''}`
     const fileName = `${quotation.quoteNumber}-Rev${revisionNumber}${suffix}.pdf`
-    if (mode === 'compact') {
+    if (mode === 'compact' || languageOverride) {
       return { buffer, storageKey: '', url: '', fileName }
     }
     const stored = await this.media.store(orgId, buffer, 'application/pdf', fileName)
@@ -1243,7 +1246,14 @@ export class QuotationsService {
     return updated
   }
 
-  async getPdfBuffer(orgId: string, id: string, revisionNumber?: number, scopedAgentId?: string, mode: 'brochure' | 'compact' = 'brochure') {
+  async getPdfBuffer(
+    orgId: string,
+    id: string,
+    revisionNumber?: number,
+    scopedAgentId?: string,
+    mode: 'brochure' | 'compact' = 'brochure',
+    languageOverride?: 'EN' | 'EN_AR',
+  ) {
     const q = await this.prisma.quotation.findFirst({
       where: { id, orgId, ...(scopedAgentId ? { createdById: scopedAgentId } : {}) },
       include: {
@@ -1257,8 +1267,9 @@ export class QuotationsService {
 
     const key = rev ? rev.pdfStorageKey : q.pdfStorageKey
     const revNum = rev ? rev.revisionNumber : q.currentRevision
-    const fileName = `${q.quoteNumber}-Rev${revNum}${mode === 'compact' ? '-1Page' : ''}.pdf`
-    if (mode === 'brochure' && key) {
+    const langTag = languageOverride === 'EN_AR' ? '-EN-AR' : ''
+    const fileName = `${q.quoteNumber}-Rev${revNum}${mode === 'compact' ? '-1Page' : ''}${langTag}.pdf`
+    if (mode === 'brochure' && !languageOverride && key) {
       try {
         const file = await this.media.read(key)
         return { buffer: file.buffer, fileName }
@@ -1269,7 +1280,7 @@ export class QuotationsService {
     const items = (rev ? rev.items : q.items) as unknown as QuotationPdfItem[]
     const pageIds = mode === 'compact' ? [] : (rev ? rev.attachmentPageIds : q.attachmentPageIds)
     const { pages: attachmentPages } = await this.resolveAttachmentPages(orgId, pageIds)
-    const rendered = await this.generateAndStorePdf(orgId, { ...q, ...(rev || {}) }, revNum, items, attachmentPages, mode)
+    const rendered = await this.generateAndStorePdf(orgId, { ...q, ...(rev || {}) }, revNum, items, attachmentPages, mode, languageOverride)
     return { buffer: rendered.buffer, fileName }
   }
 

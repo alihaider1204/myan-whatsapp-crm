@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import * as PDFDocument from 'pdfkit'
 import { amountInWords } from '../quotations/quotation-pdf.service'
+import { AR_LABELS, registerArabicFonts, shapeArabicForPdf } from '../../common/utils/arabic-pdf.util'
 
 export interface CommercialInvoicePdfItem {
   sku?: string | null
@@ -15,6 +16,7 @@ export interface CommercialInvoicePdfItem {
 export interface CommercialInvoicePdfInput {
   docType: 'invoice' | 'delivery-note'
   invoiceType: 'TAX_INVOICE' | 'PROFORMA'
+  language?: 'EN' | 'EN_AR'
   invoiceNumber: string
   status: string
   currency: string
@@ -94,11 +96,17 @@ export class CommercialInvoicePdfService {
       const pageW = doc.page.width
       const pageH = doc.page.height
       const contentW = pageW - 84
+      const hasArabic = input.language === 'EN_AR' && registerArabicFonts(doc)
+      const arHeading = isDeliveryNote
+        ? AR_LABELS.DELIVERY_NOTE
+        : input.invoiceType === 'PROFORMA'
+          ? AR_LABELS.PROFORMA_INVOICE
+          : AR_LABELS.TAX_INVOICE
 
       // Header Banner
-      doc.rect(0, 0, pageW, 74).fill(primary)
-      doc.rect(0, 74, pageW, 4).fill(accent)
-      doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(15).text(input.org.name || 'Company', 42, 16, { width: contentW - 180 })
+      doc.rect(0, 0, pageW, hasArabic ? 82 : 74).fill(primary)
+      doc.rect(0, hasArabic ? 82 : 74, pageW, 4).fill(accent)
+      doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(15).text(input.org.name || 'Company', 42, 16, { width: contentW - 200 })
       const orgMeta = [
         input.org.tradeLicenseNumber ? `License: ${input.org.tradeLicenseNumber}` : null,
         input.org.trn ? `TRN: ${input.org.trn}` : null,
@@ -106,25 +114,36 @@ export class CommercialInvoicePdfService {
         input.org.email || null,
       ].filter(Boolean).join('  ·  ')
       if (orgMeta) {
-        doc.fillColor('#CBD5E1').font('Helvetica').fontSize(8).text(orgMeta, 42, 36, { width: contentW - 180 })
+        doc.fillColor('#CBD5E1').font('Helvetica').fontSize(8).text(orgMeta, 42, 36, { width: contentW - 200 })
       }
       if (input.org.address) {
-        doc.fillColor('#94A3B8').font('Helvetica').fontSize(7.5).text(input.org.address, 42, 49, { width: contentW - 180 })
+        doc.fillColor('#94A3B8').font('Helvetica').fontSize(7.5).text(input.org.address, 42, 49, { width: contentW - 200 })
       }
 
-      doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(14).text(docHeading, pageW - 230, 18, { width: 188, align: 'right' })
-      doc.fillColor('#E2E8F0').font('Helvetica-Bold').fontSize(10).text(input.invoiceNumber, pageW - 230, 38, { width: 188, align: 'right' })
+      doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(13.5).text(docHeading, pageW - 240, 14, { width: 198, align: 'right' })
+      if (hasArabic) {
+        doc.fillColor('#A7F3D0').font('Arabic-Bold').fontSize(11).text(shapeArabicForPdf(arHeading), pageW - 240, 30, { width: 198, align: 'right' })
+      }
+      doc.fillColor('#E2E8F0').font('Helvetica-Bold').fontSize(9.5).text(input.invoiceNumber, pageW - 240, hasArabic ? 49 : 38, { width: 198, align: 'right' })
 
       if (!isDeliveryNote) {
         const statusColor =
           input.status === 'PAID' ? '#10B981' : input.status === 'PARTIAL' ? '#F59E0B' : input.status === 'VOID' ? '#EF4444' : '#94A3B8'
-        doc.fillColor(statusColor).font('Helvetica-Bold').fontSize(8.5).text(`STATUS: ${input.status}`, pageW - 230, 54, { width: 188, align: 'right' })
+        doc.fillColor(statusColor).font('Helvetica-Bold').fontSize(8.5).text(`STATUS: ${input.status}`, pageW - 240, hasArabic ? 64 : 54, { width: 198, align: 'right' })
       }
 
       // Bill To & Invoice Metadata Row
-      let y = 94
+      let y = hasArabic ? 100 : 94
       doc.roundedRect(42, y, contentW * 0.56, 86, 6).fillAndStroke('#F8FAFC', '#E2E8F0')
       doc.fillColor('#64748B').font('Helvetica-Bold').fontSize(7.5).text(isDeliveryNote ? 'DELIVER TO' : 'BILL TO', 52, y + 8)
+      if (hasArabic) {
+        doc.fillColor('#475569').font('Arabic-Bold').fontSize(8).text(
+          shapeArabicForPdf(isDeliveryNote ? AR_LABELS.DELIVER_TO : AR_LABELS.BILL_TO),
+          52,
+          y + 6,
+          { width: contentW * 0.56 - 20, align: 'right' },
+        )
+      }
       doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(10.5).text(input.customer.company || input.customer.name || 'Customer', 52, y + 20, { width: contentW * 0.56 - 20 })
       const custLines = [
         input.customer.name && input.customer.company ? `Attn: ${input.customer.name}` : null,
@@ -152,24 +171,38 @@ export class CommercialInvoicePdfService {
 
       // Items Table
       y += 102
-      doc.rect(42, y, contentW, 24).fill(primary)
+      const tblHeadH = hasArabic ? 32 : 24
+      doc.rect(42, y, contentW, tblHeadH).fill(primary)
       doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(8)
       if (isDeliveryNote) {
-        doc.text('#', 50, y + 8, { width: 24 })
-        doc.text('SKU / CODE', 76, y + 8, { width: 100 })
-        doc.text('ITEM / MACHINE DESCRIPTION', 180, y + 8, { width: contentW - 230 })
-        doc.text('QTY', pageW - 100, y + 8, { width: 50, align: 'right' })
+        doc.text('#', 50, y + 7, { width: 24 })
+        doc.text('SKU / CODE', 76, y + 7, { width: 100 })
+        doc.text('ITEM / MACHINE DESCRIPTION', 180, y + 7, { width: contentW - 230 })
+        doc.text('QTY', pageW - 100, y + 7, { width: 50, align: 'right' })
+        if (hasArabic) {
+          doc.fillColor('#CBD5E1').font('Arabic').fontSize(7.5)
+          doc.text(shapeArabicForPdf(AR_LABELS.DESCRIPTION), 180, y + 18, { width: contentW - 230 })
+          doc.text(shapeArabicForPdf(AR_LABELS.QTY), pageW - 100, y + 18, { width: 50, align: 'right' })
+        }
       } else {
-        doc.text('#', 48, y + 8, { width: 20 })
-        doc.text('ITEM DESCRIPTION', 70, y + 8, { width: 195 })
-        doc.text('QTY', 268, y + 8, { width: 32, align: 'right' })
-        doc.text('UNIT PRICE', 304, y + 8, { width: 72, align: 'right' })
-        doc.text('VAT %', 380, y + 8, { width: 36, align: 'right' })
-        doc.text('VAT AMT', 420, y + 8, { width: 60, align: 'right' })
-        doc.text('NET TOTAL', 484, y + 8, { width: 65, align: 'right' })
+        doc.text('#', 48, y + 7, { width: 20 })
+        doc.text('ITEM DESCRIPTION', 70, y + 7, { width: 195 })
+        doc.text('QTY', 268, y + 7, { width: 32, align: 'right' })
+        doc.text('UNIT PRICE', 304, y + 7, { width: 72, align: 'right' })
+        doc.text('VAT %', 380, y + 7, { width: 36, align: 'right' })
+        doc.text('VAT AMT', 420, y + 7, { width: 60, align: 'right' })
+        doc.text('NET TOTAL', 484, y + 7, { width: 65, align: 'right' })
+        if (hasArabic) {
+          doc.fillColor('#CBD5E1').font('Arabic').fontSize(7.5)
+          doc.text(shapeArabicForPdf(AR_LABELS.DESCRIPTION), 70, y + 18, { width: 195 })
+          doc.text(shapeArabicForPdf(AR_LABELS.QTY), 268, y + 18, { width: 32, align: 'right' })
+          doc.text(shapeArabicForPdf(AR_LABELS.UNIT_PRICE), 304, y + 18, { width: 72, align: 'right' })
+          doc.text(shapeArabicForPdf(AR_LABELS.VAT), 420, y + 18, { width: 60, align: 'right' })
+          doc.text(shapeArabicForPdf(AR_LABELS.TOTAL), 484, y + 18, { width: 65, align: 'right' })
+        }
       }
 
-      y += 24
+      y += tblHeadH
       for (let idx = 0; idx < input.items.length; idx++) {
         const it = input.items[idx]
         if (y > pageH - 220) {
@@ -234,27 +267,35 @@ export class CommercialInvoicePdfService {
           doc.fillColor('#334155').font('Helvetica').fontSize(8).text(input.org.bankDetails, 52, y + 71, { width: leftW - 20, lineGap: 1.5 })
         }
 
-        const totRows: Array<[string, string, boolean?, string?]> = [
-          ['Subtotal', fmtMoney(input.subtotal, input.currency)],
-          ...(input.discountAmount > 0 ? [['Discount', `- ${fmtMoney(input.discountAmount, input.currency)}`] as [string, string]] : []),
-          ['Total Excl. VAT', fmtMoney(input.totalExclVat, input.currency)],
-          ['VAT Amount', fmtMoney(input.vatAmount, input.currency)],
-          ['Grand Total', fmtMoney(input.total, input.currency), true, primary],
-          ['Amount Paid', fmtMoney(input.amountPaid, input.currency), false, '#059669'],
-          ['Balance Due', fmtMoney(input.balanceDue, input.currency), true, input.balanceDue > 0 ? '#DC2626' : '#059669'],
+        const totRows: Array<[string, string, string, boolean?, string?]> = [
+          ['Subtotal', AR_LABELS.SUBTOTAL, fmtMoney(input.subtotal, input.currency)],
+          ...(input.discountAmount > 0 ? [['Discount', AR_LABELS.DISCOUNT, `- ${fmtMoney(input.discountAmount, input.currency)}`] as [string, string, string]] : []),
+          ['Total Excl. VAT', AR_LABELS.TOTAL_EXCL_VAT, fmtMoney(input.totalExclVat, input.currency)],
+          ['VAT Amount', AR_LABELS.VAT_TOTAL, fmtMoney(input.vatAmount, input.currency)],
+          ['Grand Total', AR_LABELS.GRAND_TOTAL, fmtMoney(input.total, input.currency), true, primary],
+          ['Amount Paid', AR_LABELS.AMOUNT_PAID, fmtMoney(input.amountPaid, input.currency), false, '#059669'],
+          ['Balance Due', AR_LABELS.BALANCE_DUE, fmtMoney(input.balanceDue, input.currency), true, input.balanceDue > 0 ? '#DC2626' : '#059669'],
         ]
         let ty = y
-        for (const [label, val, bold, col] of totRows) {
+        for (const [label, arLabel, val, bold, col] of totRows) {
           if (bold && col === primary) {
-            doc.rect(rightX, ty, rightW, 20).fill(primary)
-            doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(9).text(label, rightX + 8, ty + 5, { width: 100 })
-            doc.text(val, rightX + 100, ty + 5, { width: rightW - 108, align: 'right' })
-            ty += 22
+            const h = hasArabic ? 26 : 20
+            doc.rect(rightX, ty, rightW, h).fill(primary)
+            doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(8.5).text(label, rightX + 8, ty + 4, { width: 112 })
+            if (hasArabic) {
+              doc.fillColor('#A7F3D0').font('Arabic-Bold').fontSize(7.5).text(shapeArabicForPdf(arLabel), rightX + 8, ty + 14, { width: 112 })
+            }
+            doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(9.5).text(val, rightX + 112, ty + (hasArabic ? 7 : 5), { width: rightW - 120, align: 'right' })
+            ty += h + 3
           } else {
+            doc.fillColor(col || '#334155').font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 9 : 8)
+              .text(label, rightX + 8, ty + 2, { width: 112 })
+            if (hasArabic) {
+              doc.fillColor('#64748B').font('Arabic').fontSize(7).text(shapeArabicForPdf(arLabel), rightX + 8, ty + 11, { width: 112 })
+            }
             doc.fillColor(col || '#334155').font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 9.5 : 8.5)
-              .text(label, rightX + 8, ty + 3, { width: 100 })
-            doc.text(val, rightX + 100, ty + 3, { width: rightW - 108, align: 'right' })
-            ty += 17
+              .text(val, rightX + 112, ty + (hasArabic ? 5 : 3), { width: rightW - 120, align: 'right' })
+            ty += hasArabic ? 22 : 17
           }
         }
 

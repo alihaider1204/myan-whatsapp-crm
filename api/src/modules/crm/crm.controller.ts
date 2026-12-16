@@ -2,6 +2,7 @@ import { Controller, Get, Post, Patch, Delete, Body, Param, Query, ParseUUIDPipe
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger'
 import { CrmService } from './crm.service'
 import { IncomingLeadsService } from './incoming-leads.service'
+import { CommissionsService } from './commissions.service'
 import { OrgId } from '../../common/decorators/org-id.decorator'
 import { CurrentUser } from '../../common/decorators/current-user.decorator'
 import { AllowApiKey } from '../../common/decorators/allow-api-key.decorator'
@@ -12,7 +13,11 @@ import { agentScopeUserId } from '../../common/utils/agent-scope.util'
 @ApiBearerAuth()
 @Controller('crm')
 export class CrmController {
-  constructor(private crm: CrmService, private incoming: IncomingLeadsService) {}
+  constructor(
+    private crm: CrmService,
+    private incoming: IncomingLeadsService,
+    private commissions: CommissionsService,
+  ) {}
 
   @Get('leads') listLeads(@OrgId() o: string, @Query() q: any, @CurrentUser() u: any) { return this.crm.listLeads(o, q, agentScopeUserId(u)) }
   @Get('leads/:id') findLead(@OrgId() o: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: any) { return this.crm.findLead(o, id, agentScopeUserId(u)) }
@@ -40,4 +45,22 @@ export class CrmController {
   // ── Monthly Sales Targets ─────────────────────
   @Get('sales-targets') listSalesTargets(@OrgId() o: string, @Query('month') month: string, @CurrentUser() u: any) { return this.crm.listSalesTargets(o, month, agentScopeUserId(u)) }
   @Post('sales-targets') @Roles('MANAGER') upsertSalesTarget(@OrgId() o: string, @Body() b: any) { return this.crm.upsertSalesTarget(o, b) }
+
+  // ── Salesman Commissions & Payout Tracker ─────
+  @Get('commissions')
+  getCommissions(@OrgId() o: string, @CurrentUser() u: any, @Query('month') month?: string) {
+    return this.commissions.getMonthlySummary(o, u, month)
+  }
+
+  @Post('commissions/rules')
+  @Roles('ADMIN')
+  upsertCommissionRule(@OrgId() o: string, @Body() b: any) {
+    return this.commissions.upsertRule(o, b)
+  }
+
+  @Post('commissions/payouts')
+  @Roles('ADMIN')
+  upsertCommissionPayout(@OrgId() o: string, @CurrentUser() u: any, @Body() b: any) {
+    return this.commissions.upsertPayout(o, u, b)
+  }
 }

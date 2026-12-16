@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CreditCard, Download, FileText, Plus, Trash2, Truck, Ban } from 'lucide-react'
+import { CreditCard, Download, FileText, Plus, Trash2, Truck, Ban, Languages } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import { useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
@@ -49,14 +49,16 @@ const INV_STATUS_COLOR: Record<string, string> = {
   VOID: '#64748B',
 }
 
-async function openInvoicePdf(id: string, invoiceNumber: string, doc: 'invoice' | 'delivery-note') {
-  const res = await api.get<Blob>(`/commercial-invoices/${id}/pdf`, { params: { doc }, responseType: 'blob' })
+async function openInvoicePdf(id: string, invoiceNumber: string, doc: 'invoice' | 'delivery-note', lang?: 'EN' | 'EN_AR') {
+  const params: Record<string, string> = { doc }
+  if (lang === 'EN_AR') params.lang = 'en_ar'
+  const res = await api.get<Blob>(`/commercial-invoices/${id}/pdf`, { params, responseType: 'blob' })
   const url = URL.createObjectURL(res.data)
   const w = window.open(url, '_blank', 'noopener,noreferrer')
   if (!w) {
     const a = document.createElement('a')
     a.href = url
-    a.download = `${doc === 'delivery-note' ? 'DeliveryNote' : 'Invoice'}-${invoiceNumber}.pdf`
+    a.download = `${doc === 'delivery-note' ? 'DeliveryNote' : 'Invoice'}-${invoiceNumber}${lang === 'EN_AR' ? '-EN-AR' : ''}.pdf`
     a.click()
   }
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
@@ -103,10 +105,10 @@ export default function CommercialInvoicesTab({ currency }: { currency: string }
   const rows = data?.data ?? []
   const sum = data?.summary
 
-  const handleDownload = async (inv: CommercialInvoiceRecord, doc: 'invoice' | 'delivery-note') => {
-    setDownloading(`${inv.id}-${doc}`)
+  const handleDownload = async (inv: CommercialInvoiceRecord, doc: 'invoice' | 'delivery-note', lang?: 'EN' | 'EN_AR') => {
+    setDownloading(`${inv.id}-${doc}-${lang || 'EN'}`)
     try {
-      await openInvoicePdf(inv.id, inv.invoiceNumber, doc)
+      await openInvoicePdf(inv.id, inv.invoiceNumber, doc, lang)
     } catch (e) {
       toast.error(e, 'Could not download PDF')
     } finally {
@@ -211,10 +213,13 @@ export default function CommercialInvoicesTab({ currency }: { currency: string }
                               Payments ({inv.payments.length})
                             </Button>
                           )}
-                          <Button size="sm" loading={downloading === `${inv.id}-invoice`} onClick={() => handleDownload(inv, 'invoice')} title="Download Tax/Proforma Invoice PDF">
+                          <Button size="sm" loading={downloading === `${inv.id}-invoice-EN`} onClick={() => handleDownload(inv, 'invoice')} title="Download Tax/Proforma Invoice PDF">
                             <Download size={12} /> PDF
                           </Button>
-                          <Button size="sm" loading={downloading === `${inv.id}-delivery-note`} onClick={() => handleDownload(inv, 'delivery-note')} title="Download Warehouse Delivery Note PDF">
+                          <Button size="sm" variant="secondary" loading={downloading === `${inv.id}-invoice-EN_AR`} onClick={() => handleDownload(inv, 'invoice', 'EN_AR')} title="Download Bilingual English + Arabic Tax Invoice PDF">
+                            <Languages size={12} /> EN/AR
+                          </Button>
+                          <Button size="sm" loading={downloading === `${inv.id}-delivery-note-EN`} onClick={() => handleDownload(inv, 'delivery-note')} title="Download Warehouse Delivery Note PDF">
                             <Truck size={12} /> DN
                           </Button>
                           {isAdmin && inv.status !== 'VOID' && inv.amountPaid === 0 && (

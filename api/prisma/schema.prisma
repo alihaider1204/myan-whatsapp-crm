@@ -174,6 +174,8 @@ model User {
   salesTargets      SalesTarget[]
   expenseClaims     ExpenseClaim[]
   salaryAdvances    SalaryAdvance[]
+  commissionRules   CommissionRule[]
+  commissionPayouts CommissionPayout[]
 
   @@map("users")
 }
@@ -257,6 +259,11 @@ model Organization {
   serviceTickets    ServiceTicket[]
   expenseClaims     ExpenseClaim[]
   salaryAdvances    SalaryAdvance[]
+  warehouses        Warehouse[]
+  warehouseStocks   WarehouseStock[]
+  stockMovements    StockMovement[]
+  commissionRules   CommissionRule[]
+  commissionPayouts CommissionPayout[]
 
   @@map("organizations")
 }
@@ -1363,7 +1370,9 @@ model Product {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
-  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  org             Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  warehouseStocks WarehouseStock[]
+  stockMovements  StockMovement[]
 
   @@unique([orgId, sku])
   @@index([orgId, isActive])
@@ -1384,6 +1393,7 @@ model Quotation {
   createdById     String
   status          QuotationStatus @default(DRAFT)
   currency        String          @default("AED")
+  language        String          @default("EN")
   subtotal                 Float           @default(0)
   discountPercent          Float           @default(0)
   discountAmount           Float           @default(0)
@@ -1831,6 +1841,7 @@ model CommercialInvoice {
   type            String   @default("TAX_INVOICE") // PROFORMA | TAX_INVOICE
   status          String   @default("UNPAID") // UNPAID | PARTIAL | PAID | VOID
   currency        String   @default("AED")
+  language        String   @default("EN")
   subtotal        Float    @default(0)
   discountAmount  Float    @default(0) @map("discount_amount")
   totalExclVat    Float    @default(0) @map("total_excl_vat")
@@ -2043,4 +2054,121 @@ model SalaryAdvance {
   @@index([orgId, status, startMonth])
   @@index([orgId, userId])
   @@map("salary_advances")
+}
+
+// ── Tier 3: Multi-Warehouse Inventory, Stock Reservation & Branch Transfers ──
+
+model Warehouse {
+  id        String   @id @default(uuid())
+  orgId     String   @map("org_id")
+  name      String
+  code      String
+  city      String?
+  country   String?
+  address   String?
+  isDefault Boolean  @default(false) @map("is_default")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  org           Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  stocks        WarehouseStock[]
+  outgoingMoves StockMovement[]  @relation("MovementFromWarehouse")
+  incomingMoves StockMovement[]  @relation("MovementToWarehouse")
+
+  @@unique([orgId, code])
+  @@index([orgId, isActive])
+  @@map("warehouses")
+}
+
+model WarehouseStock {
+  id               String   @id @default(uuid())
+  orgId            String   @map("org_id")
+  warehouseId      String   @map("warehouse_id")
+  productId        String   @map("product_id")
+  quantity         Int      @default(0)
+  reservedQuantity Int      @default(0) @map("reserved_quantity")
+  reorderPoint     Int      @default(0) @map("reorder_point")
+  aisleBin         String?  @map("aisle_bin")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  warehouse Warehouse    @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  product   Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([warehouseId, productId])
+  @@index([orgId, productId])
+  @@map("warehouse_stocks")
+}
+
+model StockMovement {
+  id              String   @id @default(uuid())
+  orgId           String   @map("org_id")
+  productId       String   @map("product_id")
+  fromWarehouseId String?  @map("from_warehouse_id")
+  toWarehouseId   String?  @map("to_warehouse_id")
+  type            String   // ADJUST_IN | ADJUST_OUT | TRANSFER | RESERVE | RELEASE | DISPATCH
+  quantity        Int
+  reference       String?
+  notes           String?
+  performedById   String?  @map("performed_by_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  org           Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  product       Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  fromWarehouse Warehouse?   @relation("MovementFromWarehouse", fields: [fromWarehouseId], references: [id], onDelete: SetNull)
+  toWarehouse   Warehouse?   @relation("MovementToWarehouse", fields: [toWarehouseId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, createdAt])
+  @@index([orgId, productId])
+  @@map("stock_movements")
+}
+
+// ── Tier 3: Salesman Commission Calculator & Payout Tracker ──────────────────
+
+model CommissionRule {
+  id                     String   @id @default(uuid())
+  orgId                  String   @map("org_id")
+  userId                 String?  @map("user_id")
+  baseRatePercent        Float    @default(2) @map("base_rate_percent")
+  targetBonusRatePercent Float    @default(1) @map("target_bonus_rate_percent")
+  targetBonusFlat        Float    @default(0) @map("target_bonus_flat")
+  basis                  String   @default("EXCL_VAT") // EXCL_VAT | GRAND_TOTAL
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId])
+  @@index([orgId])
+  @@map("commission_rules")
+}
+
+model CommissionPayout {
+  id              String    @id @default(uuid())
+  orgId           String    @map("org_id")
+  userId          String    @map("user_id")
+  month           String    // YYYY-MM
+  acceptedSales   Float     @default(0) @map("accepted_sales")
+  acceptedCount   Int       @default(0) @map("accepted_count")
+  targetAmount    Float     @default(0) @map("target_amount")
+  targetAchieved  Boolean   @default(false) @map("target_achieved")
+  baseCommission  Float     @default(0) @map("base_commission")
+  bonusCommission Float     @default(0) @map("bonus_commission")
+  totalCommission Float     @default(0) @map("total_commission")
+  currency        String    @default("AED")
+  status          String    @default("PENDING") // PENDING | APPROVED | PAID
+  paidAt          DateTime? @map("paid_at")
+  reference       String?
+  notes           String?
+  approvedById    String?   @map("approved_by_id")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId, month])
+  @@index([orgId, month])
+  @@map("commission_payouts")
 }

@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileText, Plus, PlusCircle, ChevronDown, Search, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X, Images, Upload, UserPlus, FileSpreadsheet, Receipt, Link2, BellRing, PenTool } from 'lucide-react'
+import { FileText, Plus, PlusCircle, ChevronDown, Search, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X, Images, Upload, UserPlus, FileSpreadsheet, Receipt, Link2, BellRing, PenTool, Building2, Languages } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import CommercialInvoicesTab from '@/components/CommercialInvoicesTab'
+import { WarehouseInventoryPanel } from '@/components/WarehouseInventoryPanel'
 import { useContacts, useCreateContact } from '@/hooks/useContacts'
 import { useOrg } from '@/hooks/useOrg'
 import { useHasRole } from '@/store/auth.store'
@@ -111,10 +112,17 @@ function AttachmentPageThumb({ pageId, title, height = 140 }: { pageId: string; 
   )
 }
 
-async function openQuotationPdf(quotationId: string, quoteNumber: string, rev?: number, mode: 'brochure' | 'compact' = 'brochure') {
+async function openQuotationPdf(
+  quotationId: string,
+  quoteNumber: string,
+  rev?: number,
+  mode: 'brochure' | 'compact' = 'brochure',
+  lang?: 'EN' | 'EN_AR',
+) {
   const params: Record<string, string | number> = {}
   if (rev) params.rev = rev
   if (mode === 'compact') params.mode = 'compact'
+  if (lang === 'EN_AR') params.lang = 'en_ar'
   const res = await api.get<Blob>(`/quotations/${quotationId}/pdf`, {
     params: Object.keys(params).length ? params : undefined,
     responseType: 'blob',
@@ -123,7 +131,7 @@ async function openQuotationPdf(quotationId: string, quoteNumber: string, rev?: 
   const a = document.createElement('a')
   a.href = url
   a.target = '_blank'
-  a.download = `${quoteNumber}${rev ? `-Rev${rev}` : ''}${mode === 'compact' ? '-1Page' : ''}.pdf`
+  a.download = `${quoteNumber}${rev ? `-Rev${rev}` : ''}${mode === 'compact' ? '-1Page' : ''}${lang === 'EN_AR' ? '-EN-AR' : ''}.pdf`
   document.body.appendChild(a)
   a.click()
   a.remove()
@@ -142,15 +150,23 @@ export default function Quotations() {
   const canViewCost = org?.currentPermissions?.canViewCostPrice ?? isAdmin
   const canViewMargin = org?.currentPermissions?.canViewProfitMargin ?? isAdmin
   const urlTab = searchParams.get('tab')
-  const [tab, setTab] = useState<'quotes' | 'invoices' | 'approvals' | 'products' | 'pages' | 'template'>(() =>
-    urlTab === 'invoices' ? 'invoices' : urlTab === 'products' ? 'products' : urlTab === 'pages' ? 'pages' : 'quotes',
+  const [tab, setTab] = useState<'quotes' | 'invoices' | 'inventory' | 'approvals' | 'products' | 'pages' | 'template'>(() =>
+    urlTab === 'invoices'
+      ? 'invoices'
+      : urlTab === 'inventory'
+        ? 'inventory'
+        : urlTab === 'products'
+          ? 'products'
+          : urlTab === 'pages'
+            ? 'pages'
+            : 'quotes',
   )
 
   return (
     <div className="page">
       <PageHeader
-        title="Quotations, Invoices & Catalog"
-        subtitle={`Create branded VAT-ready PDF quotations in ${currency} with online e-signatures, Tax Invoices & Delivery Notes, internal margins, and discount approvals.`}
+        title="Quotations, Invoices & Stock"
+        subtitle={`Create English & Bilingual Arabic PDF quotations in ${currency} with e-signatures, Tax Invoices, Multi-Warehouse Stock & Reservations, and discount approvals.`}
       />
       <div className="tabs-line" role="tablist" style={{ marginBottom: 18, overflowX: 'auto' }}>
         <button type="button" role="tab" aria-selected={tab === 'quotes'} className={`tab-line${tab === 'quotes' ? ' active' : ''}`} onClick={() => setTab('quotes')}>
@@ -158,6 +174,9 @@ export default function Quotations() {
         </button>
         <button type="button" role="tab" aria-selected={tab === 'invoices'} className={`tab-line${tab === 'invoices' ? ' active' : ''}`} onClick={() => setTab('invoices')}>
           <Receipt size={14} /> Invoices &amp; AR
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'inventory'} className={`tab-line${tab === 'inventory' ? ' active' : ''}`} onClick={() => setTab('inventory')}>
+          <Building2 size={14} /> Warehouses &amp; Stock
         </button>
         {isOwner && (
           <button type="button" role="tab" aria-selected={tab === 'approvals'} className={`tab-line${tab === 'approvals' ? ' active' : ''}`} onClick={() => setTab('approvals')}>
@@ -189,6 +208,7 @@ export default function Quotations() {
         />
       )}
       {tab === 'invoices' && <CommercialInvoicesTab currency={currency} />}
+      {tab === 'inventory' && <WarehouseInventoryPanel />}
       {tab === 'approvals' && isOwner && <ApprovalsTab isOwner={isOwner} />}
       {tab === 'products' && (
         <ProductsTab
@@ -460,10 +480,10 @@ function QuotationsTab({
   const products = productsRes?.data ?? []
   const contacts = contactsRes?.data ?? []
 
-  const handleDownload = async (q: QuotationRecord, rev?: number, mode: 'brochure' | 'compact' = 'brochure') => {
-    setDownloadingId(`${q.id}-${mode}`)
+  const handleDownload = async (q: QuotationRecord, rev?: number, mode: 'brochure' | 'compact' = 'brochure', lang?: 'EN' | 'EN_AR') => {
+    setDownloadingId(`${q.id}-${mode}-${lang || 'EN'}`)
     try {
-      await openQuotationPdf(q.id, q.quoteNumber, rev, mode)
+      await openQuotationPdf(q.id, q.quoteNumber, rev, mode, lang)
     } catch (e) {
       toast.error(e, 'Could not download PDF')
     } finally {
@@ -562,11 +582,14 @@ function QuotationsTab({
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <div className="table-actions" style={{ justifyContent: 'flex-end', gap: 3 }}>
-                          <Button size="sm" loading={downloadingId === `${q.id}-brochure`} onClick={() => handleDownload(q, undefined, 'brochure')} title="Download Full Brochure PDF">
+                          <Button size="sm" loading={downloadingId === `${q.id}-brochure-EN`} onClick={() => handleDownload(q, undefined, 'brochure')} title="Download Full Brochure PDF">
                             <Download size={13} /> PDF
                           </Button>
-                          <Button size="sm" variant="secondary" loading={downloadingId === `${q.id}-compact`} onClick={() => handleDownload(q, undefined, 'compact')} title="Download 1-Page Commercial Quotation PDF">
+                          <Button size="sm" variant="secondary" loading={downloadingId === `${q.id}-compact-EN`} onClick={() => handleDownload(q, undefined, 'compact')} title="Download 1-Page Commercial Quotation PDF">
                             1-Page
+                          </Button>
+                          <Button size="sm" variant="secondary" loading={downloadingId === `${q.id}-compact-EN_AR`} onClick={() => handleDownload(q, undefined, 'compact', 'EN_AR')} title="Download Bilingual English + Arabic Quotation PDF">
+                            <Languages size={12} /> EN/AR
                           </Button>
                           {q.status !== 'PENDING_APPROVAL' && q.status !== 'REJECTED' && (
                             <>

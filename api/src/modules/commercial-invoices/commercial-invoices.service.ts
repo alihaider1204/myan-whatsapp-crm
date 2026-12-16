@@ -363,7 +363,7 @@ export class CommercialInvoicesService {
     })
   }
 
-  async renderPdf(orgId: string, invoiceId: string, docType: 'invoice' | 'delivery-note' = 'invoice') {
+  async renderPdf(orgId: string, invoiceId: string, docType: 'invoice' | 'delivery-note' = 'invoice', langOverride?: 'EN' | 'EN_AR') {
     const [inv, org, tpl] = await Promise.all([
       this.prisma.commercialInvoice.findFirst({
         where: { id: invoiceId, orgId },
@@ -374,10 +374,12 @@ export class CommercialInvoicesService {
     ])
     if (!inv) throw new NotFoundException('Invoice not found')
 
+    const language: 'EN' | 'EN_AR' = langOverride || ((inv as any).language === 'EN_AR' ? 'EN_AR' : 'EN')
     const items = Array.isArray(inv.items) ? (inv.items as any[]) : []
     const buffer = await this.pdf.render({
       docType,
       invoiceType: inv.type === 'PROFORMA' ? 'PROFORMA' : 'TAX_INVOICE',
+      language,
       invoiceNumber: inv.invoiceNumber,
       status: inv.status,
       currency: inv.currency,

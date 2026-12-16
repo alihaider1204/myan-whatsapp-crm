@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common'
 import axios from 'axios'
 import * as PDFDocument from 'pdfkit'
 import { assertSafeUrl } from '../../common/utils/safe-url.util'
+import { AR_LABELS, registerArabicFonts, shapeArabicForPdf } from '../../common/utils/arabic-pdf.util'
 
 export interface QuotationPdfSpec {
   label: string
@@ -66,6 +67,7 @@ export interface QuotationPdfInput {
   paymentTerms?: string | null
   notes?: string | null
   mode?: 'brochure' | 'compact'
+  language?: 'EN' | 'EN_AR'
   customer?: {
     name?: string | null
     company?: string | null
@@ -218,6 +220,7 @@ export class QuotationPdfService {
       const pageW = doc.page.width
       const pageH = doc.page.height
       const contentW = pageW - 96
+      const hasArabic = input.language === 'EN_AR' && registerArabicFonts(doc)
 
       const drawHeaderBar = (title: string) => {
         doc.save()
@@ -233,24 +236,40 @@ export class QuotationPdfService {
 
       const drawPriceTableAndTotals = (startY: number) => {
         const tableY = startY
-        doc.rect(48, tableY, contentW, 24).fill(primary)
+        const tableHeadH = hasArabic ? 32 : 24
+        doc.rect(48, tableY, contentW, tableHeadH).fill(primary)
         doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(9)
         if (hasVat) {
-          doc.text('#', 54, tableY + 7, { width: 18 })
-          doc.text('Equipment / Item', 74, tableY + 7, { width: 175 })
-          doc.text('Qty', 252, tableY + 7, { width: 30, align: 'right' })
-          doc.text('Unit Price', 286, tableY + 7, { width: 72, align: 'right' })
-          doc.text('VAT', 362, tableY + 7, { width: 58, align: 'right' })
-          doc.text('Net Total', 424, tableY + 7, { width: 118, align: 'right' })
+          doc.text('#', 54, tableY + 6, { width: 18 })
+          doc.text('Equipment / Item', 74, tableY + 6, { width: 175 })
+          doc.text('Qty', 252, tableY + 6, { width: 30, align: 'right' })
+          doc.text('Unit Price', 286, tableY + 6, { width: 72, align: 'right' })
+          doc.text('VAT', 362, tableY + 6, { width: 58, align: 'right' })
+          doc.text('Net Total', 424, tableY + 6, { width: 118, align: 'right' })
+          if (hasArabic) {
+            doc.fillColor('#CBD5E1').font('Arabic').fontSize(7.5)
+            doc.text(shapeArabicForPdf(AR_LABELS.DESCRIPTION), 74, tableY + 18, { width: 175 })
+            doc.text(shapeArabicForPdf(AR_LABELS.QTY), 252, tableY + 18, { width: 30, align: 'right' })
+            doc.text(shapeArabicForPdf(AR_LABELS.UNIT_PRICE), 286, tableY + 18, { width: 72, align: 'right' })
+            doc.text(shapeArabicForPdf(AR_LABELS.VAT), 362, tableY + 18, { width: 58, align: 'right' })
+            doc.text(shapeArabicForPdf(AR_LABELS.TOTAL), 424, tableY + 18, { width: 118, align: 'right' })
+          }
         } else {
-          doc.text('#', 56, tableY + 7, { width: 24 })
-          doc.text('Equipment / Description', 82, tableY + 7, { width: 225 })
-          doc.text('Qty', 310, tableY + 7, { width: 40, align: 'right' })
-          doc.text('Unit Price', 356, tableY + 7, { width: 90, align: 'right' })
-          doc.text('Line Total', 450, tableY + 7, { width: 90, align: 'right' })
+          doc.text('#', 56, tableY + 6, { width: 24 })
+          doc.text('Equipment / Description', 82, tableY + 6, { width: 225 })
+          doc.text('Qty', 310, tableY + 6, { width: 40, align: 'right' })
+          doc.text('Unit Price', 356, tableY + 6, { width: 90, align: 'right' })
+          doc.text('Line Total', 450, tableY + 6, { width: 90, align: 'right' })
+          if (hasArabic) {
+            doc.fillColor('#CBD5E1').font('Arabic').fontSize(7.5)
+            doc.text(shapeArabicForPdf(AR_LABELS.DESCRIPTION), 82, tableY + 18, { width: 225 })
+            doc.text(shapeArabicForPdf(AR_LABELS.QTY), 310, tableY + 18, { width: 40, align: 'right' })
+            doc.text(shapeArabicForPdf(AR_LABELS.UNIT_PRICE), 356, tableY + 18, { width: 90, align: 'right' })
+            doc.text(shapeArabicForPdf(AR_LABELS.TOTAL), 450, tableY + 18, { width: 90, align: 'right' })
+          }
         }
 
-        let y = tableY + 24
+        let y = tableY + tableHeadH
         input.items.forEach((item, idx) => {
           if (y > pageH - 170) {
             doc.addPage()
@@ -310,32 +329,37 @@ export class QuotationPdfService {
         }
 
         // Right side: Totals box
-        const boxW = 242
+        const boxW = 248
         const boxX = pageW - 48 - boxW
-        doc.roundedRect(boxX, y, boxW, totalsH, 6).fillAndStroke('#F8FAFC', '#CBD5E1')
-        let ry = y + 11
-        doc.fillColor('#475569').font('Helvetica').fontSize(9.5).text('Subtotal', boxX + 12, ry)
-        doc.fillColor('#0F172A').font('Helvetica-Bold').text(money(input.currency, input.subtotal), boxX + 12, ry, { width: boxW - 24, align: 'right' })
-        ry += 19
+        const rowStep = hasArabic ? 23 : 19
+        const dynTotalsH = 26 + rowsInBox * rowStep
+        doc.roundedRect(boxX, y, boxW, dynTotalsH, 6).fillAndStroke('#F8FAFC', '#CBD5E1')
+        let ry = y + 10
+        const drawTotRow = (label: string, arLabel: string, val: string, col = '#475569', valCol = '#0F172A') => {
+          doc.fillColor(col).font('Helvetica').fontSize(hasArabic ? 8.5 : 9.5).text(label, boxX + 12, ry)
+          if (hasArabic) {
+            doc.fillColor('#64748B').font('Arabic').fontSize(7).text(shapeArabicForPdf(arLabel), boxX + 12, ry + 10)
+          }
+          doc.fillColor(valCol).font('Helvetica-Bold').fontSize(9.5).text(val, boxX + 12, ry + (hasArabic ? 3 : 0), { width: boxW - 24, align: 'right' })
+          ry += rowStep
+        }
+        drawTotRow('Subtotal', AR_LABELS.SUBTOTAL, money(input.currency, input.subtotal))
         if (input.discountAmount > 0) {
-          doc.fillColor('#B45309').font('Helvetica').fontSize(9.5).text(`Discount (${input.discountPercent}%)`, boxX + 12, ry)
-          doc.font('Helvetica-Bold').text(`- ${money(input.currency, input.discountAmount)}`, boxX + 12, ry, { width: boxW - 24, align: 'right' })
-          ry += 19
+          drawTotRow(`Discount (${input.discountPercent}%)`, AR_LABELS.DISCOUNT, `- ${money(input.currency, input.discountAmount)}`, '#B45309', '#B45309')
         }
         if (hasVat) {
-          doc.fillColor('#475569').font('Helvetica').fontSize(9.5).text('Total Excl. VAT', boxX + 12, ry)
-          doc.fillColor('#0F172A').font('Helvetica-Bold').text(money(input.currency, totalExclVat), boxX + 12, ry, { width: boxW - 24, align: 'right' })
-          ry += 19
-          doc.fillColor('#475569').font('Helvetica').fontSize(9.5).text('VAT Amount', boxX + 12, ry)
-          doc.fillColor('#0F172A').font('Helvetica-Bold').text(money(input.currency, vatAmount), boxX + 12, ry, { width: boxW - 24, align: 'right' })
-          ry += 19
+          drawTotRow('Total Excl. VAT', AR_LABELS.TOTAL_EXCL_VAT, money(input.currency, totalExclVat))
+          drawTotRow('VAT Amount', AR_LABELS.VAT_TOTAL, money(input.currency, vatAmount))
         }
         doc.moveTo(boxX + 12, ry - 4).lineTo(boxX + boxW - 12, ry - 4).strokeColor('#CBD5E1').stroke()
         ry += 4
-        doc.fillColor(primary).font('Helvetica-Bold').fontSize(11).text(hasVat ? 'GRAND TOTAL (INCL. VAT)' : 'GRAND TOTAL', boxX + 12, ry)
-        doc.text(money(input.currency, input.total), boxX + 12, ry, { width: boxW - 24, align: 'right' })
+        doc.fillColor(primary).font('Helvetica-Bold').fontSize(hasArabic ? 9.5 : 11).text(hasVat ? 'GRAND TOTAL (INCL. VAT)' : 'GRAND TOTAL', boxX + 12, ry)
+        if (hasArabic) {
+          doc.fillColor(accent).font('Arabic-Bold').fontSize(8).text(shapeArabicForPdf(AR_LABELS.GRAND_TOTAL), boxX + 12, ry + 11)
+        }
+        doc.fillColor(primary).font('Helvetica-Bold').fontSize(11).text(money(input.currency, input.total), boxX + 12, ry + (hasArabic ? 3 : 0), { width: boxW - 24, align: 'right' })
 
-        let bottomY = Math.max(leftY, y + totalsH + 14)
+        let bottomY = Math.max(leftY, y + dynTotalsH + 14)
 
         // Bank details block if configured on company
         if (input.template.bankDetails?.trim()) {
@@ -378,9 +402,12 @@ export class QuotationPdfService {
         if (companyMeta.length) {
           doc.fillColor('#CBD5E1').font('Helvetica').fontSize(8.5).text(companyMeta.join('  |  '), titleX, 44, { width: contentW - (titleX - 48) - 120 })
         }
-        doc.fillColor(accent).font('Helvetica-Bold').fontSize(12).text('QUOTATION', pageW - 178, 22, { width: 130, align: 'right' })
-        doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(10).text(`${input.quoteNumber}`, pageW - 178, 40, { width: 130, align: 'right' })
-        doc.fillColor('#CBD5E1').font('Helvetica').fontSize(8.5).text(`Rev ${input.revisionNumber} · ${dateLabel(input.createdAt)}`, pageW - 178, 56, { width: 130, align: 'right' })
+        doc.fillColor(accent).font('Helvetica-Bold').fontSize(12).text('QUOTATION', pageW - 178, hasArabic ? 14 : 22, { width: 130, align: 'right' })
+        if (hasArabic) {
+          doc.fillColor('#A7F3D0').font('Arabic-Bold').fontSize(11).text(shapeArabicForPdf(AR_LABELS.QUOTATION), pageW - 178, 28, { width: 130, align: 'right' })
+        }
+        doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(10).text(`${input.quoteNumber}`, pageW - 178, hasArabic ? 47 : 40, { width: 130, align: 'right' })
+        doc.fillColor('#CBD5E1').font('Helvetica').fontSize(8.5).text(`Rev ${input.revisionNumber} · ${dateLabel(input.createdAt)}`, pageW - 178, hasArabic ? 62 : 56, { width: 130, align: 'right' })
 
         // Compact Customer & Quote Info Box
         const infoY = 110
@@ -443,7 +470,10 @@ export class QuotationPdfService {
       if (coverMeta.length) {
         doc.fillColor('#94A3B8').font('Helvetica').fontSize(9.5).text(coverMeta.join('   ·   '), 48, doc.y + 4, { width: contentW })
       }
-      doc.fillColor(accent).font('Helvetica-Bold').fontSize(13).text(input.template.coverTitle || 'COMMERCIAL QUOTATION', 48, 212, { width: contentW })
+      doc.fillColor(accent).font('Helvetica-Bold').fontSize(13).text(input.template.coverTitle || 'COMMERCIAL QUOTATION', 48, 212, { width: contentW - 140 })
+      if (hasArabic) {
+        doc.fillColor('#A7F3D0').font('Arabic-Bold').fontSize(14).text(shapeArabicForPdf(AR_LABELS.QUOTATION), pageW - 188, 208, { width: 140, align: 'right' })
+      }
 
       doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(22).text(input.quoteNumber, 48, 290)
       doc.fillColor('#475569').font('Helvetica').fontSize(12).text(`Revision ${input.revisionNumber}`, 48, doc.y + 4)

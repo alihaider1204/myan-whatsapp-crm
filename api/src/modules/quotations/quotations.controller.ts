@@ -169,12 +169,14 @@ export class QuotationsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('rev') rev: string | undefined,
     @Query('mode') mode: string | undefined,
+    @Query('lang') lang: string | undefined,
     @CurrentUser() user: any,
     @Res() res: Response,
   ) {
     const revNum = rev ? Number(rev) : undefined
     const pdfMode = mode === 'compact' ? 'compact' : 'brochure'
-    const { buffer, fileName } = await this.quotations.getPdfBuffer(orgId, id, Number.isFinite(revNum) ? revNum : undefined, agentScopeUserId(user), pdfMode)
+    const language = lang?.toLowerCase() === 'en_ar' ? 'EN_AR' : lang?.toLowerCase() === 'en' ? 'EN' : undefined
+    const { buffer, fileName } = await this.quotations.getPdfBuffer(orgId, id, Number.isFinite(revNum) ? revNum : undefined, agentScopeUserId(user), pdfMode, language)
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `inline; filename="${fileName}"`,

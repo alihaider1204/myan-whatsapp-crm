@@ -60,10 +60,12 @@ export class CommercialInvoicesController {
     @OrgId() orgId: string,
     @Param('id') id: string,
     @Query('doc') doc: string | undefined,
+    @Query('lang') lang: string | undefined,
     @Res() res: Response,
   ) {
     const docType = doc === 'delivery-note' ? 'delivery-note' : 'invoice'
-    const { buffer, fileName } = await this.svc.renderPdf(orgId, id, docType)
+    const language = lang?.toLowerCase() === 'en_ar' ? 'EN_AR' : lang?.toLowerCase() === 'en' ? 'EN' : undefined
+    const { buffer, fileName } = await this.svc.renderPdf(orgId, id, docType, language)
     res.setHeader('Content-Type', 'application/pdf')
     res.setHeader('Content-Disposition', `inline; filename="${fileName}"`)
     res.setHeader('Cache-Control', 'no-store')

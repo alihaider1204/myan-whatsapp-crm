@@ -1,9 +1,11 @@
 'use client'
 
 import { memo, useMemo, useState } from 'react'
+import dynamic from 'next/dynamic'
+import { useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Ban, BellRing, Check, Download, FileSpreadsheet, FileText, Landmark, Languages, Mail, MessageSquare, Plus, ShieldAlert, Trash2, X,
+  Ban, BellRing, Check, Download, FileSpreadsheet, FileText, Landmark, Languages, Mail, MessageSquare, Plus, Receipt, ShieldAlert, Trash2, X,
 } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import { useContacts } from '@/hooks/useContacts'
@@ -121,8 +123,17 @@ function reasonLabel(r: string) {
   return CN_REASONS.find(x => x.id === r)?.label || r.replace(/_/g, ' ')
 }
 
+const VatErpExportPanel = dynamic(
+  () => import('@/components/VatErpExportPanel').then(m => ({ default: m.VatErpExportPanel })),
+  { ssr: false, loading: () => <Loading /> },
+)
+
 export const FinanceArToolsPanel = memo(function FinanceArToolsPanel({ currency }: { currency: string }) {
-  const [sub, setSub] = useState<'soa' | 'pdc' | 'credit-notes'>('soa')
+  const sp = useSearchParams()
+  const initialSub = sp?.get('sub')
+  const [sub, setSub] = useState<'soa' | 'pdc' | 'credit-notes' | 'vat'>(
+    initialSub === 'pdc' || initialSub === 'credit-notes' || initialSub === 'vat' ? initialSub : 'soa',
+  )
 
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 16 }}>
@@ -136,11 +147,15 @@ export const FinanceArToolsPanel = memo(function FinanceArToolsPanel({ currency 
         <button type="button" className={`tab${sub === 'credit-notes' ? ' active' : ''}`} onClick={() => setSub('credit-notes')}>
           <FileText size={13} style={{ marginRight: 5 }} /> Tax Credit Notes
         </button>
+        <button type="button" className={`tab${sub === 'vat' ? ' active' : ''}`} onClick={() => setSub('vat')}>
+          <Receipt size={13} style={{ marginRight: 5 }} /> UAE VAT &amp; ERP Export
+        </button>
       </div>
 
       {sub === 'soa' && <StatementSection currency={currency} />}
       {sub === 'pdc' && <PdcVaultSection currency={currency} />}
       {sub === 'credit-notes' && <CreditNotesSection currency={currency} />}
+      {sub === 'vat' && <VatErpExportPanel currency={currency} />}
     </div>
   )
 })

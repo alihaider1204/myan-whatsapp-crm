@@ -6,6 +6,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator'
 import { Roles } from '../../common/decorators/roles.decorator'
 import { CommercialInvoicesService } from './commercial-invoices.service'
 import { PdcCreditNotesService } from './pdc-credit-notes.service'
+import { VatErpService } from './vat-erp.service'
 
 @ApiTags('Commercial Invoices & AR')
 @ApiBearerAuth()
@@ -14,6 +15,7 @@ export class CommercialInvoicesController {
   constructor(
     private svc: CommercialInvoicesService,
     private finance: PdcCreditNotesService,
+    private vatErp: VatErpService,
   ) {}
 
   @Get()
@@ -150,6 +152,69 @@ export class CommercialInvoicesController {
   @Roles('MANAGER')
   runPdcReminders(@OrgId() orgId: string) {
     return this.finance.runMaturityReminders(orgId)
+  }
+
+  // ── UAE FTA Quarterly VAT Return & Accounting ERP Exports ─────────────────
+
+  @Get('vat-return')
+  @Roles('MANAGER')
+  getVatReturn(
+    @OrgId() orgId: string,
+    @Query('year') year?: string,
+    @Query('quarter') quarter?: string,
+  ) {
+    return this.vatErp.getVatReturn(orgId, { year, quarter })
+  }
+
+  @Get('vat-return/pdf')
+  @Roles('MANAGER')
+  async downloadVatReturnPdf(
+    @OrgId() orgId: string,
+    @Query('year') year: string | undefined,
+    @Query('quarter') quarter: string | undefined,
+    @Query('lang') lang: string | undefined,
+    @Res() res: Response,
+  ) {
+    const language = lang?.toLowerCase() === 'en_ar' ? 'EN_AR' : 'EN'
+    const { buffer, fileName } = await this.vatErp.renderVatReturnPdf(orgId, { year, quarter }, language)
+    res.setHeader('Content-Type', 'application/pdf')
+    res.setHeader('Content-Disposition', `inline; filename="${fileName}"`)
+    res.setHeader('Cache-Control', 'no-store')
+    res.send(buffer)
+  }
+
+  @Get('vat-return/excel')
+  @Roles('MANAGER')
+  async downloadVatReturnExcel(
+    @OrgId() orgId: string,
+    @Query('year') year: string | undefined,
+    @Query('quarter') quarter: string | undefined,
+    @Res() res: Response,
+  ) {
+    const { buffer, fileName } = await this.vatErp.renderVatReturnExcel(orgId, { year, quarter })
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`)
+    res.setHeader('Cache-Control', 'no-store')
+    res.send(buffer)
+  }
+
+  @Get('erp-export')
+  @Roles('MANAGER')
+  async exportAccountingErp(
+    @OrgId() orgId: string,
+    @Query('erp') erp: string | undefined,
+    @Query('dataset') dataset: string | undefined,
+    @Query('format') format: string | undefined,
+    @Query('from') from: string | undefined,
+    @Query('to') to: string | undefined,
+    @Query('month') month: string | undefined,
+    @Res() res: Response,
+  ) {
+    const out = await this.vatErp.exportAccounting(orgId, { erp, dataset, format, from, to, month })
+    res.setHeader('Content-Type', out.contentType)
+    res.setHeader('Content-Disposition', `attachment; filename="${out.fileName}"`)
+    res.setHeader('Cache-Control', 'no-store')
+    res.send(out.buffer)
   }
 
   // ── Commercial Invoices CRUD & Payments ───────────────────────────────────

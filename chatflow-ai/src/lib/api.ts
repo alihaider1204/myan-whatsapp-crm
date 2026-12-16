@@ -101,6 +101,12 @@ function redirectToLogin() {
   } catch {}
   const path = window.location.pathname
   if (!['/login', '/register', '/forgot', '/reset-password', '/accept-invite', '/verify-email'].includes(path)) {
+    try {
+      sessionStorage.setItem(
+        'chatflow-flash-toast',
+        JSON.stringify({ kind: 'info', message: 'Your session expired — please sign in again', ts: Date.now() }),
+      )
+    } catch {}
     window.location.href = `/login?next=${encodeURIComponent(path + window.location.search)}`
   }
 }

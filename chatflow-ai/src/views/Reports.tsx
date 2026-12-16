@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { TrendingUp, Trophy, Download, Award, AlertTriangle, Clock } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import { useOrg } from '@/hooks/useOrg'
+import { toast } from '@/store/toast.store'
 import { Badge, Button, ErrorText, Loading, PageHeader, Field, StatCard, formatMoney } from '@/components/ui'
 
 type Report = { data: Array<{ date: string; sent: number; received: number; resolved: number }> }
@@ -57,14 +58,17 @@ export default function Reports() {
   const { data, error, isFetching } = useQuery({
     queryKey: ['reports', range],
     queryFn: () => api.get<Report>('/analytics/report', { params: range }).then(r => r.data),
+    staleTime: 2 * 60_000,
   })
   const { data: funnel } = useQuery({
     queryKey: ['lifecycle-funnel'],
     queryFn: () => api.get<FunnelData>('/analytics/lifecycle-funnel').then(r => r.data),
+    staleTime: 2 * 60_000,
   })
   const { data: insights } = useQuery({
     queryKey: ['sales-insights', range],
     queryFn: () => api.get<SalesInsights>('/analytics/sales-insights', { params: range }).then(r => r.data),
+    staleTime: 2 * 60_000,
   })
 
   const exportCsvFile = (fileName: string, lines: string[]) => {
@@ -74,6 +78,7 @@ export default function Reports() {
     link.download = fileName
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
+    toast.success(`Exported ${fileName}`)
   }
 
   const download = () => {

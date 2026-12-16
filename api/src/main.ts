@@ -56,7 +56,7 @@ async function bootstrap() {
   // Enable only when running behind a reverse proxy / load balancer (otherwise X-Forwarded-For is spoofable)
   if (config.get('TRUST_PROXY') === 'true') app.set('trust proxy', 1)
   app.use(helmet({ contentSecurityPolicy: isProd ? undefined : false, crossOriginResourcePolicy: { policy: 'cross-origin' } }))
-  app.use(compression())
+  app.use(compression({ threshold: 1024, level: 6 }))
   app.use(cookieParser())
   app.useBodyParser('json', { limit: '2mb' })
 

@@ -309,16 +309,23 @@ export class HrExtensionsService {
 
   async seedPresetHolidays(orgId: string, countryInput: string, yearInput?: number) {
     const presets = getPresetHolidays(countryInput, yearInput)
-    let created = 0
-    for (const h of presets) {
-      await this.prisma.publicHoliday.upsert({
-        where: { orgId_date_name: { orgId, date: h.date, name: h.name } },
-        create: { orgId, name: h.name, date: h.date, country: h.country, isPaid: true },
-        update: {},
+    if (typeof (this.prisma.publicHoliday as any).createMany === 'function') {
+      await this.prisma.publicHoliday.createMany({
+        data: presets.map(h => ({ orgId, name: h.name, date: h.date, country: h.country, isPaid: true })),
+        skipDuplicates: true,
       })
-      created++
+    } else {
+      await Promise.all(
+        presets.map(h =>
+          this.prisma.publicHoliday.upsert({
+            where: { orgId_date_name: { orgId, date: h.date, name: h.name } },
+            create: { orgId, name: h.name, date: h.date, country: h.country, isPaid: true },
+            update: {},
+          }),
+        ),
+      )
     }
-    return { seeded: created, country: presets[0]?.country || 'UAE', year: yearInput || new Date().getUTCFullYear() }
+    return { seeded: presets.length, country: presets[0]?.country || 'UAE', year: yearInput || new Date().getUTCFullYear() }
   }
 
   async deleteHoliday(orgId: string, id: string) {

@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
 import { ArrowRight, MailCheck } from 'lucide-react'
 import { authActions } from '@/store/auth.store'
+import { toast } from '@/store/toast.store'
 import api, { getErrorMessage } from '@/lib/api'
 import AuthShell, { authStyles } from '@/components/AuthShell'
 import { Button, ErrorText, Field } from '@/components/ui'
@@ -50,7 +51,9 @@ export default function Auth() {
     let navigating = false
     try {
       if (mode === 'login') {
-        await authActions.login(email, String(form.get('password') || ''))
+        const session = await authActions.login(email, String(form.get('password') || ''))
+        const firstName = session?.user?.firstName?.trim()
+        toast.success(firstName ? `Welcome back, ${firstName}` : 'Signed in successfully')
         const next = params.get('next')
         navigating = true
         router.replace(next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard')
@@ -67,10 +70,12 @@ export default function Auth() {
           return
         }
         await authActions.register({ email, password, firstName: get('firstName'), lastName: get('lastName'), orgName: get('company') })
+        toast.success('Workspace created — check your email to verify')
         setDone(email)
         return
       }
       await api.post('/auth/forgot-password', { email })
+      toast.info('If that email is registered, a password reset link has been sent')
       setDone(email)
     } catch (err) {
       setError(getErrorMessage(err))

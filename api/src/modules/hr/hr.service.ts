@@ -535,16 +535,20 @@ export class HrService {
       select: { userId: true },
     })
     const empName = `${req.user.firstName} ${req.user.lastName}`.trim()
-    for (const r of reviewers) {
-      await this.notifications.create(
-        orgId,
-        r.userId,
-        'SYSTEM',
-        `Leave request from ${empName}`,
-        `${empName} requested ${days} day(s) of ${dto.type.toLowerCase()} leave (${dto.startDate} to ${dto.endDate}).`,
-        { leaveRequestId: req.id },
-      )
-    }
+    await Promise.all(
+      reviewers.map(r =>
+        this.notifications
+          .create(
+            orgId,
+            r.userId,
+            'SYSTEM',
+            `Leave request from ${empName}`,
+            `${empName} requested ${days} day(s) of ${dto.type.toLowerCase()} leave (${dto.startDate} to ${dto.endDate}).`,
+            { leaveRequestId: req.id },
+          )
+          .catch(() => undefined),
+      ),
+    )
 
     return req
   }
@@ -580,12 +584,17 @@ export class HrService {
     })
 
     if (nextStatus === 'APPROVED') {
-      for (const d of listDateRange(req.startDate, req.endDate)) {
-        await this.prisma.attendanceRecord.upsert({
-          where: { orgId_userId_date: { orgId: req.orgId, userId: req.userId, date: d } },
-          create: { orgId: req.orgId, userId: req.userId, date: d, status: 'ON_LEAVE' },
-          update: { status: 'ON_LEAVE' },
-        })
+      const dates = listDateRange(req.startDate, req.endDate)
+      if (dates.length) {
+        await Promise.all(
+          dates.map(d =>
+            this.prisma.attendanceRecord.upsert({
+              where: { orgId_userId_date: { orgId: req.orgId, userId: req.userId, date: d } },
+              create: { orgId: req.orgId, userId: req.userId, date: d, status: 'ON_LEAVE' },
+              update: { status: 'ON_LEAVE' },
+            }),
+          ),
+        )
       }
     }
 

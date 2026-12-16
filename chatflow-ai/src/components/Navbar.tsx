@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import api from '@/lib/api'
 import { useAuthStore, authActions, hasRole } from '@/store/auth.store'
+import { toast } from '@/store/toast.store'
 import { useNotifications, useMarkAllRead, useMarkNotificationRead } from '@/hooks/useNotifications'
 import { useUpdatePresence, useMembers } from '@/hooks/useOrg'
 import { Avatar, formatPhone, timeAgo } from './ui'
@@ -250,7 +251,11 @@ export default function Navbar({ sidebarWidth, darkMode, onDarkMode, onOpenMenu,
                 {unread > 0 && <span style={{ marginLeft: 8, fontWeight: 400, color: 'var(--text-secondary)' }}>{unread} unread</span>}
               </div>
               {unread > 0 && (
-                <button type="button" onClick={() => markAllRead.mutate()} className="btn btn-ghost btn-sm">
+                <button
+                  type="button"
+                  onClick={() => markAllRead.mutate(undefined, { onSuccess: () => toast.success('All notifications marked as read') })}
+                  className="btn btn-ghost btn-sm"
+                >
                   Mark all read
                 </button>
               )}
@@ -294,7 +299,18 @@ export default function Navbar({ sidebarWidth, darkMode, onDarkMode, onOpenMenu,
             <div className="dropdown-sep" />
             <div className="dropdown-label">Status</div>
             {PRESENCE.map(p => (
-              <button key={p.value} type="button" onClick={() => { updatePresence.mutate(p.value); setProfileOpen(false) }} className="dropdown-item" style={{ fontWeight: myPresence === p.value ? 600 : 400 }}>
+              <button
+                key={p.value}
+                type="button"
+                onClick={() => {
+                  if (myPresence !== p.value) {
+                    updatePresence.mutate(p.value, { onSuccess: () => toast.info(`Status set to ${p.label}`) })
+                  }
+                  setProfileOpen(false)
+                }}
+                className="dropdown-item"
+                style={{ fontWeight: myPresence === p.value ? 600 : 400 }}
+              >
                 <span style={{ width: 8, height: 8, borderRadius: '50%', background: p.color, marginLeft: 3, marginRight: 3 }} /> {p.label}
               </button>
             ))}
@@ -313,7 +329,9 @@ export default function Navbar({ sidebarWidth, darkMode, onDarkMode, onOpenMenu,
             <button
               type="button"
               onClick={async () => {
+                setProfileOpen(false)
                 await authActions.logout()
+                toast.flash('info', 'Signed out safely')
                 window.location.href = '/login'
               }}
               className="dropdown-item dropdown-item-danger"

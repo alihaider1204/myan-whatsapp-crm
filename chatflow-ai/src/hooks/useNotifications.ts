@@ -9,11 +9,14 @@ import { useSocketStore } from '@/store/socket.store'
 export function useNotifications() {
   const qc = useQueryClient()
   const socket = useSocketStore(s => s.socket)
+  const connected = useSocketStore(s => s.connected)
 
   const query = useQuery({
     queryKey: ['notifications'],
     queryFn: () => api.get<NotificationPage>('/notifications', { params: { limit: 30 } }).then(r => r.data),
-    refetchInterval: 120_000,
+    staleTime: 60_000,
+    refetchInterval: connected ? false : 180_000,
+    refetchIntervalInBackground: false,
     meta: { silent: true },
   })
 

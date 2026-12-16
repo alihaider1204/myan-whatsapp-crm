@@ -239,18 +239,20 @@ export class PlatformPowerService {
     })
 
     const authorName = `${comment.author.firstName || ''} ${comment.author.lastName || ''}`.trim() || comment.author.email
-    for (const targetUid of parsed.mentionedUserIds) {
-      await this.notifications
-        .create(
-          orgId,
-          targetUid,
-          'SYSTEM',
-          `${authorName} mentioned you on ${entityType.replace(/_/g, ' ')}`,
-          text.slice(0, 240),
-          { entityType, entityId, commentId: comment.id },
-        )
-        .catch(() => undefined)
-    }
+    await Promise.all(
+      parsed.mentionedUserIds.map(targetUid =>
+        this.notifications
+          .create(
+            orgId,
+            targetUid,
+            'SYSTEM',
+            `${authorName} mentioned you on ${entityType.replace(/_/g, ' ')}`,
+            text.slice(0, 240),
+            { entityType, entityId, commentId: comment.id },
+          )
+          .catch(() => undefined),
+      ),
+    )
 
     return { ...comment, matchedLabels: parsed.matchedLabels }
   }
@@ -544,12 +546,8 @@ export class PlatformPowerService {
   }
 
   async seedMachineryCustomFieldPresets(orgId: string) {
-    let seeded = 0
-    for (const p of MACHINERY_CUSTOM_FIELD_PRESETS) {
-      await this.createCustomField(orgId, { ...p, options: [...p.options] })
-      seeded++
-    }
-    return { seeded }
+    await Promise.all(MACHINERY_CUSTOM_FIELD_PRESETS.map(p => this.createCustomField(orgId, { ...p, options: [...p.options] })))
+    return { seeded: MACHINERY_CUSTOM_FIELD_PRESETS.length }
   }
 
   async deleteCustomField(orgId: string, id: string) {

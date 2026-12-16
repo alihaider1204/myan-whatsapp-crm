@@ -561,15 +561,19 @@ export class PdcCreditNotesService {
         select: { userId: true },
       })
       const cust = updated.contact?.company || updated.contact?.name || updated.drawerName || 'Customer'
-      for (const r of reviewers) {
-        await this.notifications.create(
-          orgId,
-          r.userId,
-          'SYSTEM',
-          `Cheque Bounced: #${updated.chequeNumber}`,
-          `${cust} — ${updated.currency} ${updated.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} (${updated.bankName}). Reason: ${updated.bounceReason || 'Returned unpaid'}.`,
-        ).catch(() => undefined)
-      }
+      await Promise.all(
+        reviewers.map(r =>
+          this.notifications
+            .create(
+              orgId,
+              r.userId,
+              'SYSTEM',
+              `Cheque Bounced: #${updated.chequeNumber}`,
+              `${cust} — ${updated.currency} ${updated.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} (${updated.bankName}). Reason: ${updated.bounceReason || 'Returned unpaid'}.`,
+            )
+            .catch(() => undefined),
+        ),
+      )
     }
 
     return updated
@@ -628,24 +632,41 @@ export class PdcCreditNotesService {
     }
 
     let alertsSent = 0
+    const notifJobs: Promise<unknown>[] = []
     for (const chq of dueCheques) {
       const targets = reviewersByOrg.get(chq.orgId) || []
       const cust = chq.contact?.company || chq.contact?.name || chq.drawerName || 'Customer'
       const dueStr = chq.maturityDate.toISOString().slice(0, 10)
       for (const uid of targets) {
-        await this.notifications.create(
-          chq.orgId,
-          uid,
-          'SYSTEM',
-          `PDC Deposit Reminder: #${chq.chequeNumber}`,
-          `${cust} — ${chq.currency} ${chq.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} (${chq.bankName}) matures on ${dueStr}.`,
-        ).catch(() => undefined)
         alertsSent++
+        notifJobs.push(
+          this.notifications.create(
+            chq.orgId,
+            uid,
+            'SYSTEM',
+            `PDC Deposit Reminder: #${chq.chequeNumber}`,
+            `${cust} — ${chq.currency} ${chq.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} (${chq.bankName}) matures on ${dueStr}.`,
+          ).catch(() => undefined),
+        )
       }
-      await this.prisma.postDatedCheque.update({
-        where: { id: chq.id },
-        data: { reminderSentAt: new Date() },
+    }
+    if (notifJobs.length) await Promise.all(notifJobs)
+
+    const now = new Date()
+    if (typeof (this.prisma.postDatedCheque as any).updateMany === 'function') {
+      await (this.prisma.postDatedCheque as any).updateMany({
+        where: { id: { in: dueCheques.map(c => c.id) } },
+        data: { reminderSentAt: now },
       })
+    } else {
+      await Promise.all(
+        dueCheques.map(chq =>
+          this.prisma.postDatedCheque.update({
+            where: { id: chq.id },
+            data: { reminderSentAt: now },
+          }),
+        ),
+      )
     }
 
     return { chequesFlagged: dueCheques.length, alertsSent }

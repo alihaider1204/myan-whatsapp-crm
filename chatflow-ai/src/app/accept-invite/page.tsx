@@ -8,6 +8,7 @@ import AuthShell, { authStyles } from '@/components/AuthShell'
 import { Button, ErrorText, Field, Loading } from '@/components/ui'
 import api, { getErrorMessage } from '@/lib/api'
 import { authActions } from '@/store/auth.store'
+import { toast } from '@/store/toast.store'
 
 function AcceptInvite() {
   const token = useSearchParams().get('token') || ''
@@ -51,6 +52,7 @@ function AcceptInvite() {
         firstName: String(form.get('firstName') || '').trim() || undefined,
         lastName: String(form.get('lastName') || '').trim() || undefined,
       })
+      toast.flash('success', data?.orgName ? `Welcome to ${data.orgName}` : 'Invitation accepted')
       window.location.href = '/dashboard'
     } catch (err) {
       setError(getErrorMessage(err))

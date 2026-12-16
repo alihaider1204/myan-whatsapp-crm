@@ -101,7 +101,9 @@ export default function Sidebar({ collapsed, onCollapse, mobileOpen, onMobileClo
     if (orgId === user?.orgId || switchingOrg) return
     setSwitchingOrg(true)
     try {
+      const targetName = orgs.find(o => o.id === orgId)?.name
       await authActions.switchOrg(orgId)
+      toast.flash('success', targetName ? `Switched workspace to ${targetName}` : 'Workspace switched')
       window.location.assign(pathname || '/dashboard')
     } catch (err) {
       setSwitchingOrg(false)
@@ -113,6 +115,7 @@ export default function Sidebar({ collapsed, onCollapse, mobileOpen, onMobileClo
     if (loggingOut) return
     setLoggingOut(true)
     await authActions.logout()
+    toast.flash('info', 'Signed out safely')
     window.location.replace('/login')
   }
 

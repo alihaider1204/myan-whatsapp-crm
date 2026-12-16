@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service'
 import { ConfigService } from '@nestjs/config'
 import Stripe from 'stripe'
 import { PLANS, planFromPriceId } from './plans'
+import { invalidateSubscriptionCache } from '../../common/guards/subscription.guard'
 
 const STRIPE_STATUS_MAP: Record<string, SubscriptionStatus> = {
   trialing: 'TRIALING',
@@ -217,6 +218,7 @@ export class BillingService {
         ...(limits.aiEnabled ? {} : { aiEnabled: false }),
       },
     })
+    invalidateSubscriptionCache(dbSub.orgId)
   }
 
   private async recordInvoice(inv: Stripe.Invoice, db: Prisma.TransactionClient = this.prisma) {

@@ -4,13 +4,18 @@ import { useMutation } from '@tanstack/react-query'
 import { useRouter } from 'next/navigation'
 import api from '@/lib/api'
 import { authActions } from '@/store/auth.store'
+import { toast } from '@/store/toast.store'
 
 export function useLogin() {
   const router = useRouter()
   return useMutation({
     meta: { silent: true },
     mutationFn: ({ email, password }: { email: string; password: string }) => authActions.login(email, password),
-    onSuccess: () => router.push('/dashboard'),
+    onSuccess: data => {
+      const first = data?.user?.firstName?.trim()
+      toast.success(first ? `Welcome back, ${first}` : 'Signed in successfully')
+      router.push('/dashboard')
+    },
   })
 }
 
@@ -22,6 +27,7 @@ export function useLogout() {
   return useMutation({
     mutationFn: authActions.logout,
     onSettled: () => {
+      toast.flash('info', 'Signed out safely')
       window.location.href = '/login'
     },
   })

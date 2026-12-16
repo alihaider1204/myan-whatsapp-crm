@@ -5,6 +5,14 @@ import { hasSubscriptionAccess } from '../utils/subscription.util'
 import { isReadOnlyWorkflowRequest } from '../utils/workflow-preview.util'
 
 const EXEMPT_PREFIXES = ['/api/v1/auth', '/api/v1/billing', '/api/v1/users/me', '/api/v1/webhooks', '/api/v1/health', '/api/v1/notifications', '/api/v1/orgs/me/presence']
+const SUB_CACHE_TTL_MS = 30_000
+const SUB_CACHE_MAX = 500
+const subCache = new Map<string, { ok: boolean; expiresAt: number }>()
+
+export function invalidateSubscriptionCache(orgId?: string) {
+  if (!orgId) subCache.clear()
+  else subCache.delete(orgId)
+}
 
 /**
  * When Stripe billing is enabled, blocks write actions for organisations whose trial has ended
@@ -25,8 +33,20 @@ export class SubscriptionGuard implements CanActivate {
     if (isReadOnlyWorkflowRequest(req.method, path)) return true
     if (EXEMPT_PREFIXES.some(p => path.startsWith(p))) return true
 
-    const sub = await this.prisma.subscription.findUnique({ where: { orgId } })
-    const ok = this.isActive(sub)
+    const now = Date.now()
+    const cached = subCache.get(orgId)
+    let ok: boolean
+    if (cached && cached.expiresAt > now) {
+      ok = cached.ok
+    } else {
+      const sub = await this.prisma.subscription.findUnique({ where: { orgId } })
+      ok = this.isActive(sub)
+      if (subCache.size >= SUB_CACHE_MAX) {
+        const oldest = subCache.keys().next().value
+        if (oldest) subCache.delete(oldest)
+      }
+      subCache.set(orgId, { ok, expiresAt: now + SUB_CACHE_TTL_MS })
+    }
     if (!ok) {
       throw new HttpException(
         'Your trial has ended or your subscription is inactive. Please choose a plan in Billing to continue.',

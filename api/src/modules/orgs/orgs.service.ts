@@ -6,6 +6,7 @@ import { PrismaService } from '../../prisma/prisma.service'
 import { EmailService } from '../email/email.service'
 import { ChatGateway } from '../../gateway/chat.gateway'
 import { ROLE_HIERARCHY } from '../../common/guards/roles.guard'
+import { invalidateMembershipCache } from '../auth/strategies/jwt.strategy'
 import { hashToken, randomToken } from '../../common/utils/crypto.util'
 import { assertSafeUrl } from '../../common/utils/safe-url.util'
 import { optionalString, optionalBoolean } from '../../common/utils/pick.util'
@@ -300,6 +301,7 @@ export class OrgsService {
 
     this.gateway?.emitToUser(membership.userId, 'session:revoked', { orgId })
     this.gateway?.disconnectUser(membership.userId, orgId).catch(() => undefined)
+    invalidateMembershipCache(membership.userId, orgId)
     return { message: 'Member removed' }
   }
 
@@ -314,6 +316,7 @@ export class OrgsService {
     }
     this.assertCanGrant(requester.role, role)
     const { inviteToken, ...updated } = await this.prisma.membership.update({ where: { id: memberId }, data: { role } })
+    invalidateMembershipCache(membership.userId, orgId)
     return updated
   }
 
@@ -431,6 +434,8 @@ export class OrgsService {
       this.prisma.membership.update({ where: { id: target.id }, data: { role: 'OWNER' } }),
       this.prisma.membership.updateMany({ where: { orgId, userId: requester.id }, data: { role: 'ADMIN' } }),
     ])
+    invalidateMembershipCache(target.userId, orgId)
+    invalidateMembershipCache(requester.id, orgId)
     return { message: 'Ownership transferred' }
   }
 

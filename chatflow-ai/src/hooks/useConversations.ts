@@ -27,8 +27,8 @@ export function useUnreadCount() {
   return useQuery({
     queryKey: ['conversations', 'unread-count'],
     queryFn: () => api.get<ConversationPage>('/conversations', { params: { limit: 1 } }).then(r => r.data.unreadTotal),
-    staleTime: 30_000,
-    refetchInterval: connected ? false : 60_000,
+    staleTime: 60_000,
+    refetchInterval: connected ? false : 120_000,
     refetchIntervalInBackground: false,
     meta: { silent: true },
   })

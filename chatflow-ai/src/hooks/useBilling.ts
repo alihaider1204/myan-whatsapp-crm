@@ -5,7 +5,12 @@ import api from '@/lib/api'
 import type { Plan, SubscriptionInfo } from '@/types/api'
 
 export function useSubscription() {
-  return useQuery({ queryKey: ['subscription'], queryFn: () => api.get<SubscriptionInfo>('/billing/subscription').then(r => r.data) })
+  return useQuery({
+    queryKey: ['subscription'],
+    queryFn: () => api.get<SubscriptionInfo>('/billing/subscription').then(r => r.data),
+    staleTime: 5 * 60_000,
+    meta: { silent: true },
+  })
 }
 
 export function usePlans() {

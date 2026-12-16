@@ -79,6 +79,7 @@ export default function Dashboard() {
   const { data: exec } = useQuery({
     queryKey: ['executive-summary', execScope],
     queryFn: () => api.get<ExecutiveSummary>('/analytics/executive-summary', { params: { scope: execScope } }).then(r => r.data),
+    staleTime: 2 * 60_000,
   })
   const recent = useConversations({})
   const recentConvos = (recent.data?.pages?.[0]?.data ?? []).slice(0, 6)

@@ -66,6 +66,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         const current = useAuthStore.getState().user
         if (!nextState?.isAuthenticated || !nextState?.user) {
           useAuthStore.getState().clearAuth()
+          toast.flash('info', 'Signed out in another tab')
           window.location.replace('/login')
           return
         }
@@ -90,7 +91,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const updateUser = useAuthStore(s => s.updateUser)
 
   // Keep role / verification status in sync with the server (e.g. after a role change)
-  const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get<AuthUser>('/auth/me').then(r => r.data), enabled: hasCookie, staleTime: 60_000, meta: { silent: true } })
+  const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get<AuthUser>('/auth/me').then(r => r.data), enabled: hasCookie, staleTime: 5 * 60_000, meta: { silent: true } })
   useEffect(() => {
     if (me) updateUser({ role: me.role, emailVerified: me.emailVerified, firstName: me.firstName, lastName: me.lastName, avatarUrl: me.avatarUrl })
   }, [me, updateUser])

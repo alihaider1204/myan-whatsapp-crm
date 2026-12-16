@@ -26,14 +26,14 @@ export const queryClient = new QueryClient({
   }),
   defaultOptions: {
     queries: {
-      staleTime: 45 * 1000,
-      gcTime: 10 * 60 * 1000,
+      staleTime: 60 * 1000,
+      gcTime: 15 * 60 * 1000,
       refetchOnWindowFocus: false,
-      refetchOnReconnect: true,
+      refetchOnReconnect: false,
       retry: (count, error) => {
         const status = httpStatus(error)
         if (status && status >= 400 && status < 500) return false
-        return count < 2
+        return count < 1
       },
     },
   },

@@ -9,6 +9,7 @@ import { Spinner } from '@/components/ui'
 import { useVerifyEmail } from '@/hooks/useAuth'
 import { getErrorMessage } from '@/lib/api'
 import { useAuthStore } from '@/store/auth.store'
+import { toast } from '@/store/toast.store'
 
 function VerifyEmail() {
   const token = useSearchParams().get('token') || ''
@@ -26,6 +27,7 @@ function VerifyEmail() {
       onSuccess: () => {
         setState('ok')
         updateUser({ emailVerified: true })
+        toast.success('Email verified successfully')
       },
       onError: err => {
         setState('error')

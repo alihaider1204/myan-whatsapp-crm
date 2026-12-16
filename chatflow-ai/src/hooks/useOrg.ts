@@ -5,7 +5,11 @@ import api from '@/lib/api'
 import type { ApiKey, AuditLog, Label, Member, MetaPage, Organization, Paginated, Presence, Role, WhatsappAccount, WhatsappSetupInfo } from '@/types/api'
 
 export function useOrg() {
-  return useQuery({ queryKey: ['org'], queryFn: () => api.get<Organization>('/orgs/me').then(r => r.data) })
+  return useQuery({
+    queryKey: ['org'],
+    queryFn: () => api.get<Organization>('/orgs/me').then(r => r.data),
+    staleTime: 3 * 60_000,
+  })
 }
 
 export type OrgInput = {
@@ -38,7 +42,11 @@ export function useUpdateOrg() {
 }
 
 export function useMembers() {
-  return useQuery({ queryKey: ['members'], queryFn: () => api.get<Member[]>('/orgs/me/members').then(r => r.data) })
+  return useQuery({
+    queryKey: ['members'],
+    queryFn: () => api.get<Member[]>('/orgs/me/members').then(r => r.data),
+    staleTime: 2 * 60_000,
+  })
 }
 
 function useMembersMutation<T, R>(fn: (v: T) => Promise<R>) {
@@ -122,7 +130,11 @@ export function useDeleteApiKey() {
 }
 
 export function useLabels() {
-  return useQuery({ queryKey: ['labels'], queryFn: () => api.get<Label[]>('/labels').then(r => r.data) })
+  return useQuery({
+    queryKey: ['labels'],
+    queryFn: () => api.get<Label[]>('/labels').then(r => r.data),
+    staleTime: 3 * 60_000,
+  })
 }
 
 export function useCreateLabel() {
@@ -144,7 +156,11 @@ export function useDeleteLabel() {
 // ── Channels ─────────────────────────────────
 
 export function useWhatsappAccounts() {
-  return useQuery({ queryKey: ['whatsapp-accounts'], queryFn: () => api.get<WhatsappAccount[]>('/whatsapp/accounts').then(r => r.data) })
+  return useQuery({
+    queryKey: ['whatsapp-accounts'],
+    queryFn: () => api.get<WhatsappAccount[]>('/whatsapp/accounts').then(r => r.data),
+    staleTime: 2 * 60_000,
+  })
 }
 
 export function useWhatsappSetupInfo(enabled = true) {

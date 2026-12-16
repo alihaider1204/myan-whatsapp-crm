@@ -7,6 +7,7 @@ import { ConfigService } from '@nestjs/config'
 import { Membership, Organization, User } from '@prisma/client'
 import { PrismaService } from '../../prisma/prisma.service'
 import { EmailService } from '../email/email.service'
+import { invalidateMembershipCache } from './strategies/jwt.strategy'
 import * as bcrypt from 'bcryptjs'
 import { randomBytes, randomUUID } from 'crypto'
 import { hashToken, randomToken } from '../../common/utils/crypto.util'
@@ -154,6 +155,7 @@ export class AuthService {
       })
     }
     await this.prisma.membership.updateMany({ where: { userId, orgId }, data: { presence: 'OFFLINE' } })
+    invalidateMembershipCache(userId, orgId)
     return { message: 'Logged out successfully' }
   }
 
@@ -167,6 +169,7 @@ export class AuthService {
       where: { id: user.id },
       data: { emailVerified: true, verifyToken: null, verifyTokenExpiry: null },
     })
+    invalidateMembershipCache(user.id)
     return { message: 'Email verified successfully' }
   }
 

@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common'
 import { PrismaService } from '../../prisma/prisma.service'
 import { CommercialInvoicePdfService } from './commercial-invoice-pdf.service'
+import { evaluateCreditLimit } from './finance-ledger.util'
 
 export const INVOICE_TYPES = ['PROFORMA', 'TAX_INVOICE'] as const
 export const INVOICE_STATUSES = ['UNPAID', 'PARTIAL', 'PAID', 'VOID'] as const
@@ -156,7 +157,34 @@ export class CommercialInvoicesService {
     return map
   }
 
-  async convertFromQuotation(orgId: string, quotationId: string, body: any, userId: string) {
+  private async assertCreditLimit(
+    orgId: string,
+    contactId: string | null | undefined,
+    newInvoiceTotal: number,
+    userRole?: string,
+    overrideRequested = false,
+  ) {
+    if (!contactId || newInvoiceTotal <= 0) return
+    const [contact, agg] = await Promise.all([
+      this.prisma.contact.findFirst({ where: { id: contactId, orgId }, select: { creditLimit: true, company: true, name: true } }),
+      this.prisma.commercialInvoice.aggregate({
+        where: { orgId, contactId, status: { not: 'VOID' } },
+        _sum: { balanceDue: true },
+      }),
+    ])
+    const limit = Number((contact as any)?.creditLimit || 0)
+    if (limit <= 0) return
+    const currentBalance = Number(agg?._sum?.balanceDue || 0)
+    const check = evaluateCreditLimit(limit, currentBalance, newInvoiceTotal, userRole === 'OWNER', Boolean(overrideRequested))
+    if (!check.allowed) {
+      const custName = contact?.company || contact?.name || 'Customer'
+      throw new BadRequestException(
+        `${custName} exceeds credit limit (${limit.toLocaleString('en-US', { minimumFractionDigits: 2 })}). Projected AR balance: ${check.projectedBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })}. CEO override is required.`,
+      )
+    }
+  }
+
+  async convertFromQuotation(orgId: string, quotationId: string, body: any, userId: string, userRole?: string) {
     const quote = await this.prisma.quotation.findFirst({
       where: { id: quotationId, orgId },
       include: { contact: true },
@@ -168,6 +196,9 @@ export class CommercialInvoicesService {
 
     const rawType = String(body?.type || 'TAX_INVOICE').toUpperCase()
     const type: 'PROFORMA' | 'TAX_INVOICE' = rawType === 'PROFORMA' ? 'PROFORMA' : 'TAX_INVOICE'
+    if (type === 'TAX_INVOICE') {
+      await this.assertCreditLimit(orgId, quote.contactId, Number(quote.total || 0), userRole, Boolean(body?.overrideCreditLimit))
+    }
     const invoiceNumber = await this.nextNumber(orgId, type)
 
     const rawItems = Array.isArray(quote.items) ? (quote.items as any[]) : []
@@ -231,7 +262,7 @@ export class CommercialInvoicesService {
     return created
   }
 
-  async createDirect(orgId: string, body: any, userId: string) {
+  async createDirect(orgId: string, body: any, userId: string, userRole?: string) {
     const rawType = String(body?.type || 'TAX_INVOICE').toUpperCase()
     const type: 'PROFORMA' | 'TAX_INVOICE' = rawType === 'PROFORMA' ? 'PROFORMA' : 'TAX_INVOICE'
     const calc = computeInvoiceTotals(body?.items, body?.discountAmount)
@@ -242,6 +273,9 @@ export class CommercialInvoicesService {
     if (body?.contactId) {
       const c = await this.prisma.contact.findFirst({ where: { id: body.contactId, orgId }, select: { id: true } })
       if (!c) throw new BadRequestException('Selected contact does not belong to this company')
+      if (type === 'TAX_INVOICE') {
+        await this.assertCreditLimit(orgId, body.contactId, calc.total, userRole, Boolean(body?.overrideCreditLimit))
+      }
     }
 
     return this.prisma.commercialInvoice.create({
@@ -316,8 +350,9 @@ export class CommercialInvoicesService {
         _sum: { amount: true },
       })
       const amountPaid = Number((agg._sum.amount || 0).toFixed(2))
-      const balanceDue = Number(Math.max(0, Number(inv.total) - amountPaid).toFixed(2))
-      const status = computeInvoiceStatus(inv.total, amountPaid, inv.status)
+      const credited = Number((inv as any).creditedAmount || 0)
+      const balanceDue = Number(Math.max(0, Number(inv.total) - amountPaid - credited).toFixed(2))
+      const status = computeInvoiceStatus(inv.total, amountPaid + credited, inv.status)
 
       return tx.commercialInvoice.update({
         where: { id: inv.id },
@@ -339,8 +374,9 @@ export class CommercialInvoicesService {
         _sum: { amount: true },
       })
       const amountPaid = Number((agg._sum.amount || 0).toFixed(2))
-      const balanceDue = Number(Math.max(0, Number(inv.total) - amountPaid).toFixed(2))
-      const status = computeInvoiceStatus(inv.total, amountPaid, inv.status)
+      const credited = Number((inv as any).creditedAmount || 0)
+      const balanceDue = Number(Math.max(0, Number(inv.total) - amountPaid - credited).toFixed(2))
+      const status = computeInvoiceStatus(inv.total, amountPaid + credited, inv.status)
 
       return tx.commercialInvoice.update({
         where: { id: inv.id },
@@ -355,6 +391,9 @@ export class CommercialInvoicesService {
     if (!inv) throw new NotFoundException('Invoice not found')
     if (Number(inv.amountPaid) > 0) {
       throw new BadRequestException('Remove recorded payments before voiding this invoice')
+    }
+    if (Number((inv as any).creditedAmount || 0) > 0) {
+      throw new BadRequestException('Void issued credit notes before voiding this invoice')
     }
     return this.prisma.commercialInvoice.update({
       where: { id: inv.id },

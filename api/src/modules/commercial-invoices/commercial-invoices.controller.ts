@@ -1,16 +1,20 @@
-import { Controller, Get, Post, Patch, Delete, Param, Query, Body, Res } from '@nestjs/common'
+import { Controller, Get, Post, Patch, Delete, Param, Query, Body, Res, ParseUUIDPipe } from '@nestjs/common'
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger'
 import { Response } from 'express'
 import { OrgId } from '../../common/decorators/org-id.decorator'
 import { CurrentUser } from '../../common/decorators/current-user.decorator'
 import { Roles } from '../../common/decorators/roles.decorator'
 import { CommercialInvoicesService } from './commercial-invoices.service'
+import { PdcCreditNotesService } from './pdc-credit-notes.service'
 
 @ApiTags('Commercial Invoices & AR')
 @ApiBearerAuth()
 @Controller('commercial-invoices')
 export class CommercialInvoicesController {
-  constructor(private svc: CommercialInvoicesService) {}
+  constructor(
+    private svc: CommercialInvoicesService,
+    private finance: PdcCreditNotesService,
+  ) {}
 
   @Get()
   list(@OrgId() orgId: string, @Query() query: any) {
@@ -22,6 +26,134 @@ export class CommercialInvoicesController {
     return this.svc.getPartyBalances(orgId)
   }
 
+  // ── Customer Statement of Account (SOA) & Credit Limits ───────────────────
+
+  @Get('soa/:contactId')
+  getStatement(
+    @OrgId() orgId: string,
+    @Param('contactId', ParseUUIDPipe) contactId: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.finance.getStatement(orgId, contactId, { from, to })
+  }
+
+  @Get('soa/:contactId/pdf')
+  async downloadSoaPdf(
+    @OrgId() orgId: string,
+    @Param('contactId', ParseUUIDPipe) contactId: string,
+    @Query('from') from: string | undefined,
+    @Query('to') to: string | undefined,
+    @Query('lang') lang: string | undefined,
+    @Res() res: Response,
+  ) {
+    const language = lang?.toLowerCase() === 'en_ar' ? 'EN_AR' : 'EN'
+    const { buffer, fileName } = await this.finance.renderSoaPdf(orgId, contactId, { from, to, lang: language })
+    res.setHeader('Content-Type', 'application/pdf')
+    res.setHeader('Content-Disposition', `inline; filename="${fileName}"`)
+    res.setHeader('Cache-Control', 'no-store')
+    res.send(buffer)
+  }
+
+  @Post('soa/:contactId/send')
+  sendSoa(
+    @OrgId() orgId: string,
+    @Param('contactId', ParseUUIDPipe) contactId: string,
+    @Body() body: any,
+  ) {
+    return this.finance.sendSoa(orgId, contactId, body)
+  }
+
+  @Patch('credit-limit/:contactId')
+  @Roles('ADMIN')
+  updateCreditLimit(
+    @OrgId() orgId: string,
+    @Param('contactId', ParseUUIDPipe) contactId: string,
+    @Body() body: { creditLimit: number },
+  ) {
+    return this.finance.updateCreditLimit(orgId, contactId, body?.creditLimit)
+  }
+
+  // ── UAE FTA Tax Credit Notes ──────────────────────────────────────────────
+
+  @Get('credit-notes')
+  listCreditNotes(
+    @OrgId() orgId: string,
+    @Query('contactId') contactId?: string,
+    @Query('invoiceId') invoiceId?: string,
+  ) {
+    return this.finance.listCreditNotes(orgId, { contactId, invoiceId })
+  }
+
+  @Post('credit-notes')
+  @Roles('MANAGER')
+  createCreditNote(@OrgId() orgId: string, @CurrentUser() user: any, @Body() body: any) {
+    return this.finance.createCreditNote(orgId, user.id, body)
+  }
+
+  @Patch('credit-notes/:id/void')
+  @Roles('ADMIN')
+  voidCreditNote(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.finance.voidCreditNote(orgId, id)
+  }
+
+  @Get('credit-notes/:id/pdf')
+  async downloadCreditNotePdf(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('lang') lang: string | undefined,
+    @Res() res: Response,
+  ) {
+    const language = lang?.toLowerCase() === 'en_ar' ? 'EN_AR' : 'EN'
+    const { buffer, fileName } = await this.finance.renderCreditNotePdf(orgId, id, language)
+    res.setHeader('Content-Type', 'application/pdf')
+    res.setHeader('Content-Disposition', `inline; filename="${fileName}"`)
+    res.setHeader('Cache-Control', 'no-store')
+    res.send(buffer)
+  }
+
+  // ── Post-Dated Cheque (PDC) Vault & Alerts ────────────────────────────────
+
+  @Get('pdc')
+  listPdcs(
+    @OrgId() orgId: string,
+    @Query('status') status?: string,
+    @Query('contactId') contactId?: string,
+  ) {
+    return this.finance.listPdcs(orgId, { status, contactId })
+  }
+
+  @Post('pdc')
+  @Roles('MANAGER')
+  createPdc(@OrgId() orgId: string, @CurrentUser() user: any, @Body() body: any) {
+    return this.finance.createPdc(orgId, user.id, body)
+  }
+
+  @Patch('pdc/:id/status')
+  @Roles('MANAGER')
+  updatePdcStatus(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: any,
+    @Body() body: any,
+  ) {
+    return this.finance.updatePdcStatus(orgId, id, user.id, body)
+  }
+
+  @Delete('pdc/:id')
+  @Roles('ADMIN')
+  deletePdc(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.finance.deletePdc(orgId, id)
+  }
+
+  @Post('pdc/run-reminders')
+  @Roles('MANAGER')
+  runPdcReminders(@OrgId() orgId: string) {
+    return this.finance.runMaturityReminders(orgId)
+  }
+
+  // ── Commercial Invoices CRUD & Payments ───────────────────────────────────
+
   @Post('from-quotation/:quotationId')
   convertFromQuotation(
     @OrgId() orgId: string,
@@ -29,12 +161,12 @@ export class CommercialInvoicesController {
     @Body() body: any,
     @CurrentUser() user: any,
   ) {
-    return this.svc.convertFromQuotation(orgId, quotationId, body, user.id)
+    return this.svc.convertFromQuotation(orgId, quotationId, body, user.id, user?.role)
   }
 
   @Post()
   create(@OrgId() orgId: string, @Body() body: any, @CurrentUser() user: any) {
-    return this.svc.createDirect(orgId, body, user.id)
+    return this.svc.createDirect(orgId, body, user.id, user?.role)
   }
 
   @Post(':id/payments')

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileText, Plus, PlusCircle, ChevronDown, Search, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X, Images, Upload, UserPlus, FileSpreadsheet, Receipt, Link2, BellRing, PenTool, Building2, Languages } from 'lucide-react'
+import { FileText, Plus, PlusCircle, ChevronDown, Search, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X, Images, Upload, UserPlus, FileSpreadsheet, Receipt, Link2, BellRing, PenTool, Building2, Languages, Landmark } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import { useContacts, useCreateContact } from '@/hooks/useContacts'
 import { useOrg } from '@/hooks/useOrg'
@@ -19,6 +19,10 @@ const CommercialInvoicesTab = dynamic(() => import('@/components/CommercialInvoi
 const WarehouseInventoryPanel = dynamic(
   () => import('@/components/WarehouseInventoryPanel').then(m => ({ default: m.WarehouseInventoryPanel })),
   { loading: () => <Loading label="Loading warehouse stock…" /> },
+)
+const FinanceArToolsPanel = dynamic(
+  () => import('@/components/FinanceArToolsPanel').then(m => ({ default: m.FinanceArToolsPanel })),
+  { loading: () => <Loading label="Loading SOA, PDC & Credit Notes…" /> },
 )
 
 const STATUS_COLORS: Record<string, string> = {
@@ -157,23 +161,25 @@ export default function Quotations() {
   const canViewCost = org?.currentPermissions?.canViewCostPrice ?? isAdmin
   const canViewMargin = org?.currentPermissions?.canViewProfitMargin ?? isAdmin
   const urlTab = searchParams.get('tab')
-  const [tab, setTab] = useState<'quotes' | 'invoices' | 'inventory' | 'approvals' | 'products' | 'pages' | 'template'>(() =>
+  const [tab, setTab] = useState<'quotes' | 'invoices' | 'finance' | 'inventory' | 'approvals' | 'products' | 'pages' | 'template'>(() =>
     urlTab === 'invoices'
       ? 'invoices'
-      : urlTab === 'inventory'
-        ? 'inventory'
-        : urlTab === 'products'
-          ? 'products'
-          : urlTab === 'pages'
-            ? 'pages'
-            : 'quotes',
+      : urlTab === 'finance'
+        ? 'finance'
+        : urlTab === 'inventory'
+          ? 'inventory'
+          : urlTab === 'products'
+            ? 'products'
+            : urlTab === 'pages'
+              ? 'pages'
+              : 'quotes',
   )
 
   return (
     <div className="page">
       <PageHeader
         title="Quotations & Billing"
-        subtitle={`Manage quotations, invoices, delivery notes, and warehouse stock in ${currency}.`}
+        subtitle={`Manage quotations, invoices, statements, PDC cheques, credit notes, and warehouse stock in ${currency}.`}
       />
       <div className="tabs-line" role="tablist" style={{ marginBottom: 18, overflowX: 'auto' }}>
         <button type="button" role="tab" aria-selected={tab === 'quotes'} className={`tab-line${tab === 'quotes' ? ' active' : ''}`} onClick={() => setTab('quotes')}>
@@ -181,6 +187,9 @@ export default function Quotations() {
         </button>
         <button type="button" role="tab" aria-selected={tab === 'invoices'} className={`tab-line${tab === 'invoices' ? ' active' : ''}`} onClick={() => setTab('invoices')}>
           <Receipt size={14} /> Invoices &amp; AR
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'finance'} className={`tab-line${tab === 'finance' ? ' active' : ''}`} onClick={() => setTab('finance')}>
+          <Landmark size={14} /> SOA, PDC &amp; Credits
         </button>
         <button type="button" role="tab" aria-selected={tab === 'inventory'} className={`tab-line${tab === 'inventory' ? ' active' : ''}`} onClick={() => setTab('inventory')}>
           <Building2 size={14} /> Warehouses &amp; Stock
@@ -215,6 +224,7 @@ export default function Quotations() {
         />
       )}
       {tab === 'invoices' && <CommercialInvoicesTab currency={currency} />}
+      {tab === 'finance' && <FinanceArToolsPanel currency={currency} />}
       {tab === 'inventory' && <WarehouseInventoryPanel />}
       {tab === 'approvals' && isOwner && <ApprovalsTab isOwner={isOwner} />}
       {tab === 'products' && (

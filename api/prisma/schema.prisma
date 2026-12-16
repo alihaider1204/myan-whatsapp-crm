@@ -264,6 +264,8 @@ model Organization {
   stockMovements    StockMovement[]
   commissionRules   CommissionRule[]
   commissionPayouts CommissionPayout[]
+  creditNotes       CreditNote[]
+  postDatedCheques  PostDatedCheque[]
 
   @@map("organizations")
 }
@@ -409,6 +411,7 @@ model Contact {
   customerType     String   @default("COMPANY") @map("customer_type")
   customerCategory String?  @map("customer_category")
   creditTerms      String?  @map("credit_terms")
+  creditLimit      Float    @default(0) @map("credit_limit")
   paymentTerms     String?  @map("payment_terms")
   tags             String[] @default([])
   notes          String?
@@ -431,6 +434,8 @@ model Contact {
   installedAssets InstalledAsset[]
   amcContracts AmcContract[]
   serviceTickets ServiceTicket[]
+  creditNotes  CreditNote[]
+  postDatedCheques PostDatedCheque[]
 
   @@unique([orgId, phone])
   @@index([orgId, createdAt])
@@ -1848,6 +1853,7 @@ model CommercialInvoice {
   vatAmount       Float    @default(0) @map("vat_amount")
   total           Float    @default(0)
   amountPaid      Float    @default(0) @map("amount_paid")
+  creditedAmount  Float    @default(0) @map("credited_amount")
   balanceDue      Float    @default(0) @map("balance_due")
   issueDate       DateTime @default(now()) @map("issue_date")
   dueDate         DateTime? @map("due_date")
@@ -1869,6 +1875,8 @@ model CommercialInvoice {
   quotation       Quotation?       @relation(fields: [quotationId], references: [id], onDelete: SetNull)
   contact         Contact?         @relation(fields: [contactId], references: [id], onDelete: SetNull)
   payments        InvoicePayment[]
+  creditNotes     CreditNote[]
+  postDatedCheques PostDatedCheque[]
 
   @@unique([orgId, invoiceNumber])
   @@index([orgId, status, createdAt])
@@ -2171,4 +2179,67 @@ model CommissionPayout {
   @@unique([orgId, userId, month])
   @@index([orgId, month])
   @@map("commission_payouts")
+}
+
+// ── Tier 5: Credit Notes & Post-Dated Cheque (PDC) Vault ─────────────────────
+
+model CreditNote {
+  id               String   @id @default(uuid())
+  orgId            String   @map("org_id")
+  invoiceId        String   @map("invoice_id")
+  contactId        String?  @map("contact_id")
+  creditNoteNumber String   @map("credit_note_number")
+  currency         String   @default("AED")
+  subtotal         Float    @default(0)
+  vatRate          Float    @default(5) @map("vat_rate")
+  vatAmount        Float    @default(0) @map("vat_amount")
+  total            Float    @default(0)
+  reason           String   @default("RETURN") // RETURN | DISCOUNT | DAMAGED_GOODS | BILLING_ERROR | OTHER
+  notes            String?
+  issueDate        DateTime @default(now()) @map("issue_date")
+  status           String   @default("ISSUED") // ISSUED | VOID
+  createdById      String?  @map("created_by_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  org     Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  invoice CommercialInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  contact Contact?          @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, creditNoteNumber])
+  @@index([orgId, invoiceId])
+  @@index([orgId, contactId, issueDate])
+  @@map("credit_notes")
+}
+
+model PostDatedCheque {
+  id             String    @id @default(uuid())
+  orgId          String    @map("org_id")
+  contactId      String?   @map("contact_id")
+  invoiceId      String?   @map("invoice_id")
+  chequeNumber   String    @map("cheque_number")
+  bankName       String    @map("bank_name")
+  drawerName     String?   @map("drawer_name")
+  amount         Float
+  currency       String    @default("AED")
+  issueDate      DateTime  @default(now()) @map("issue_date")
+  maturityDate   DateTime  @map("maturity_date")
+  depositDate    DateTime? @map("deposit_date")
+  status         String    @default("HOLDING") // HOLDING | DEPOSITED | CLEARED | BOUNCED | CANCELLED
+  paymentId      String?   @map("payment_id")
+  bounceReason   String?   @map("bounce_reason")
+  notes          String?
+  reminderSentAt DateTime? @map("reminder_sent_at")
+  createdById    String?   @map("created_by_id")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  org     Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  contact Contact?           @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  invoice CommercialInvoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, chequeNumber, bankName])
+  @@index([orgId, status, maturityDate])
+  @@index([orgId, contactId])
+  @@map("post_dated_cheques")
 }

@@ -33,6 +33,7 @@ const PAGES = [
   { label: 'Sales Commissions & Payouts', path: '/crm?tab=commissions' },
   { label: 'Quotations & Billing', path: '/quotations' },
   { label: 'Commercial Invoices & AR', path: '/quotations?tab=invoices' },
+  { label: 'Customer SOA, PDC & Credit Notes', path: '/quotations?tab=finance' },
   { label: 'Warehouses & Stock Transfers', path: '/quotations?tab=inventory' },
   { label: 'Service & Maintenance', path: '/service' },
   { label: 'HR & Payroll', path: '/hr' },

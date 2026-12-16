@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   MapPin, Clock, CalendarDays, Users, Wallet, Check, X, Plus, LogIn, LogOut, Edit, Download, Calculator,
-  FileText, BellRing, Trash2, Upload, ShieldAlert, Receipt, Lock, FileDown,
+  FileText, BellRing, Trash2, Upload, ShieldAlert, Receipt, Lock, FileDown, Briefcase,
 } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import { useAuthStore, useHasRole } from '@/store/auth.store'
@@ -20,6 +20,10 @@ const HrMyPayslipPanel = dynamic(
 const HrExpensesPanel = dynamic(
   () => import('@/components/HrExpensesPanel').then(m => ({ default: m.HrExpensesPanel })),
   { loading: () => <Loading label="Loading expenses & advances…" /> },
+)
+const HrExtensionsPanel = dynamic(
+  () => import('@/components/HrExtensionsPanel').then(m => ({ default: m.HrExtensionsPanel })),
+  { loading: () => <Loading label="Loading EOSB, assets & overtime…" /> },
 )
 
 interface EmployeeProfile {
@@ -158,13 +162,14 @@ export default function Hr() {
   const isOwner = useHasRole('OWNER')
   const isAdmin = useHasRole('ADMIN')
   const isManager = useHasRole('MANAGER')
-  const [tab, setTab] = useState<'my' | 'leaves' | 'expenses' | 'payslip' | 'documents' | 'team' | 'payroll'>(
+  const [tab, setTab] = useState<'my' | 'leaves' | 'expenses' | 'payslip' | 'documents' | 'extensions' | 'team' | 'payroll'>(
     initialTab === 'documents' ||
       initialTab === 'leaves' ||
       initialTab === 'payroll' ||
       initialTab === 'team' ||
       initialTab === 'expenses' ||
-      initialTab === 'payslip'
+      initialTab === 'payslip' ||
+      initialTab === 'extensions'
       ? initialTab
       : 'my',
   )
@@ -215,6 +220,9 @@ export default function Hr() {
             </span>
           )}
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'extensions'} className="tab-line" onClick={() => setTab('extensions')}>
+          <Briefcase size={14} /> Assets, OT &amp; EOSB
+        </button>
         {isManager && (
           <button type="button" role="tab" aria-selected={tab === 'team'} className="tab-line" onClick={() => setTab('team')}>
             <Users size={14} /> Team Register
@@ -232,6 +240,7 @@ export default function Hr() {
       {tab === 'expenses' && <HrExpensesPanel isManager={isManager} isAdmin={isAdmin} scopeAll={isOwner && scopeAll} />}
       {tab === 'payslip' && <HrMyPayslipPanel month={month} setMonth={setMonth} />}
       {tab === 'documents' && <DocumentsTab isManager={isManager} scopeAll={isOwner && scopeAll} />}
+      {tab === 'extensions' && <HrExtensionsPanel />}
       {tab === 'team' && isManager && <TeamAttendanceTab month={month} setMonth={setMonth} scopeAll={isOwner && scopeAll} />}
       {tab === 'payroll' && isAdmin && <PayrollTab month={month} setMonth={setMonth} isAdmin={isAdmin} scopeAll={isOwner && scopeAll} />}
     </div>

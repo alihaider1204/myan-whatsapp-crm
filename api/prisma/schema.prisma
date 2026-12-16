@@ -176,6 +176,8 @@ model User {
   salaryAdvances    SalaryAdvance[]
   commissionRules   CommissionRule[]
   commissionPayouts CommissionPayout[]
+  assignedAssets    CompanyAsset[]
+  overtimeEntries   OvertimeEntry[]
 
   @@map("users")
 }
@@ -268,6 +270,9 @@ model Organization {
   postDatedCheques  PostDatedCheque[]
   suppliers         Supplier[]
   purchaseOrders    PurchaseOrder[]
+  companyAssets     CompanyAsset[]
+  publicHolidays    PublicHoliday[]
+  overtimeEntries   OvertimeEntry[]
 
   @@map("organizations")
 }
@@ -1688,6 +1693,8 @@ model PayrollSnapshot {
   otherAllowance       Float    @default(0) @map("other_allowance")
   grossSalary          Float    @default(0) @map("gross_salary")
   expenseReimbursement Float    @default(0) @map("expense_reimbursement")
+  overtimeHours        Float    @default(0) @map("overtime_hours")
+  overtimePay          Float    @default(0) @map("overtime_pay")
   loanDeduction        Float    @default(0) @map("loan_deduction")
   workingDays          Int      @default(26) @map("working_days")
   presentDays     Int      @default(0) @map("present_days")
@@ -2314,4 +2321,76 @@ model PurchaseOrder {
   @@index([orgId, status, expectedEta])
   @@index([orgId, supplierId])
   @@map("purchase_orders")
+}
+
+// ── Tier 8: Enterprise UAE HR Extensions (Assets, Public Holidays & Overtime) ──
+
+model CompanyAsset {
+  id               String    @id @default(uuid())
+  orgId            String    @map("org_id")
+  assetTag         String    @map("asset_tag")
+  category         String    @default("OTHER") // VEHICLE | LAPTOP | PHONE_SIM | FUEL_CARD | TOOL_KIT | ACCESS_CARD | OTHER
+  name             String
+  serialNumber     String?   @map("serial_number")
+  purchaseValue    Float     @default(0) @map("purchase_value")
+  currency         String    @default("AED")
+  status           String    @default("AVAILABLE") // AVAILABLE | ASSIGNED | MAINTENANCE | RETIRED
+  assignedToUserId String?   @map("assigned_to_user_id")
+  assignedAt       DateTime? @map("assigned_at")
+  returnedAt       DateTime? @map("returned_at")
+  conditionNotes   String?   @map("condition_notes")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  assignedTo User?        @relation(fields: [assignedToUserId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, assetTag])
+  @@index([orgId, assignedToUserId, status])
+  @@index([orgId, category, status])
+  @@map("company_assets")
+}
+
+model PublicHoliday {
+  id        String   @id @default(uuid())
+  orgId     String   @map("org_id")
+  name      String
+  date      String   // YYYY-MM-DD
+  country   String   @default("UAE") // UAE | OMAN | PAKISTAN | OTHER
+  isPaid    Boolean  @default(true) @map("is_paid")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, date, name])
+  @@index([orgId, date])
+  @@map("public_holidays")
+}
+
+model OvertimeEntry {
+  id             String    @id @default(uuid())
+  orgId          String    @map("org_id")
+  userId         String    @map("user_id")
+  date           String    // YYYY-MM-DD
+  month          String    // YYYY-MM
+  hours          Float
+  rateType       String    @default("NORMAL_125") @map("rate_type") // NORMAL_125 | NIGHT_OR_HOLIDAY_150
+  multiplier     Float     @default(1.25)
+  hourlyBaseRate Float     @default(0) @map("hourly_base_rate")
+  amount         Float     @default(0)
+  currency       String    @default("AED")
+  reason         String?
+  status         String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  reviewedById   String?   @map("reviewed_by_id")
+  reviewedAt     DateTime? @map("reviewed_at")
+  reviewNote     String?   @map("review_note")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, month, status])
+  @@index([orgId, userId, month])
+  @@map("overtime_entries")
 }

@@ -699,6 +699,8 @@ export class HrService {
             otherAllowance: line.otherAllowance,
             grossSalary: line.grossSalary,
             expenseReimbursement: line.expenseReimbursement,
+            overtimeHours: Number((line as any).overtimeHours ?? 0),
+            overtimePay: Number((line as any).overtimePay ?? 0),
             loanDeduction: line.loanDeduction,
             workingDays: line.workingDays,
             presentDays: line.presentDays,
@@ -771,7 +773,7 @@ export class HrService {
     })
 
     // Single batched Promise.all — ZERO N+1 queries regardless of employee count
-    const [profiles, attendance, leaves, snapshots, expenses, advances] = await Promise.all([
+    const [profiles, attendance, leaves, snapshots, expenses, advances, overtimes] = await Promise.all([
       this.prisma.employeeProfile.findMany({ where: { orgId: { in: orgIds } } }),
       this.prisma.attendanceRecord.findMany({ where: { orgId: { in: orgIds }, date: { startsWith: month } } }),
       this.prisma.leaveRequest.findMany({
@@ -790,6 +792,12 @@ export class HrService {
         ? this.prisma.salaryAdvance.findMany({
             where: { orgId: { in: orgIds }, status: 'ACTIVE', startMonth: { lte: month } },
             select: { orgId: true, userId: true, monthlyInstallment: true, remainingBalance: true },
+          })
+        : Promise.resolve([]),
+      this.prisma.overtimeEntry
+        ? this.prisma.overtimeEntry.findMany({
+            where: { orgId: { in: orgIds }, month, status: 'APPROVED' },
+            select: { orgId: true, userId: true, hours: true, amount: true },
           })
         : Promise.resolve([]),
     ])
@@ -829,6 +837,15 @@ export class HrService {
       advanceMap.set(k, Number(((advanceMap.get(k) || 0) + inst).toFixed(2)))
     }
 
+    const overtimeMap = new Map<string, { hours: number; pay: number }>()
+    for (const ot of overtimes as Array<{ orgId: string; userId: string; hours: number; amount: number }>) {
+      const k = `${ot.orgId}:${ot.userId}`
+      const cur = overtimeMap.get(k) || { hours: 0, pay: 0 }
+      cur.hours = Number((cur.hours + Number(ot.hours || 0)).toFixed(2))
+      cur.pay = Number((cur.pay + Number(ot.amount || 0)).toFixed(2))
+      overtimeMap.set(k, cur)
+    }
+
     const lines = members.map(m => {
       const key = `${m.orgId}:${m.userId}`
       const p = profileMap.get(key)
@@ -860,6 +877,8 @@ export class HrService {
           otherAllowance: snapOther,
           grossSalary: snapGross,
           expenseReimbursement: Number(snap.expenseReimbursement ?? 0),
+          overtimeHours: Number(snap.overtimeHours ?? 0),
+          overtimePay: Number(snap.overtimePay ?? 0),
           loanDeduction: Number(snap.loanDeduction ?? 0),
           workingDays: snap.workingDays,
           presentDays: snap.presentDays,
@@ -876,6 +895,7 @@ export class HrService {
 
       const att = attMap.get(key) || { present: 0, late: 0 }
       const lv = leaveMap.get(key) || { paid: 0, unpaid: 0 }
+      const ot = overtimeMap.get(key) || { hours: 0, pay: 0 }
       const calc = computePayrollLine({
         baseSalary: p?.baseSalary ?? 0,
         housingAllowance: p?.housingAllowance ?? 0,
@@ -888,6 +908,7 @@ export class HrService {
         paidLeaveDays: lv.paid,
         unpaidLeaveDays: lv.unpaid,
       })
+      const netWithOvertime = Number((calc.netPayable + ot.pay).toFixed(2))
 
       return {
         orgId: m.orgId,
@@ -902,6 +923,9 @@ export class HrService {
         laborCardNumber: p?.laborCardNumber || null,
         currency: p?.currency || m.org.currency || 'AED',
         ...calc,
+        overtimeHours: ot.hours,
+        overtimePay: ot.pay,
+        netPayable: netWithOvertime,
         locked: false,
       }
     })

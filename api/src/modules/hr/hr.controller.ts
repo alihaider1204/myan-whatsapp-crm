@@ -5,6 +5,7 @@ import { ApiTags, ApiBearerAuth } from '@nestjs/swagger'
 import { HrService } from './hr.service'
 import { HrDocumentsService } from './hr-documents.service'
 import { HrExpensesService } from './hr-expenses.service'
+import { HrExtensionsService } from './hr-extensions.service'
 import { CheckInOutDto, CreateLeaveRequestDto, ReviewLeaveDto, UpdateEmployeeProfileDto } from './dto/hr.dto'
 import { Roles } from '../../common/decorators/roles.decorator'
 import { OrgId } from '../../common/decorators/org-id.decorator'
@@ -18,6 +19,7 @@ export class HrController {
     private hr: HrService,
     private hrDocs: HrDocumentsService,
     private hrExpenses: HrExpensesService,
+    private hrExt: HrExtensionsService,
   ) {}
 
   @Get('me')
@@ -278,5 +280,157 @@ export class HrController {
   @Delete('advances/:id')
   deleteAdvance(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: any) {
     return this.hrExpenses.deleteAdvance(orgId, id, user)
+  }
+
+  // ── Enterprise UAE HR: End-of-Service Final Settlement (EOSB) ─────────────
+
+  @Get('eosb/:userId')
+  @Roles('ADMIN')
+  calculateEosb(
+    @OrgId() orgId: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Query('lastWorkingDate') lastWorkingDate?: string,
+    @Query('workedDays') workedDays?: string,
+    @Query('unusedLeaveDays') unusedLeaveDays?: string,
+    @Query('otherAdditions') otherAdditions?: string,
+    @Query('otherDeductions') otherDeductions?: string,
+  ) {
+    return this.hrExt.calculateFinalSettlement(orgId, userId, {
+      lastWorkingDate,
+      workedDays,
+      unusedLeaveDays,
+      otherAdditions,
+      otherDeductions,
+    })
+  }
+
+  @Get('eosb/:userId/pdf')
+  @Roles('ADMIN')
+  async downloadEosbPdf(
+    @OrgId() orgId: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Query('lastWorkingDate') lastWorkingDate: string | undefined,
+    @Query('workedDays') workedDays: string | undefined,
+    @Query('unusedLeaveDays') unusedLeaveDays: string | undefined,
+    @Query('otherAdditions') otherAdditions: string | undefined,
+    @Query('otherDeductions') otherDeductions: string | undefined,
+    @Query('lang') lang: string | undefined,
+    @Res() res: Response,
+  ) {
+    const language = lang?.toLowerCase() === 'en_ar' ? 'EN_AR' : 'EN'
+    const { buffer, fileName } = await this.hrExt.renderFinalSettlementPdf(
+      orgId,
+      userId,
+      { lastWorkingDate, workedDays, unusedLeaveDays, otherAdditions, otherDeductions },
+      language,
+    )
+    res.setHeader('Content-Type', 'application/pdf')
+    res.setHeader('Content-Disposition', `inline; filename="${fileName}"`)
+    res.setHeader('Cache-Control', 'no-store')
+    res.send(buffer)
+  }
+
+  // ── Company Asset Register ────────────────────────────────────────────────
+
+  @Get('assets')
+  listAssets(
+    @OrgId() orgId: string,
+    @CurrentUser() user: any,
+    @Query('category') category?: string,
+    @Query('status') status?: string,
+    @Query('userId') userId?: string,
+  ) {
+    return this.hrExt.listAssets(orgId, user, { category, status, userId })
+  }
+
+  @Post('assets')
+  @Roles('MANAGER')
+  createAsset(@OrgId() orgId: string, @Body() body: any) {
+    return this.hrExt.createAsset(orgId, body)
+  }
+
+  @Post('assets/:id/assign')
+  @Roles('MANAGER')
+  assignAsset(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { userId: string; conditionNotes?: string },
+  ) {
+    return this.hrExt.assignAsset(orgId, id, body?.userId, body?.conditionNotes)
+  }
+
+  @Post('assets/:id/return')
+  @Roles('MANAGER')
+  returnAsset(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body?: { conditionNotes?: string },
+  ) {
+    return this.hrExt.returnAsset(orgId, id, body?.conditionNotes)
+  }
+
+  @Delete('assets/:id')
+  @Roles('ADMIN')
+  deleteAsset(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.hrExt.deleteAsset(orgId, id)
+  }
+
+  // ── Public Holidays Calendar (UAE / Oman / Pakistan) ──────────────────────
+
+  @Get('holidays')
+  listHolidays(@OrgId() orgId: string, @Query('year') year?: string) {
+    return this.hrExt.listHolidays(orgId, year)
+  }
+
+  @Post('holidays')
+  @Roles('ADMIN')
+  createHoliday(@OrgId() orgId: string, @Body() body: any) {
+    return this.hrExt.createHoliday(orgId, body)
+  }
+
+  @Post('holidays/preset')
+  @Roles('ADMIN')
+  seedPresetHolidays(@OrgId() orgId: string, @Body() body: { country: string; year?: number }) {
+    return this.hrExt.seedPresetHolidays(orgId, body?.country || 'UAE', body?.year)
+  }
+
+  @Delete('holidays/:id')
+  @Roles('ADMIN')
+  deleteHoliday(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.hrExt.deleteHoliday(orgId, id)
+  }
+
+  // ── Overtime Rules (1.25x / 1.5x Integrated into Payroll) ─────────────────
+
+  @Get('overtime')
+  listOvertime(
+    @OrgId() orgId: string,
+    @CurrentUser() user: any,
+    @Query('month') month?: string,
+    @Query('status') status?: string,
+  ) {
+    return this.hrExt.listOvertime(orgId, user, { month, status })
+  }
+
+  @Post('overtime')
+  createOvertime(@OrgId() orgId: string, @CurrentUser() user: any, @Body() body: any) {
+    return this.hrExt.createOvertime(orgId, user, body)
+  }
+
+  @Post('overtime/:id/review')
+  @Roles('MANAGER')
+  reviewOvertime(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: any,
+    @Body() body: { action: string; note?: string },
+  ) {
+    return this.hrExt.reviewOvertime(orgId, id, user.id, body)
+  }
+
+  @Delete('overtime/:id')
+  @Roles('ADMIN')
+  deleteOvertime(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.hrExt.deleteOvertime(orgId, id)
   }
 }

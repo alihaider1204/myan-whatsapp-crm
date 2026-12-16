@@ -70,7 +70,7 @@ export default function Settings() {
             </button>
           ))}
         </nav>
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ flex: '1 1 320px', minWidth: 0, maxWidth: '100%' }}>
           {active === 'organization' && <OrganizationSection />}
           {active === 'power' && <PlatformPowerPanel />}
           {active === 'hours' && <HoursSection />}
@@ -264,13 +264,13 @@ function HoursForm({ org }: { org: Organization }) {
                   <input type="checkbox" checked={slots.length > 0} onChange={e => setDays(d => ({ ...d, [key]: e.target.checked ? [{ start: '09:00', end: '18:00' }] : [] }))} />
                   {label}
                 </label>
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ flex: '1 1 220px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {!slots.length && <span style={{ fontSize: 13, color: 'var(--text-secondary)', paddingTop: 8 }}>Closed</span>}
                   {slots.map((s, i) => (
-                    <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <input className="input" type="time" value={s.start} onChange={e => setSlot(key, i, 'start', e.target.value)} style={{ width: 130 }} />
+                    <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <input className="input" type="time" value={s.start} onChange={e => setSlot(key, i, 'start', e.target.value)} style={{ width: 118 }} />
                       <span>–</span>
-                      <input className="input" type="time" value={s.end} onChange={e => setSlot(key, i, 'end', e.target.value)} style={{ width: 130 }} />
+                      <input className="input" type="time" value={s.end} onChange={e => setSlot(key, i, 'end', e.target.value)} style={{ width: 118 }} />
                       {slots.length > 1 && <button type="button" className="icon-btn" aria-label="Remove time range" onClick={() => setDays(d => ({ ...d, [key]: d[key].filter((_, j) => j !== i) }))}><Trash2 size={13} /></button>}
                     </div>
                   ))}

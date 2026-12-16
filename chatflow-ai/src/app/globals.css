@@ -143,6 +143,7 @@ p { margin: 0; }
 code, kbd, pre { font-family: var(--font-mono); }
 code {
   font-size: 0.85em; background: var(--muted); padding: 1px 5px; border-radius: 4px; color: var(--text-primary);
+  overflow-wrap: anywhere; max-width: 100%;
 }
 input[type='checkbox'], input[type='radio'] { accent-color: var(--primary); width: 15px; height: 15px; margin: 0; flex-shrink: 0; }
 ::selection { background: var(--primary-soft); }
@@ -508,7 +509,7 @@ a.list-row:hover, button.list-row:hover { background: var(--muted); }
 .table-compact th { padding: 9px 10px; }
 .table-compact td { padding: 10px 10px; }
 .table-wrap { overflow-x: auto; max-width: 100%; min-width: 0; }
-.card { min-width: 0; max-width: 100%; }
+.card { min-width: 0; max-width: 100%; overflow-wrap: break-word; }
 .table-actions { display: flex; gap: 2px; justify-content: flex-end; }
 .table-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); }
 

@@ -45,7 +45,7 @@ function timezones(): string[] {
   }
 }
 
-const card = { padding: 24, maxWidth: 720 } as const
+const card = { padding: 24, maxWidth: 820 } as const
 const h2 = { fontSize: 16, fontWeight: 600, color: 'var(--text-primary)', margin: '0 0 4px', letterSpacing: '-0.01em' } as const
 const sub = { fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 20px', lineHeight: 1.55 } as const
 
@@ -70,7 +70,7 @@ export default function Settings() {
             </button>
           ))}
         </nav>
-        <div style={{ flex: 1, minWidth: 280 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
           {active === 'organization' && <OrganizationSection />}
           {active === 'power' && <PlatformPowerPanel />}
           {active === 'hours' && <HoursSection />}
@@ -373,10 +373,17 @@ function WebhooksForm({ org }: { org: Organization }) {
   return (
     <div className="card" style={card}>
       <h2 style={h2}>Webhooks</h2>
-      <p style={sub}>
-        We POST a JSON event to this URL for: {events.map(e => <code key={e} style={{ marginRight: 6 }}>{e}</code>)}. When a secret is set, requests include{' '}
-        <code>X-ChatFlow-Timestamp</code> and <code>X-ChatFlow-Signature</code> = HMAC-SHA256(secret, timestamp + &quot;.&quot; + body).
-      </p>
+      <div style={sub}>
+        <div>We POST a JSON event to this URL for:</div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '8px 0 10px' }}>
+          {events.map(e => (
+            <code key={e}>{e}</code>
+          ))}
+        </div>
+        <div>
+          When a secret is set, requests include <code>X-ChatFlow-Timestamp</code> and <code>X-ChatFlow-Signature</code> = HMAC-SHA256(secret, timestamp + &quot;.&quot; + body).
+        </div>
+      </div>
       <Field label="Endpoint URL"><input className="input" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://example.com/webhooks/chatflow" /></Field>
       <Field label="Signing secret" hint="Leave the dots to keep the current secret">
         <input className="input" value={secret} onChange={e => setSecret(e.target.value)} placeholder="A long random string" />
@@ -406,7 +413,7 @@ function ApiKeysSection() {
       {created && (
         <div style={{ background: 'rgba(37,211,102,0.08)', border: '1px solid rgba(37,211,102,0.3)', borderRadius: 12, padding: 14, marginBottom: 16 }}>
           <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>Copy your new key now — it won&apos;t be shown again.</div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <code style={{ flex: 1, padding: 8, background: 'var(--card)', borderRadius: 8, fontSize: 12, wordBreak: 'break-all' }}>{created}</code>
             <Button size="sm" onClick={() => navigator.clipboard.writeText(created).then(() => toast.success('Copied'))}><Copy size={13} /> Copy</Button>
           </div>

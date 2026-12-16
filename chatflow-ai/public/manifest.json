@@ -1,18 +1,70 @@
 {
-  "name": "ChatFlow AI — MYAN Group CRM",
+  "id": "/",
+  "name": "MYAN Group CRM — WhatsApp, Quotations & HR",
   "short_name": "MYAN CRM",
-  "description": "Multi-company WhatsApp Business CRM, Quotations & CEO Approvals.",
-  "start_url": "/inbox",
+  "description": "Multi-company WhatsApp Business CRM, VAT Quotations, Invoices, Warehouses, Service & UAE HR.",
+  "start_url": "/dashboard",
+  "scope": "/",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
   "background_color": "#0F172A",
   "theme_color": "#0F172A",
-  "orientation": "portrait-primary",
+  "orientation": "any",
+  "categories": ["business", "productivity"],
   "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
     {
       "src": "/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "GPS Check-In & HR",
+      "short_name": "Check-In",
+      "description": "Record field GPS attendance or view payslips",
+      "url": "/hr",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Quotations & Invoices",
+      "short_name": "Quotations",
+      "description": "Create PDF quotations, Tax Invoices & check warehouse stock",
+      "url": "/quotations",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "WhatsApp Inbox",
+      "short_name": "Inbox",
+      "description": "Reply to customer WhatsApp leads",
+      "url": "/inbox",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Service & AMC",
+      "short_name": "Service",
+      "description": "Field technician tickets, installed machines & AMC contracts",
+      "url": "/service",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

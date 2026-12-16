@@ -7,12 +7,13 @@ import TopLoader from "@/components/TopLoader";
 import RouteChangeListener from "@/components/RouteChangeListener";
 import Toaster from "@/components/Toaster";
 import { DialogHost } from "@/components/ui";
+import { PwaInstallManager } from "@/components/PwaInstallManager";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "ChatFlow AI — WhatsApp Business CRM",
-  description: "Shared inbox, quotations, discount approvals, and CRM for WhatsApp, Instagram and Messenger.",
+  title: "MYAN Group CRM — WhatsApp Business, Quotations & HR",
+  description: "Multi-company WhatsApp Business CRM, VAT Quotations, Invoices, Warehouses, Service & UAE HR.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
@@ -20,8 +21,14 @@ export const metadata: Metadata = {
     title: "MYAN CRM",
   },
   icons: {
-    icon: "/icon.svg",
-    apple: "/icon.svg",
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: [
+      { url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
   },
 };
 
@@ -55,6 +62,7 @@ export default function RootLayout({
         </QueryProvider>
         <Toaster />
         <DialogHost />
+        <PwaInstallManager />
       </body>
     </html>
   );

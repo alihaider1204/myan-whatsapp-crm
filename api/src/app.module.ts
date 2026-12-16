@@ -46,6 +46,7 @@ import { CommercialInvoicesModule } from './modules/commercial-invoices/commerci
 import { ServiceModule } from './modules/service/service.module'
 import { InventoryModule } from './modules/inventory/inventory.module'
 import { ProcurementModule } from './modules/procurement/procurement.module'
+import { PlatformPowerModule } from './modules/platform-power/platform-power.module'
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard'
 import { RolesGuard } from './common/guards/roles.guard'
 import { SubscriptionGuard } from './common/guards/subscription.guard'
@@ -144,6 +145,7 @@ import { AuditInterceptor } from './common/interceptors/audit.interceptor'
     ServiceModule,
     InventoryModule,
     ProcurementModule,
+    PlatformPowerModule,
   ],
   providers: [
     // Order matters: rate limit → authenticate → authorise role → check subscription

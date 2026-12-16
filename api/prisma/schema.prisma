@@ -178,6 +178,8 @@ model User {
   commissionPayouts CommissionPayout[]
   assignedAssets    CompanyAsset[]
   overtimeEntries   OvertimeEntry[]
+  recordComments    RecordComment[]
+  savedFilterViews  SavedFilterView[]
 
   @@map("users")
 }
@@ -273,6 +275,10 @@ model Organization {
   companyAssets     CompanyAsset[]
   publicHolidays    PublicHoliday[]
   overtimeEntries   OvertimeEntry[]
+  recordComments    RecordComment[]
+  savedFilterViews  SavedFilterView[]
+  customFieldDefs   CustomFieldDefinition[]
+  customFieldValues CustomFieldValue[]
 
   @@map("organizations")
 }
@@ -2393,4 +2399,85 @@ model OvertimeEntry {
   @@index([orgId, month, status])
   @@index([orgId, userId, month])
   @@map("overtime_entries")
+}
+
+// ── Tier 9: Platform Power Features (@mentions, Saved Views, Custom Fields) ──
+
+model RecordComment {
+  id               String   @id @default(uuid())
+  orgId            String   @map("org_id")
+  entityType       String   @map("entity_type") // QUOTATION | DEAL | INVOICE | SERVICE_TICKET | CONTACT | PURCHASE_ORDER
+  entityId         String   @map("entity_id")
+  authorId         String   @map("author_id")
+  body             String
+  mentionedUserIds String[] @default([]) @map("mentioned_user_ids")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  org    Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  author User         @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, entityType, entityId, createdAt])
+  @@index([orgId, createdAt])
+  @@map("record_comments")
+}
+
+model SavedFilterView {
+  id         String   @id @default(uuid())
+  orgId      String   @map("org_id")
+  userId     String   @map("user_id")
+  entityType String   @map("entity_type") // CONTACTS | DEALS | INVOICES | QUOTATIONS | SERVICE_TICKETS
+  name       String
+  filters    Json     @default("{}")
+  isShared   Boolean  @default(false) @map("is_shared")
+  isDefault  Boolean  @default(false) @map("is_default")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, entityType, userId])
+  @@map("saved_filter_views")
+}
+
+model CustomFieldDefinition {
+  id          String   @id @default(uuid())
+  orgId       String   @map("org_id")
+  entityType  String   @map("entity_type") // CONTACT | PRODUCT | SERVICE_TICKET | DEAL
+  fieldKey    String   @map("field_key")
+  label       String
+  fieldType   String   @default("TEXT") @map("field_type") // TEXT | NUMBER | SELECT | BOOLEAN | DATE
+  options     String[] @default([])
+  placeholder String?
+  isRequired  Boolean  @default(false) @map("is_required")
+  sortOrder   Int      @default(0) @map("sort_order")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  org    Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  values CustomFieldValue[]
+
+  @@unique([orgId, entityType, fieldKey])
+  @@index([orgId, entityType, isActive])
+  @@map("custom_field_definitions")
+}
+
+model CustomFieldValue {
+  id           String   @id @default(uuid())
+  orgId        String   @map("org_id")
+  definitionId String   @map("definition_id")
+  entityType   String   @map("entity_type")
+  entityId     String   @map("entity_id")
+  value        String
+  updatedById  String?  @map("updated_by_id")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  org        Organization          @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  definition CustomFieldDefinition @relation(fields: [definitionId], references: [id], onDelete: Cascade)
+
+  @@unique([definitionId, entityId])
+  @@index([orgId, entityType, entityId])
+  @@map("custom_field_values")
 }

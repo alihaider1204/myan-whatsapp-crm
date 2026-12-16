@@ -1,8 +1,9 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import dynamic from 'next/dynamic'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Building2, Clock, Key, FileText, User, Webhook, Sparkles, Tag, Lock, Copy, Trash2, Plus } from 'lucide-react'
+import { Building2, Clock, Key, FileText, User, Webhook, Sparkles, Tag, Lock, Copy, Trash2, Plus, Sliders } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import {
   useOrg, useUpdateOrg, useApiKeys, useCreateApiKey, useRevokeApiKey, useDeleteApiKey, useAuditLogs, useLabels, useCreateLabel, useDeleteLabel,
@@ -15,9 +16,15 @@ import { Button, Badge, ErrorText, Field, Loading, PageHeader, confirmDialog, fo
 import type { Organization } from '@/types/api'
 import type { LucideIcon } from 'lucide-react'
 
-type SectionId = 'organization' | 'hours' | 'webhooks' | 'ai' | 'labels' | 'api' | 'audit' | 'profile' | 'security'
+const PlatformPowerPanel = dynamic(
+  () => import('@/components/PlatformPowerPanel').then(m => ({ default: m.PlatformPowerPanel })),
+  { loading: () => <Loading label="Loading power tools…" /> },
+)
+
+type SectionId = 'organization' | 'power' | 'hours' | 'webhooks' | 'ai' | 'labels' | 'api' | 'audit' | 'profile' | 'security'
 const SECTIONS: Array<{ id: SectionId; icon: LucideIcon; label: string; admin?: boolean }> = [
   { id: 'organization', icon: Building2, label: 'Organization', admin: true },
+  { id: 'power', icon: Sliders, label: 'Power Tools & Fields' },
   { id: 'hours', icon: Clock, label: 'Business hours', admin: true },
   { id: 'labels', icon: Tag, label: 'Labels' },
   { id: 'ai', icon: Sparkles, label: 'AI assistant', admin: true },
@@ -65,6 +72,7 @@ export default function Settings() {
         </nav>
         <div style={{ flex: 1, minWidth: 280 }}>
           {active === 'organization' && <OrganizationSection />}
+          {active === 'power' && <PlatformPowerPanel />}
           {active === 'hours' && <HoursSection />}
           {active === 'labels' && <LabelsSection canDelete={hasRole(user, 'MANAGER')} />}
           {active === 'ai' && <AiSection />}

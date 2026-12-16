@@ -6,7 +6,7 @@ import { ArrowLeftRight, BookmarkCheck, Building2, History, PackageCheck, Plus, 
 import api, { getErrorMessage } from '@/lib/api'
 import { useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
-import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, SearchInput, Select, confirmDialog } from '@/components/ui'
+import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, QueryErrorCard, SearchInput, Select, confirmDialog } from '@/components/ui'
 
 interface WarehouseRecord {
   id: string
@@ -60,6 +60,12 @@ const STATUS_COLOR: Record<string, string> = {
   OUT_OF_STOCK: '#DC2626',
 }
 
+const STATUS_LABEL: Record<string, string> = {
+  IN_STOCK: 'In stock',
+  LOW_STOCK: 'Low stock',
+  OUT_OF_STOCK: 'Out of stock',
+}
+
 const MOVE_COLOR: Record<string, string> = {
   ADJUST_IN: '#16A34A',
   ADJUST_OUT: '#DC2626',
@@ -67,6 +73,15 @@ const MOVE_COLOR: Record<string, string> = {
   RESERVE: '#D97706',
   RELEASE: '#0D9488',
   DISPATCH: '#7C3AED',
+}
+
+const MOVE_LABEL: Record<string, string> = {
+  ADJUST_IN: 'Stock in',
+  ADJUST_OUT: 'Stock out',
+  TRANSFER: 'Transfer',
+  RESERVE: 'Reserved',
+  RELEASE: 'Released',
+  DISPATCH: 'Dispatched',
 }
 
 export const WarehouseInventoryPanel = memo(function WarehouseInventoryPanel() {
@@ -81,7 +96,7 @@ export const WarehouseInventoryPanel = memo(function WarehouseInventoryPanel() {
   const [transferModal, setTransferModal] = useState<{ fromWarehouseId?: string; productId?: string } | null>(null)
   const [reserveTarget, setReserveTarget] = useState<{ stock: StockRow; mode: 'RESERVE' | 'RELEASE' } | null>(null)
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['inventory-overview', selectedWh],
     queryFn: () =>
       api
@@ -221,6 +236,8 @@ export const WarehouseInventoryPanel = memo(function WarehouseInventoryPanel() {
 
       {isLoading ? (
         <Loading />
+      ) : isError ? (
+        <QueryErrorCard title="Could not load warehouse inventory" message={getErrorMessage(error)} onRetry={() => refetch()} />
       ) : sub === 'stock' ? (
         !warehouses.length ? (
           <div className="card">
@@ -275,7 +292,7 @@ export const WarehouseInventoryPanel = memo(function WarehouseInventoryPanel() {
                       <td className="tabular" style={{ textAlign: 'right', fontWeight: 700, color: s.available > 0 ? '#16A34A' : '#DC2626' }}>
                         {s.available}
                       </td>
-                      <td><Badge color={STATUS_COLOR[s.status] || '#64748B'}>{s.status.replace('_', ' ')}</Badge></td>
+                      <td><Badge color={STATUS_COLOR[s.status] || '#64748B'}>{STATUS_LABEL[s.status] || s.status}</Badge></td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                         <div className="table-actions" style={{ justifyContent: 'flex-end', gap: 4 }}>
                           {s.available > 0 && (
@@ -324,7 +341,7 @@ export const WarehouseInventoryPanel = memo(function WarehouseInventoryPanel() {
                 {movements.map(m => (
                   <tr key={m.id}>
                     <td className="tabular text-xs" style={{ whiteSpace: 'nowrap' }}>{new Date(m.createdAt).toLocaleString()}</td>
-                    <td><Badge color={MOVE_COLOR[m.type] || '#64748B'}>{m.type.replace('_', ' ')}</Badge></td>
+                    <td><Badge color={MOVE_COLOR[m.type] || '#64748B'}>{MOVE_LABEL[m.type] || m.type}</Badge></td>
                     <td>
                       <div style={{ fontWeight: 500 }}>{m.product.name}</div>
                       <div className="text-xs text-tertiary tabular">{m.product.sku}</div>
@@ -365,7 +382,11 @@ function WarehouseModal({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null)
 
   const save = useMutation({
-    mutationFn: () => api.post('/inventory/warehouses', { name, code: code || undefined, city, country, address, isDefault }).then(r => r.data),
+    mutationFn: () => {
+      if (name.trim().length < 2) throw new Error('Please enter a warehouse name (at least 2 characters).')
+      setError(null)
+      return api.post('/inventory/warehouses', { name: name.trim(), code: code.trim() || undefined, city: city.trim() || undefined, country: country.trim() || undefined, address: address.trim() || undefined, isDefault }).then(r => r.data)
+    },
     onSuccess: () => {
       toast.success('Warehouse created')
       qc.invalidateQueries({ queryKey: ['inventory-overview'] })
@@ -426,16 +447,21 @@ function AdjustStockModal({
   const [error, setError] = useState<string | null>(null)
 
   const save = useMutation({
-    mutationFn: () =>
-      api.post('/inventory/adjust', {
+    mutationFn: () => {
+      const qty = Number(quantity)
+      if (!warehouseId || !productId) throw new Error('Please select both a warehouse and a product.')
+      if (!Number.isInteger(qty) || qty < 1 || qty > 1_000_000) throw new Error('Quantity must be a whole number of at least 1.')
+      setError(null)
+      return api.post('/inventory/adjust', {
         warehouseId,
         productId,
         direction,
-        quantity: Number(quantity),
+        quantity: qty,
         aisleBin: aisleBin.trim() || undefined,
         reference: reference.trim() || undefined,
         notes: notes.trim() || undefined,
-      }).then(r => r.data),
+      }).then(r => r.data)
+    },
     onSuccess: () => {
       toast.success(direction === 'ADJUST_IN' ? 'Stock added to warehouse' : 'Stock reduced from warehouse')
       qc.invalidateQueries({ queryKey: ['inventory-overview'] })
@@ -509,15 +535,21 @@ function TransferStockModal({
   const [error, setError] = useState<string | null>(null)
 
   const save = useMutation({
-    mutationFn: () =>
-      api.post('/inventory/transfer', {
+    mutationFn: () => {
+      const qty = Number(quantity)
+      if (!fromWarehouseId || !toWarehouseId) throw new Error('Please select both source and destination warehouses.')
+      if (fromWarehouseId === toWarehouseId) throw new Error('Source and destination warehouses must be different.')
+      if (!Number.isInteger(qty) || qty < 1 || qty > 1_000_000) throw new Error('Transfer quantity must be a whole number of at least 1.')
+      setError(null)
+      return api.post('/inventory/transfer', {
         fromWarehouseId,
         toWarehouseId,
         productId,
-        quantity: Number(quantity),
+        quantity: qty,
         reference: reference.trim() || undefined,
         notes: notes.trim() || undefined,
-      }).then(r => r.data),
+      }).then(r => r.data)
+    },
     onSuccess: () => {
       toast.success('Branch stock transfer completed')
       qc.invalidateQueries({ queryKey: ['inventory-overview'] })
@@ -579,12 +611,17 @@ function ReserveModal({ target, onClose }: { target: { stock: StockRow; mode: 'R
   const maxQty = isReserve ? target.stock.available : target.stock.reservedQuantity
 
   const save = useMutation({
-    mutationFn: () =>
-      isReserve
+    mutationFn: () => {
+      const qty = Number(quantity)
+      if (!Number.isInteger(qty) || qty < 1 || qty > maxQty) {
+        throw new Error(`Quantity must be a whole number between 1 and ${maxQty}.`)
+      }
+      setError(null)
+      return isReserve
         ? api.post('/inventory/reserve', {
             warehouseId: target.stock.warehouseId,
             productId: target.stock.productId,
-            quantity: Number(quantity),
+            quantity: qty,
             reference: reference.trim() || undefined,
             notes: notes.trim() || undefined,
           }).then(r => r.data)
@@ -592,10 +629,11 @@ function ReserveModal({ target, onClose }: { target: { stock: StockRow; mode: 'R
             warehouseId: target.stock.warehouseId,
             productId: target.stock.productId,
             action,
-            quantity: Number(quantity),
+            quantity: qty,
             reference: reference.trim() || undefined,
             notes: notes.trim() || undefined,
-          }).then(r => r.data),
+          }).then(r => r.data)
+    },
     onSuccess: () => {
       toast.success(isReserve ? 'Stock reserved' : action === 'DISPATCH' ? 'Reserved stock dispatched' : 'Reservation released')
       qc.invalidateQueries({ queryKey: ['inventory-overview'] })

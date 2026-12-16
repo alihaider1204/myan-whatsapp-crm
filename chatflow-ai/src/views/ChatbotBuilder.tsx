@@ -129,8 +129,8 @@ function FlowList({ onOpen }: { onOpen: (id: string) => void }) {
   return (
     <div className="page">
       <PageHeader
-        title="Chatbot & AI Agent Builder"
-        subtitle="Launch a ready-made AI agent template or build custom automated flows with human handover."
+        title="Chatbot Flows"
+        subtitle="Start from a ready-made template or build custom WhatsApp conversation flows with live handover."
         actions={canManage && <Button variant="primary" onClick={() => setCreateOpen(true)}><Plus size={15} /> New flow</Button>}
       />
       {canManage && (

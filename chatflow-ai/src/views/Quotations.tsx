@@ -1,18 +1,25 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import dynamic from 'next/dynamic'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileText, Plus, PlusCircle, ChevronDown, Search, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X, Images, Upload, UserPlus, FileSpreadsheet, Receipt, Link2, BellRing, PenTool, Building2, Languages } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
-import CommercialInvoicesTab from '@/components/CommercialInvoicesTab'
-import { WarehouseInventoryPanel } from '@/components/WarehouseInventoryPanel'
 import { useContacts, useCreateContact } from '@/hooks/useContacts'
 import { useOrg } from '@/hooks/useOrg'
 import { useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
 import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatDate, formatMoney, Select } from '@/components/ui'
 import type { Contact, Paginated, ProductItem, ProductSpec, QuotationAttachmentPage, QuotationRecord, QuotationTemplateConfig } from '@/types/api'
+
+const CommercialInvoicesTab = dynamic(() => import('@/components/CommercialInvoicesTab'), {
+  loading: () => <Loading label="Loading invoices…" />,
+})
+const WarehouseInventoryPanel = dynamic(
+  () => import('@/components/WarehouseInventoryPanel').then(m => ({ default: m.WarehouseInventoryPanel })),
+  { loading: () => <Loading label="Loading warehouse stock…" /> },
+)
 
 const STATUS_COLORS: Record<string, string> = {
   DRAFT: '#64748B',
@@ -165,8 +172,8 @@ export default function Quotations() {
   return (
     <div className="page">
       <PageHeader
-        title="Quotations, Invoices & Stock"
-        subtitle={`Create English & Bilingual Arabic PDF quotations in ${currency} with e-signatures, Tax Invoices, Multi-Warehouse Stock & Reservations, and discount approvals.`}
+        title="Quotations & Billing"
+        subtitle={`Manage quotations, invoices, delivery notes, and warehouse stock in ${currency}.`}
       />
       <div className="tabs-line" role="tablist" style={{ marginBottom: 18, overflowX: 'auto' }}>
         <button type="button" role="tab" aria-selected={tab === 'quotes'} className={`tab-line${tab === 'quotes' ? ' active' : ''}`} onClick={() => setTab('quotes')}>

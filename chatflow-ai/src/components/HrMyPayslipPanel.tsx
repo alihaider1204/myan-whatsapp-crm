@@ -3,9 +3,9 @@
 import { memo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Download, FileCheck2, Landmark, ShieldCheck, Wallet } from 'lucide-react'
-import api from '@/lib/api'
+import api, { getErrorMessage } from '@/lib/api'
 import { toast } from '@/store/toast.store'
-import { Badge, Button, EmptyState, Loading, formatMoney } from '@/components/ui'
+import { Badge, Button, EmptyState, Loading, QueryErrorCard, formatMoney } from '@/components/ui'
 
 interface MyPayslipResponse {
   month: string
@@ -63,7 +63,7 @@ interface Props {
 export const HrMyPayslipPanel = memo(function HrMyPayslipPanel({ month, setMonth }: Props) {
   const [downloading, setDownloading] = useState(false)
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['hr-my-payslip', month],
     queryFn: () =>
       api.get<MyPayslipResponse>('/hr/my-payslip', { params: { month } }).then(r => r.data),
@@ -106,7 +106,7 @@ export const HrMyPayslipPanel = memo(function HrMyPayslipPanel({ month, setMonth
           <span className="text-sm" style={{ fontWeight: 600 }}>My Monthly Payslip</span>
           {line && (
             <Badge color={line.locked ? '#16A34A' : '#D97706'}>
-              {line.locked ? 'Finalized / Locked' : 'Provisional Statement'}
+              {line.locked ? 'Finalized' : 'Draft'}
             </Badge>
           )}
         </div>
@@ -127,6 +127,8 @@ export const HrMyPayslipPanel = memo(function HrMyPayslipPanel({ month, setMonth
 
       {isLoading ? (
         <Loading />
+      ) : isError ? (
+        <QueryErrorCard title="Could not load payslip" message={getErrorMessage(error)} onRetry={() => refetch()} />
       ) : !data || !line || !emp ? (
         <div className="card">
           <EmptyState

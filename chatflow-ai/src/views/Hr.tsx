@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import dynamic from 'next/dynamic'
 import { useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -11,8 +12,15 @@ import api, { getErrorMessage } from '@/lib/api'
 import { useAuthStore, useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
 import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, confirmDialog, formatMoney, Select } from '@/components/ui'
-import { HrMyPayslipPanel } from '@/components/HrMyPayslipPanel'
-import { HrExpensesPanel } from '@/components/HrExpensesPanel'
+
+const HrMyPayslipPanel = dynamic(
+  () => import('@/components/HrMyPayslipPanel').then(m => ({ default: m.HrMyPayslipPanel })),
+  { loading: () => <Loading label="Loading payslip…" /> },
+)
+const HrExpensesPanel = dynamic(
+  () => import('@/components/HrExpensesPanel').then(m => ({ default: m.HrExpensesPanel })),
+  { loading: () => <Loading label="Loading expenses & advances…" /> },
+)
 
 interface EmployeeProfile {
   orgId: string
@@ -174,13 +182,13 @@ export default function Hr() {
   return (
     <div className="page">
       <PageHeader
-        title="HR & Attendance"
-        subtitle="GPS check-in/out, leave requests, expense claims, salary advances, payslips, document expiry alerts, and UAE payroll / WPS."
+        title="HR & Payroll"
+        subtitle="Attendance, leave requests, expenses, payslips, and UAE payroll."
         actions={
           isOwner && tab !== 'my' && tab !== 'payslip' ? (
             <label className="check" style={{ alignItems: 'center' }}>
               <input type="checkbox" checked={scopeAll} onChange={e => setScopeAll(e.target.checked)} />
-              All 5 Companies
+              All companies
             </label>
           ) : undefined
         }
@@ -569,7 +577,17 @@ function ApplyLeaveModal({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null)
 
   const submit = useMutation({
-    mutationFn: () => api.post('/hr/leaves', { type, startDate, endDate, reason: reason.trim() || undefined }).then(r => r.data),
+    mutationFn: () => {
+      if (!startDate || !endDate) throw new Error('Please select both start and end dates.')
+      const s = new Date(`${startDate}T00:00:00Z`).getTime()
+      const e = new Date(`${endDate}T00:00:00Z`).getTime()
+      if (Number.isNaN(s) || Number.isNaN(e)) throw new Error('Please enter valid dates.')
+      if (e < s) throw new Error('End date cannot be earlier than start date.')
+      const days = Math.round((e - s) / 86_400_000) + 1
+      if (days > 60) throw new Error('Leave requests cannot exceed 60 days at once.')
+      setError(null)
+      return api.post('/hr/leaves', { type, startDate, endDate, reason: reason.trim() || undefined }).then(r => r.data)
+    },
     onSuccess: () => {
       toast.success('Leave request submitted')
       qc.invalidateQueries({ queryKey: ['hr-leaves'] })
@@ -896,7 +914,7 @@ function PayrollTab({ month, setMonth, isAdmin, scopeAll }: { month: string; set
                         <div>{emp.user ? `${emp.user.firstName} ${emp.user.lastName}` : emp.userId}</div>
                         <div className="text-xs text-tertiary">
                           {emp.joiningDate ? `Joined ${emp.joiningDate}` : 'No join date'}
-                          {emp.bankIban ? ` · IBAN ✓` : ''}
+                          {emp.bankIban ? ' · IBAN on file' : ''}
                         </div>
                       </td>
                       <td className="text-secondary">{emp.designation || emp.department || '—'}</td>
@@ -993,8 +1011,19 @@ function EditEmployeeModal({ emp, onClose }: { emp: EmployeeProfile; onClose: ()
     Math.max(0, Number(otherAllowance) || 0)
 
   const save = useMutation({
-    mutationFn: () =>
-      api.patch(`/hr/employees/${emp.userId}`, {
+    mutationFn: () => {
+      if (!isOwnerEmp) {
+        const nums = [Number(baseSalary || 0), Number(housingAllowance || 0), Number(transportAllowance || 0), Number(otherAllowance || 0)]
+        if (nums.some(n => !Number.isFinite(n) || n < 0 || n > 10_000_000)) {
+          throw new Error('Salary and allowances must be valid amounts between 0 and 10,000,000.')
+        }
+        const cleanedIban = bankIban.replace(/\s+/g, '').toUpperCase()
+        if (cleanedIban && !/^[A-Z]{2}[0-9A-Z]{13,32}$/.test(cleanedIban)) {
+          throw new Error('Bank IBAN format looks invalid (example: AE070331234567890123456).')
+        }
+      }
+      setError(null)
+      return api.patch(`/hr/employees/${emp.userId}`, {
         employeeCode: employeeCode.trim() || undefined,
         department: department.trim() || undefined,
         designation: designation.trim() || undefined,
@@ -1007,11 +1036,12 @@ function EditEmployeeModal({ emp, onClose }: { emp: EmployeeProfile; onClose: ()
               housingAllowance: Number(housingAllowance || 0),
               transportAllowance: Number(transportAllowance || 0),
               otherAllowance: Number(otherAllowance || 0),
-              bankIban: bankIban.trim(),
+              bankIban: bankIban.replace(/\s+/g, '').toUpperCase(),
               laborCardNumber: laborCardNumber.trim(),
             }
           : {}),
-      }).then(r => r.data),
+      }).then(r => r.data)
+    },
     onSuccess: () => {
       toast.success('Employee HR profile updated')
       qc.invalidateQueries({ queryKey: ['hr-employees'] })

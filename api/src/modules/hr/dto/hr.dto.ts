@@ -61,21 +61,25 @@ export class UpdateEmployeeProfileDto {
 
   @IsNumber()
   @Min(0)
+  @Max(10_000_000)
   @IsOptional()
   baseSalary?: number
 
   @IsNumber()
   @Min(0)
+  @Max(10_000_000)
   @IsOptional()
   housingAllowance?: number
 
   @IsNumber()
   @Min(0)
+  @Max(10_000_000)
   @IsOptional()
   transportAllowance?: number
 
   @IsNumber()
   @Min(0)
+  @Max(10_000_000)
   @IsOptional()
   otherAllowance?: number
 

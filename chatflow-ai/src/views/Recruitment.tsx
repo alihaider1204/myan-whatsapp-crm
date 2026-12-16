@@ -172,8 +172,8 @@ export default function Recruitment() {
   return (
     <div className="page" style={{ maxWidth: tab === 'board' && view === 'board' ? 1480 : undefined }}>
       <PageHeader
-        title="Recruitment & Hiring"
-        subtitle="Hiring board, searchable CV talent pool, and AI CV screening against job requirements."
+        title="Recruitment"
+        subtitle="Hiring pipeline, candidate talent pool, and automated CV screening."
         actions={
           isManager ? (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

@@ -8,7 +8,7 @@ import { useContacts } from '@/hooks/useContacts'
 import { useMembers, useOrg } from '@/hooks/useOrg'
 import { useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
-import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, SearchInput, Select, StatCard, confirmDialog, formatMoney } from '@/components/ui'
+import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, QueryErrorCard, SearchInput, Select, StatCard, confirmDialog, formatMoney } from '@/components/ui'
 
 interface AssetRecord {
   id: string
@@ -93,17 +93,20 @@ export default function ServiceView() {
     queryKey: ['service-summary'],
     queryFn: () => api.get<{ totalAssets: number; expiringWarranties: number; activeAmcs: number; expiringAmcs: number; openTickets: number; urgentTickets: number; completedTickets: number }>('/service/summary').then(r => r.data),
   })
-  const { data: ticketsRes, isLoading: ticketsLoading } = useQuery({
+  const { data: ticketsRes, isLoading: ticketsLoading, isError: ticketsError, error: ticketsErr, refetch: refetchTickets } = useQuery({
     queryKey: ['service-tickets', ticketStatus, search],
     queryFn: () => api.get<{ data: TicketRecord[] }>('/service/tickets', { params: { ...(ticketStatus ? { status: ticketStatus } : {}), ...(search.trim() ? { search: search.trim() } : {}) } }).then(r => r.data),
+    enabled: tab === 'tickets',
   })
-  const { data: assetsRes, isLoading: assetsLoading } = useQuery({
+  const { data: assetsRes, isLoading: assetsLoading, isError: assetsError, error: assetsErr, refetch: refetchAssets } = useQuery({
     queryKey: ['service-assets', search],
     queryFn: () => api.get<{ data: AssetRecord[] }>('/service/assets', { params: search.trim() ? { search: search.trim() } : {} }).then(r => r.data),
+    enabled: tab === 'assets' || newTicketOpen || newAmcOpen,
   })
-  const { data: amcsRes, isLoading: amcsLoading } = useQuery({
+  const { data: amcsRes, isLoading: amcsLoading, isError: amcsError, error: amcsErr, refetch: refetchAmcs } = useQuery({
     queryKey: ['service-amc', search],
     queryFn: () => api.get<{ data: AmcRecord[] }>('/service/amc', { params: search.trim() ? { search: search.trim() } : {} }).then(r => r.data),
+    enabled: tab === 'amc' || newTicketOpen,
   })
 
   const updateTicketStatus = useMutation({
@@ -165,8 +168,8 @@ export default function ServiceView() {
   return (
     <div className="page">
       <PageHeader
-        title="After-Sales Service, Warranty & AMC"
-        subtitle="Track installed machinery serial numbers, warranty expiries, Annual Maintenance Contracts, and technician field service tickets."
+        title="Service & Maintenance"
+        subtitle="Service tickets, installed equipment, warranties, and maintenance contracts."
         actions={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {tab === 'tickets' && <Button variant="primary" onClick={() => setNewTicketOpen(true)}><Plus size={14} /> New Service Ticket</Button>}
@@ -187,13 +190,13 @@ export default function ServiceView() {
 
       <div role="tablist" className="tabs-line" style={{ marginBottom: 16 }}>
         <button type="button" role="tab" className="tab-line" aria-selected={tab === 'tickets'} onClick={() => setTab('tickets')}>
-          <Wrench size={14} /> Service Tickets ({tickets.length})
+          <Wrench size={14} /> Service Tickets ({summary ? summary.openTickets + summary.completedTickets : tickets.length})
         </button>
         <button type="button" role="tab" className="tab-line" aria-selected={tab === 'assets'} onClick={() => setTab('assets')}>
-          <ShieldCheck size={14} /> Installed Machines &amp; Warranty ({assets.length})
+          <ShieldCheck size={14} /> Installed Equipment ({summary?.totalAssets ?? assets.length})
         </button>
         <button type="button" role="tab" className="tab-line" aria-selected={tab === 'amc'} onClick={() => setTab('amc')}>
-          <FileCheck size={14} /> AMC Contracts ({amcs.length})
+          <FileCheck size={14} /> AMC Contracts ({summary?.activeAmcs ?? amcs.length})
         </button>
       </div>
 
@@ -212,7 +215,9 @@ export default function ServiceView() {
       </div>
 
       {tab === 'tickets' && (
-        ticketsLoading ? <Loading /> : tickets.length === 0 ? (
+        ticketsLoading ? <Loading /> : ticketsError ? (
+          <QueryErrorCard title="Could not load service tickets" message={getErrorMessage(ticketsErr)} onRetry={() => refetchTickets()} />
+        ) : tickets.length === 0 ? (
           <EmptyState icon={<Wrench size={20} />} title="No service tickets yet" description="Log breakdown calls, installations, commissioning, or scheduled AMC preventive maintenance visits." action={<Button variant="primary" onClick={() => setNewTicketOpen(true)}><Plus size={14} /> New Service Ticket</Button>} />
         ) : (
           <div className="card">
@@ -293,7 +298,9 @@ export default function ServiceView() {
       )}
 
       {tab === 'assets' && (
-        assetsLoading ? <Loading /> : assets.length === 0 ? (
+        assetsLoading ? <Loading /> : assetsError ? (
+          <QueryErrorCard title="Could not load installed equipment" message={getErrorMessage(assetsErr)} onRetry={() => refetchAssets()} />
+        ) : assets.length === 0 ? (
           <EmptyState icon={<ShieldCheck size={20} />} title="No installed machines registered" description="Register sold machinery by serial number to track warranty expiries, AMC coverage, and service history." action={<Button variant="primary" onClick={() => setNewAssetOpen(true)}><Plus size={14} /> Register Machine</Button>} />
         ) : (
           <div className="card">
@@ -339,7 +346,9 @@ export default function ServiceView() {
       )}
 
       {tab === 'amc' && (
-        amcsLoading ? <Loading /> : amcs.length === 0 ? (
+        amcsLoading ? <Loading /> : amcsError ? (
+          <QueryErrorCard title="Could not load AMC contracts" message={getErrorMessage(amcsErr)} onRetry={() => refetchAmcs()} />
+        ) : amcs.length === 0 ? (
           <EmptyState icon={<FileCheck size={20} />} title="No AMC contracts yet" description="Create Annual Maintenance Contracts to track scheduled preventive maintenance visits and automatic 30-day renewal alerts." action={<Button variant="primary" onClick={() => setNewAmcOpen(true)}><Plus size={14} /> New AMC Contract</Button>} />
         ) : (
           <div className="card">

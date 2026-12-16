@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -8,7 +9,6 @@ import {
   Plus, Trash2, Edit, CheckCircle2, Circle, Briefcase, ListTodo, Target, CalendarClock, User, FileText,
   Inbox as InboxIcon, Check, X, ShieldAlert, Award, Sparkles, Coins,
 } from 'lucide-react'
-import { SalesCommissionsPanel } from '@/components/SalesCommissionsPanel'
 import {
   useDeals, useCreateDeal, useUpdateDeal, useDeleteDeal, useLeads, useCreateLead, useUpdateLead, useDeleteLead,
   useTasks, useCreateTask, useUpdateTask, useDeleteTask,
@@ -21,6 +21,11 @@ import {
   Avatar, Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, PageHeader, Pagination, Tabs, confirmDialog, formatDate, formatMoney, formatPhone, Select } from '@/components/ui'
 import api, { getErrorMessage } from '@/lib/api'
 import type { Deal, Lead, LeadStatus, Paginated, Task } from '@/types/api'
+
+const SalesCommissionsPanel = dynamic(
+  () => import('@/components/SalesCommissionsPanel').then(m => ({ default: m.SalesCommissionsPanel })),
+  { loading: () => <Loading label="Loading commissions…" /> },
+)
 
 const DEAL_STAGES = ['new', 'qualified', 'proposal', 'negotiation', 'won', 'lost']
 const LOST_REASONS = [
@@ -78,7 +83,7 @@ export default function CRM() {
     <div className="page" style={{ maxWidth: tab === 'deals' ? 1480 : undefined }}>
       <PageHeader
         title="CRM"
-        subtitle="Track leads, deals, AI incoming lead triage, sales targets, and follow-up tasks"
+        subtitle="Pipeline deals, leads, targets, commissions, and follow-up tasks."
         actions={
           tab === 'incoming' ? (
             <Button variant="primary" onClick={() => setIncomingOpen(true)}>
@@ -929,7 +934,7 @@ function IncomingLeadsTab({ openModal, onCloseModal }: { openModal: boolean; onC
                   <th className="hide-mobile">Received</th>
                   <th className="hide-mobile">Channel</th>
                   <th>Contact &amp; Message</th>
-                  <th className="hide-mobile">AI Triage</th>
+                  <th className="hide-mobile">Qualification</th>
                   <th>Status</th>
                   <th style={{ width: 110 }}><span className="sr-only">Actions</span></th>
                 </tr>

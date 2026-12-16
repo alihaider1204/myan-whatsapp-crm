@@ -6,7 +6,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { create } from 'zustand'
-import { Check, ChevronDown, Loader2, Search, X } from 'lucide-react'
+import { AlertCircle, Check, ChevronDown, Loader2, RefreshCw, Search, X } from 'lucide-react'
 
 // ── Buttons ─────────────────────────────────────
 
@@ -115,6 +115,33 @@ export function EmptyState({ icon, title, description, action }: { icon?: ReactN
       <div className="empty-title">{title}</div>
       {description && <div className="empty-desc">{description}</div>}
       {action && <div style={{ marginTop: 18, display: 'flex', justifyContent: 'center' }}>{action}</div>}
+    </div>
+  )
+}
+
+export function QueryErrorCard({
+  title = 'Could not load data',
+  message = 'Check your connection and try again.',
+  onRetry,
+}: {
+  title?: string
+  message?: string
+  onRetry?: () => void
+}) {
+  return (
+    <div className="card empty" role="alert">
+      <div className="empty-icon" style={{ color: 'var(--danger)' }}>
+        <AlertCircle size={20} />
+      </div>
+      <div className="empty-title">{title}</div>
+      <div className="empty-desc">{message}</div>
+      {onRetry && (
+        <div style={{ marginTop: 16, display: 'flex', justifyContent: 'center' }}>
+          <Button size="sm" variant="secondary" onClick={onRetry}>
+            <RefreshCw size={13} /> Retry
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

@@ -6,7 +6,7 @@ import { Award, CheckCircle2, Coins, Settings2, Trophy } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import { useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
-import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, Select, formatMoney } from '@/components/ui'
+import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, QueryErrorCard, Select, formatMoney } from '@/components/ui'
 
 interface CommissionLine {
   userId: string
@@ -61,13 +61,19 @@ const PAYOUT_COLOR: Record<string, string> = {
   PAID: '#16A34A',
 }
 
+const PAYOUT_LABEL: Record<string, string> = {
+  PENDING: 'Pending',
+  APPROVED: 'Approved',
+  PAID: 'Paid',
+}
+
 export const SalesCommissionsPanel = memo(function SalesCommissionsPanel() {
   const isAdmin = useHasRole('ADMIN')
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7))
   const [ruleTarget, setRuleTarget] = useState<{ userId: string | null; label: string; baseRatePercent: number; targetBonusRatePercent: number; targetBonusFlat: number; basis: 'EXCL_VAT' | 'GRAND_TOTAL' } | null>(null)
   const [payoutTarget, setPayoutTarget] = useState<CommissionLine | null>(null)
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['crm-commissions', month],
     queryFn: () => api.get<CommissionSummaryResponse>('/crm/commissions', { params: { month } }).then(r => r.data),
     staleTime: 45_000,
@@ -81,7 +87,7 @@ export const SalesCommissionsPanel = memo(function SalesCommissionsPanel() {
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <div className="text-sm text-secondary">
-          Calculated automatically from Accepted Quotations &amp; Monthly Sales Targets (zero purchase cost exposure).
+          Earned commissions and target bonuses from accepted quotations.
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <input
@@ -136,6 +142,8 @@ export const SalesCommissionsPanel = memo(function SalesCommissionsPanel() {
 
       {isLoading ? (
         <Loading />
+      ) : isError ? (
+        <QueryErrorCard title="Could not load commissions" message={getErrorMessage(error)} onRetry={() => refetch()} />
       ) : !lines.length ? (
         <div className="card">
           <EmptyState
@@ -206,11 +214,11 @@ export const SalesCommissionsPanel = memo(function SalesCommissionsPanel() {
                     <td>
                       {l.payout ? (
                         <div>
-                          <Badge color={PAYOUT_COLOR[l.payout.status] || '#64748B'}>{l.payout.status}</Badge>
+                          <Badge color={PAYOUT_COLOR[l.payout.status] || '#64748B'}>{PAYOUT_LABEL[l.payout.status] || l.payout.status}</Badge>
                           {l.payout.reference && <div className="text-xs text-tertiary">{l.payout.reference}</div>}
                         </div>
                       ) : (
-                        <Badge color="#64748B">UNRECORDED</Badge>
+                        <Badge color="#64748B">Not recorded</Badge>
                       )}
                     </td>
                     {isAdmin && (
@@ -269,14 +277,22 @@ function CommissionRuleModal({
   const [error, setError] = useState<string | null>(null)
 
   const save = useMutation({
-    mutationFn: () =>
-      api.post('/crm/commissions/rules', {
+    mutationFn: () => {
+      const base = Number(baseRatePercent)
+      const bonus = Number(targetBonusRatePercent)
+      const flat = Number(targetBonusFlat)
+      if (!Number.isFinite(base) || base < 0 || base > 50) throw new Error('Base commission rate must be between 0% and 50%.')
+      if (!Number.isFinite(bonus) || bonus < 0 || bonus > 50) throw new Error('Target bonus rate must be between 0% and 50%.')
+      if (!Number.isFinite(flat) || flat < 0 || flat > 1_000_000) throw new Error('Flat bonus must be between 0 and 1,000,000.')
+      setError(null)
+      return api.post('/crm/commissions/rules', {
         userId: target.userId,
-        baseRatePercent: Number(baseRatePercent),
-        targetBonusRatePercent: Number(targetBonusRatePercent),
-        targetBonusFlat: Number(targetBonusFlat),
+        baseRatePercent: base,
+        targetBonusRatePercent: bonus,
+        targetBonusFlat: flat,
         basis,
-      }).then(r => r.data),
+      }).then(r => r.data)
+    },
     onSuccess: () => {
       toast.success('Commission rule saved')
       qc.invalidateQueries({ queryKey: ['crm-commissions'] })

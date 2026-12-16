@@ -6,7 +6,7 @@ import { CreditCard, Download, FileText, Plus, Trash2, Truck, Ban, Languages } f
 import api, { getErrorMessage } from '@/lib/api'
 import { useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
-import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, SearchInput, Select, StatCard, confirmDialog, formatMoney } from '@/components/ui'
+import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, QueryErrorCard, SearchInput, Select, StatCard, confirmDialog, formatMoney } from '@/components/ui'
 
 export interface InvoicePaymentRecord {
   id: string
@@ -75,7 +75,7 @@ export default function CommercialInvoicesTab({ currency }: { currency: string }
   const [downloading, setDownloading] = useState<string | null>(null)
   const [nowMs] = useState(() => Date.now())
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['commercial-invoices', statusFilter, typeFilter, search],
     queryFn: () =>
       api
@@ -145,6 +145,8 @@ export default function CommercialInvoicesTab({ currency }: { currency: string }
 
       {isLoading ? (
         <Loading />
+      ) : isError ? (
+        <QueryErrorCard title="Could not load invoices" message={getErrorMessage(error)} onRetry={() => refetch()} />
       ) : rows.length === 0 ? (
         <EmptyState
           icon={<FileText size={20} />}
@@ -260,16 +262,21 @@ function PaymentLedgerModal({ invoice, onClose }: { invoice: CommercialInvoiceRe
   const [error, setError] = useState<string | null>(null)
 
   const addPayment = useMutation({
-    mutationFn: () =>
-      api
+    mutationFn: () => {
+      const amt = Number(amount)
+      if (!Number.isFinite(amt) || amt <= 0) throw new Error('Payment amount must be greater than 0.')
+      if (amt > invoice.balanceDue + 0.01) throw new Error(`Amount cannot exceed the remaining balance (${formatMoney(invoice.balanceDue, invoice.currency)}).`)
+      setError(null)
+      return api
         .post(`/commercial-invoices/${invoice.id}/payments`, {
-          amount: Number(amount),
+          amount: amt,
           method,
           reference: reference.trim() || undefined,
           chequeNumber: method === 'CHEQUE' ? chequeNumber.trim() || undefined : undefined,
           notes: notes.trim() || undefined,
         })
-        .then(r => r.data),
+        .then(r => r.data)
+    },
     onSuccess: () => {
       toast.success('Payment recorded')
       qc.invalidateQueries({ queryKey: ['commercial-invoices'] })

@@ -37,12 +37,20 @@ export function wasErrorShown(err: unknown) {
 export function getErrorMessage(err: unknown, fallback = 'Something went wrong. Please try again.'): string {
   if (typeof err === 'object' && err !== null) shownErrors.add(err)
   const e = err as AxiosError<{ message?: string | string[] }>
+  const status = e?.response?.status
   const msg = e?.response?.data?.message
-  if (Array.isArray(msg)) return msg.join('\n')
-  if (typeof msg === 'string' && msg) return msg
-  if (e?.code === 'ECONNABORTED' || e?.code === 'ETIMEDOUT') return 'The server is taking longer than expected (it may be waking up). Please wait a few seconds and try again.'
-  if (e?.code === 'ERR_NETWORK') return 'Cannot reach the server. Check your connection and try again.'
-  if (e?.response?.status === 429) return 'Too many requests. Please wait a moment and try again.'
+  if (Array.isArray(msg)) {
+    const clean = Array.from(new Set(msg.map(m => String(m || '').trim()).filter(Boolean)))
+    if (clean.length) return clean.join(' · ')
+  }
+  if (typeof msg === 'string' && msg.trim()) return msg.trim()
+  if (e?.code === 'ECONNABORTED' || e?.code === 'ETIMEDOUT') return 'The request timed out. Please wait a moment and try again.'
+  if (e?.code === 'ERR_NETWORK') return 'Unable to reach the server. Check your internet connection and try again.'
+  if (status === 403) return 'You do not have permission to perform this action.'
+  if (status === 404) return 'The requested record could not be found.'
+  if (status === 413) return 'The uploaded file is too large. Please choose a smaller file.'
+  if (status === 429) return 'Too many requests. Please wait a moment and try again.'
+  if (status && status >= 502 && status <= 504) return 'The server is temporarily unavailable. Please try again shortly.'
   return (err as Error)?.message && !(err as Error).message.startsWith('Request failed') ? (err as Error).message : fallback
 }
 

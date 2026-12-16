@@ -145,6 +145,7 @@ export const AR_LABELS = {
 } as const
 
 let cachedFontPaths: { regular: string; bold: string } | null | undefined
+let cachedFontBuffers: { regular: Buffer; bold: Buffer } | null | undefined
 
 export function resolveArabicFontPaths(): { regular: string; bold: string } | null {
   if (cachedFontPaths !== undefined) return cachedFontPaths
@@ -165,13 +166,32 @@ export function resolveArabicFontPaths(): { regular: string; bold: string } | nu
   return null
 }
 
-/** Registers Arabic Regular & Bold fonts on a PDFKit doc; returns true if available. */
-export function registerArabicFonts(doc: any): boolean {
+function getArabicFontBuffers(): { regular: Buffer; bold: Buffer } | null {
+  if (cachedFontBuffers !== undefined) return cachedFontBuffers
   const paths = resolveArabicFontPaths()
-  if (!paths) return false
+  if (!paths) {
+    cachedFontBuffers = null
+    return null
+  }
   try {
-    doc.registerFont('Arabic', paths.regular)
-    doc.registerFont('Arabic-Bold', paths.bold)
+    cachedFontBuffers = {
+      regular: fs.readFileSync(paths.regular),
+      bold: fs.readFileSync(paths.bold),
+    }
+    return cachedFontBuffers
+  } catch {
+    cachedFontBuffers = null
+    return null
+  }
+}
+
+/** Registers in-memory cached Arabic Regular & Bold fonts on a PDFKit doc (zero disk I/O after first load). */
+export function registerArabicFonts(doc: any): boolean {
+  const buffers = getArabicFontBuffers()
+  if (!buffers) return false
+  try {
+    doc.registerFont('Arabic', buffers.regular)
+    doc.registerFont('Arabic-Bold', buffers.bold)
     return true
   } catch {
     return false

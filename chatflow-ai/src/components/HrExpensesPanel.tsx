@@ -6,7 +6,7 @@ import { Banknote, Check, ExternalLink, Plus, Receipt, Trash2, Upload, X } from 
 import api, { getErrorMessage } from '@/lib/api'
 import { useAuthStore } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
-import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, Select, confirmDialog, formatMoney } from '@/components/ui'
+import { Badge, Button, EmptyState, ErrorText, Field, Loading, Modal, QueryErrorCard, Select, confirmDialog, formatMoney } from '@/components/ui'
 
 interface ExpenseClaim {
   id: string
@@ -64,6 +64,15 @@ const STATUS_COLOR: Record<string, string> = {
   REJECTED: '#DC2626',
 }
 
+const STATUS_LABEL: Record<string, string> = {
+  PENDING: 'Pending',
+  APPROVED: 'Approved',
+  ACTIVE: 'Active',
+  REIMBURSED: 'Reimbursed',
+  SETTLED: 'Settled',
+  REJECTED: 'Rejected',
+}
+
 function catLabel(id: string) {
   return EXPENSE_CATEGORIES.find(c => c.id === id)?.label || id.replace(/_/g, ' ')
 }
@@ -108,7 +117,7 @@ function ExpensesSection({ isManager, isAdmin, scopeAll }: { isManager: boolean;
   const [reviewMonth, setReviewMonth] = useState(() => new Date().toISOString().slice(0, 7))
   const [reviewNote, setReviewNote] = useState('')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['hr-expenses', statusFilter, scopeAll],
     queryFn: () =>
       api
@@ -198,6 +207,8 @@ function ExpensesSection({ isManager, isAdmin, scopeAll }: { isManager: boolean;
 
       {isLoading ? (
         <Loading />
+      ) : isError ? (
+        <QueryErrorCard title="Could not load expense claims" message={getErrorMessage(error)} onRetry={() => refetch()} />
       ) : !claims.length ? (
         <div className="card">
           <EmptyState
@@ -248,7 +259,7 @@ function ExpensesSection({ isManager, isAdmin, scopeAll }: { isManager: boolean;
                       <td><Badge color="#64748B">{catLabel(c.category)}</Badge></td>
                       <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{c.expenseDate}</td>
                       <td className="tabular" style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{formatMoney(c.amount, c.currency)}</td>
-                      <td><Badge color={STATUS_COLOR[c.status] || '#64748B'}>{c.status}</Badge></td>
+                      <td><Badge color={STATUS_COLOR[c.status] || '#64748B'}>{STATUS_LABEL[c.status] || c.status}</Badge></td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                         <div className="table-actions" style={{ justifyContent: 'flex-end', gap: 4 }}>
                           {isManager && c.status === 'PENDING' && (
@@ -346,15 +357,21 @@ function SubmitExpenseModal({ onClose }: { onClose: () => void }) {
   }
 
   const submit = useMutation({
-    mutationFn: () =>
-      api.post('/hr/expenses', {
+    mutationFn: () => {
+      if (title.trim().length < 2) throw new Error('Please enter a brief description for this expense.')
+      const amt = Number(amount)
+      if (!Number.isFinite(amt) || amt <= 0 || amt > 1_000_000) throw new Error('Please enter a valid amount greater than 0.')
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(expenseDate)) throw new Error('Please choose a valid expense date.')
+      setError(null)
+      return api.post('/hr/expenses', {
         title: title.trim(),
         category,
-        amount: Number(amount),
+        amount: amt,
         expenseDate,
         receiptUrl: receiptUrl.trim() || undefined,
         notes: notes.trim() || undefined,
-      }).then(r => r.data),
+      }).then(r => r.data)
+    },
     onSuccess: () => {
       toast.success('Expense claim submitted')
       qc.invalidateQueries({ queryKey: ['hr-expenses'] })
@@ -417,7 +434,7 @@ function AdvancesSection({ isAdmin, scopeAll }: { isAdmin: boolean; scopeAll: bo
   const [reviewTarget, setReviewTarget] = useState<{ adv: SalaryAdvance; decision: 'APPROVED' | 'REJECTED' } | null>(null)
   const [reviewNote, setReviewNote] = useState('')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['hr-advances', statusFilter, scopeAll],
     queryFn: () =>
       api
@@ -476,6 +493,8 @@ function AdvancesSection({ isAdmin, scopeAll }: { isAdmin: boolean; scopeAll: bo
 
       {isLoading ? (
         <Loading />
+      ) : isError ? (
+        <QueryErrorCard title="Could not load salary advances" message={getErrorMessage(error)} onRetry={() => refetch()} />
       ) : !advances.length ? (
         <div className="card">
           <EmptyState
@@ -527,7 +546,7 @@ function AdvancesSection({ isAdmin, scopeAll }: { isAdmin: boolean; scopeAll: bo
                         </div>
                       </td>
                       <td className="tabular" style={{ whiteSpace: 'nowrap' }}>{a.startMonth}</td>
-                      <td><Badge color={STATUS_COLOR[a.status] || '#64748B'}>{a.status}</Badge></td>
+                      <td><Badge color={STATUS_COLOR[a.status] || '#64748B'}>{STATUS_LABEL[a.status] || a.status}</Badge></td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                         <div className="table-actions" style={{ justifyContent: 'flex-end', gap: 4 }}>
                           {isAdmin && a.status === 'PENDING' && (
@@ -606,13 +625,20 @@ function RequestAdvanceModal({ onClose }: { onClose: () => void }) {
   const estMonths = amtNum > 0 && instNum > 0 ? Math.ceil(amtNum / instNum) : 0
 
   const submit = useMutation({
-    mutationFn: () =>
-      api.post('/hr/advances', {
-        amount: Number(amount),
-        monthlyInstallment: Number(monthlyInstallment),
+    mutationFn: () => {
+      const amt = Number(amount)
+      const inst = Number(monthlyInstallment)
+      if (!Number.isFinite(amt) || amt <= 0 || amt > 1_000_000) throw new Error('Advance amount must be greater than 0.')
+      if (!Number.isFinite(inst) || inst <= 0 || inst > amt) throw new Error('Monthly deduction must be between 1 and the total advance amount.')
+      if (!/^\d{4}-\d{2}$/.test(startMonth)) throw new Error('Please choose a valid deduction start month.')
+      setError(null)
+      return api.post('/hr/advances', {
+        amount: amt,
+        monthlyInstallment: inst,
         startMonth,
         reason: reason.trim() || undefined,
-      }).then(r => r.data),
+      }).then(r => r.data)
+    },
     onSuccess: () => {
       toast.success('Salary advance requested')
       qc.invalidateQueries({ queryKey: ['hr-advances'] })

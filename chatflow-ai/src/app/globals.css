@@ -663,9 +663,14 @@ html.dark .banner-danger { background: rgba(220, 38, 38, 0.12); color: #FCA5A5; 
 .side-nav-item[aria-current='page'] svg { color: var(--text-primary); }
 
 /* Executive Dark-Slate Sidebar nav items */
+.app-sidebar nav { scrollbar-width: thin; scrollbar-color: rgba(148, 163, 184, 0.22) transparent; }
+.app-sidebar nav::-webkit-scrollbar { width: 5px; }
+.app-sidebar nav::-webkit-scrollbar-track { background: transparent; }
+.app-sidebar nav::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 99px; border: none; }
+.app-sidebar nav::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.38); }
 .app-sidebar .nav-item {
-  width: 100%; display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 11px; border-radius: var(--radius); border: none;
-  background: transparent; color: var(--sidebar-text); font-size: 13.25px; font-weight: 500; cursor: pointer; position: relative; text-align: left;
+  width: 100%; display: flex; align-items: center; gap: 10px; height: 33px; padding: 0 11px; border-radius: var(--radius); border: none;
+  background: transparent; color: var(--sidebar-text); font-size: 13px; font-weight: 500; cursor: pointer; position: relative; text-align: left;
   transition: background-color 0.14s ease, color 0.14s ease;
 }
 .app-sidebar .nav-item svg { color: #64748B; flex-shrink: 0; transition: color 0.14s ease; }
@@ -676,15 +681,14 @@ html.dark .banner-danger { background: rgba(220, 38, 38, 0.12); color: #FCA5A5; 
   box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.25);
 }
 .app-sidebar .nav-item[aria-current='page']::before {
-  content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 0 3px 3px 0; background: #10B981;
+  content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 0 3px 3px 0; background: #10B981;
 }
 .app-sidebar .nav-item[aria-current='page'] svg { color: #34D399; }
 .app-sidebar .nav-section {
-  padding: 15px 11px 5px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #64748B;
+  padding: 11px 11px 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #64748B;
 }
 .app-sidebar .icon-btn { color: #94A3B8; }
 .app-sidebar .icon-btn:hover { background: var(--sidebar-hover); color: #FFFFFF; }
-.app-sidebar::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); }
 
 /* General nav-item (used in light cards like GettingStarted) */
 .nav-item {

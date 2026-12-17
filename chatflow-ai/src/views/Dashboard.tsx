@@ -218,12 +218,12 @@ export default function Dashboard() {
       {/* 1-Click Quick Workspace Launchpad */}
       <div className="quick-strip" aria-label="Quick actions">
         {[
-          { label: 'New Quotation', sub: 'Branded EN/AR PDF', icon: FileText, color: '#059669', href: '/quotations' },
+          { label: 'New Quotation', sub: 'Branded PDF', icon: FileText, color: '#059669', href: '/quotations' },
           { label: 'WhatsApp Inbox', sub: `${k.openConversations ?? 0} active chats`, icon: MessageSquare, color: '#16A34A', href: '/inbox' },
-          { label: 'Deals & Pipeline', sub: `${exec?.totalLeads ?? 0} tracked leads`, icon: Briefcase, color: '#2563EB', href: '/crm' },
-          { label: 'Orders & Invoices', sub: 'SO, Gate Pass & VAT', icon: TrendingUp, color: '#7C3AED', href: '/quotations?tab=orders' },
-          { label: 'UAE HR Suite', sub: 'Letters, PRO & Roster', icon: ShieldCheck, color: '#D97706', href: hasRole(user, 'MANAGER') ? '/hr?tab=parity&sub=letters' : '/hr' },
-          { label: 'Service & AMC', sub: 'Tickets & machines', icon: Wrench, color: '#0891B2', href: '/service' },
+          { label: 'Deals & Leads', sub: `${exec?.totalLeads ?? 0} tracked leads`, icon: Briefcase, color: '#2563EB', href: '/crm' },
+          { label: 'Orders & AR', sub: 'SO & Gate Pass', icon: TrendingUp, color: '#7C3AED', href: '/quotations?tab=orders' },
+          { label: 'UAE HR Suite', sub: 'Letters & Roster', icon: ShieldCheck, color: '#D97706', href: hasRole(user, 'MANAGER') ? '/hr?tab=parity&sub=letters' : '/hr' },
+          { label: 'Service & AMC', sub: 'Tickets & AMC', icon: Wrench, color: '#0891B2', href: '/service' },
         ].map(item => {
           const Icon = item.icon
           return (

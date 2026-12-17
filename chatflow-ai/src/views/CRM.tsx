@@ -63,7 +63,10 @@ function toLocalInput(value?: string | null) {
 export default function CRM() {
   const params = useSearchParams()
   const tabParam = params.get('tab')
-  const [tab, setTab] = useState<CrmTab>(isTab(tabParam) ? tabParam : 'deals')
+  const urlTab: CrmTab = isTab(tabParam) ? tabParam : 'deals'
+  const [tabOverride, setTabOverride] = useState<{ forUrl: string | null; value: CrmTab } | null>(null)
+  const tab: CrmTab = tabOverride && tabOverride.forUrl === tabParam ? tabOverride.value : urlTab
+  const setTab = (next: CrmTab) => setTabOverride({ forUrl: tabParam, value: next })
   const prefillContact = params.get('contact')
   const [dealModal, setDealModal] = useState<Deal | 'new' | null>(null)
   const [leadModal, setLeadModal] = useState<Lead | 'new' | null>(prefillContact ? 'new' : null)
@@ -80,7 +83,7 @@ export default function CRM() {
   const onHoldCount = incomingCountData?.counts?.onHold ?? 0
 
   return (
-    <div className="page" style={{ maxWidth: tab === 'deals' ? 1480 : undefined }}>
+    <div className="page">
       <PageHeader
         title="CRM"
         subtitle="Pipeline deals, leads, targets, commissions, and follow-up tasks."

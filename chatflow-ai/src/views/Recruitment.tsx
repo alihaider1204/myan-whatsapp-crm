@@ -192,7 +192,7 @@ export default function Recruitment() {
   const interviewed = (stats?.byStage?.INTERVIEW || 0) + (stats?.byStage?.ASSESSMENT || 0) + (stats?.byStage?.OFFER || 0)
 
   return (
-    <div className="page" style={{ maxWidth: tab === 'board' && view === 'board' ? 1480 : undefined }}>
+    <div className="page">
       <PageHeader
         title="Recruitment"
         subtitle="Hiring pipeline, candidate talent pool, and automated CV screening."

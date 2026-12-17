@@ -133,11 +133,18 @@ export const HrExtensionsPanel = memo(function HrExtensionsPanel() {
   const sp = useSearchParams()
   const isAdmin = useHasRole('ADMIN')
   const reqSub = sp?.get('sub')
-  const [sub, setSub] = useState<'eosb' | 'assets' | 'overtime'>(() => {
-    if (reqSub === 'assets' || reqSub === 'overtime') return reqSub
-    if (reqSub === 'eosb' && isAdmin) return 'eosb'
-    return isAdmin ? 'eosb' : 'assets'
-  })
+  type ExtSub = 'eosb' | 'assets' | 'overtime'
+  const derivedSub: ExtSub =
+    reqSub === 'assets' || reqSub === 'overtime'
+      ? reqSub
+      : reqSub === 'eosb' && isAdmin
+        ? 'eosb'
+        : isAdmin
+          ? 'eosb'
+          : 'assets'
+  const [subOverride, setSubOverride] = useState<{ forUrl: string | null; value: ExtSub } | null>(null)
+  const sub: ExtSub = subOverride && subOverride.forUrl === reqSub ? subOverride.value : derivedSub
+  const setSub = (next: ExtSub) => setSubOverride({ forUrl: reqSub, value: next })
 
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 16 }}>

@@ -6,34 +6,34 @@ import { Inbox, Bot, Megaphone, ShieldCheck, Sparkles } from 'lucide-react'
 import { displayFont, authBodyFont } from '@/lib/fonts'
 
 const FEATURES = [
-  { icon: Inbox, text: 'One shared inbox for WhatsApp, Instagram and Messenger' },
-  { icon: Bot, text: 'No-code chatbots and automations that hand over to your team' },
-  { icon: Megaphone, text: 'Broadcast campaigns with approved WhatsApp templates' },
-  { icon: ShieldCheck, text: 'Role-based access, audit logs and opt-out handling built in' },
+  { icon: Inbox, text: 'Unified WhatsApp Business CRM inbox with instant lead & quote actions' },
+  { icon: Bot, text: 'UAE FTA VAT Quotations, Sales Orders, Gate Pass POD & Peppol e-Invoicing' },
+  { icon: Megaphone, text: 'Multi-company warehouses, procurement POs, AMC service & CEO monitor' },
+  { icon: ShieldCheck, text: 'UAE HR Parity: WPS payroll, EN/AR letters, 30-day leave, PRO vault & roster' },
 ]
 
 const STEPS = [
-  { label: 'Connect your channels', color: '#1ED08A' },
-  { label: 'Set up your workspace', color: '#5ED7D7' },
-  { label: 'Reply and grow', color: '#B9A2FF' },
+  { label: 'Connect WhatsApp & company TRN', color: '#1ED08A' },
+  { label: 'Load equipment catalog & warehouses', color: '#5ED7D7' },
+  { label: 'Quote, invoice & manage teams in one place', color: '#B9A2FF' },
 ]
 
 function ConversationPreview() {
   return (
     <div className="auth-card" style={{ maxWidth: 440, padding: 16 }}>
       <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-        <span style={{ width: 38, height: 38, borderRadius: '50%', background: '#D2F3E3', color: '#0A6B49', fontWeight: 700, fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>SA</span>
+        <span style={{ width: 38, height: 38, borderRadius: '50%', background: '#D2F3E3', color: '#0A6B49', fontWeight: 700, fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>AM</span>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, fontWeight: 700, color: '#fff' }}>
-            <span>Sara Ahmed</span>
+            <span>Al Mansoor Woodworks LLC</span>
             <span style={{ fontSize: 12, fontWeight: 500, color: '#8FA59B' }}>now</span>
           </span>
-          <span style={{ display: 'block', fontSize: 13.5, color: '#B6C8BF', marginTop: 2 }}>Is the blue one still in stock?</span>
+          <span style={{ display: 'block', fontSize: 13.5, color: '#B6C8BF', marginTop: 2 }}>Please send VAT quotation for 2x Edge Banding machines</span>
         </span>
       </div>
       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginTop: 14, background: '#1ED08A', color: '#04130D', fontSize: 12.5, fontWeight: 700, padding: '8px 14px', borderRadius: 999 }}>
         <Sparkles size={14} strokeWidth={2.4} />
-        Suggested reply ready
+        1-Click Branded PDF Quote ready
       </div>
     </div>
   )
@@ -42,7 +42,7 @@ function ConversationPreview() {
 function SetupSteps() {
   return (
     <div className="auth-card" style={{ maxWidth: 460, padding: '20px 22px' }}>
-      <div className="auth-display" style={{ fontSize: 17, fontWeight: 700, color: '#fff', letterSpacing: '-0.01em' }}>Live in an afternoon</div>
+      <div className="auth-display" style={{ fontSize: 17, fontWeight: 700, color: '#fff', letterSpacing: '-0.01em' }}>Ready for your whole group</div>
       <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 12, fontSize: 14.5, color: '#B6C8BF' }}>
         {STEPS.map((s, i) => (
           <div key={s.label} style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
@@ -65,28 +65,28 @@ export default function AuthShell({ children, variant = 'login' }: { children: R
               <path d="M4 5h16v11H9l-5 4z" />
             </svg>
           </span>
-          ChatFlow AI
+          MYAN Group CRM
         </Link>
 
         <div className="auth-hide-sm" style={{ maxWidth: 560 }}>
           <h1 className="auth-display auth-headline">
-            Every customer conversation <span style={{ color: '#1ED08A' }}>in one place</span>
+            One platform for sales, finance <span style={{ color: '#1ED08A' }}>&amp; UAE HR</span>
           </h1>
-          <p style={{ fontSize: 18, lineHeight: 1.6, color: '#9FB4AA', margin: '22px 0 0', maxWidth: 460 }}>
-            Reply faster, automate the repetitive work and keep your whole team in sync.
+          <p style={{ fontSize: 17.5, lineHeight: 1.6, color: '#9FB4AA', margin: '22px 0 0', maxWidth: 480 }}>
+            Run WhatsApp sales, VAT quotations, order-to-cash warehouses, field service, and UAE payroll from a single fast workspace.
           </p>
-          <ul style={{ listStyle: 'none', margin: '40px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: 18 }}>
+          <ul style={{ listStyle: 'none', margin: '36px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
             {FEATURES.map(({ icon: Icon, text }) => (
               <li key={text} style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
                 <span className="auth-feature-icon"><Icon size={20} color="#1ED08A" /></span>
-                <span style={{ fontSize: 16, lineHeight: 1.5, color: '#DCE8E2' }}>{text}</span>
+                <span style={{ fontSize: 15.5, lineHeight: 1.5, color: '#DCE8E2' }}>{text}</span>
               </li>
             ))}
           </ul>
-          <div style={{ marginTop: 44 }}>{variant === 'register' ? <SetupSteps /> : <ConversationPreview />}</div>
+          <div style={{ marginTop: 40 }}>{variant === 'register' ? <SetupSteps /> : <ConversationPreview />}</div>
         </div>
 
-        <div className="auth-hide-sm" style={{ fontSize: 13.5, color: '#7F958B' }}>Built on the official WhatsApp Business Platform.</div>
+        <div className="auth-hide-sm" style={{ fontSize: 13.5, color: '#7F958B' }}>MYAN Group Enterprise Suite · Built for UAE &amp; GCC operations.</div>
       </section>
 
       <section className="auth-panel">

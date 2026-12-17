@@ -536,7 +536,7 @@ export function SearchInput({ value, onChange, onClear, className = '', style, .
 
 export function Badge({ color = '#64748B', dot, children }: { color?: string; dot?: boolean; children: ReactNode }) {
   return (
-    <span className="badge" style={{ background: `${color}1A`, color }}>
+    <span className="badge" style={{ background: `${color}16`, color, border: `1px solid ${color}2B` }}>
       {dot && <span className="badge-dot" />}
       {children}
     </span>

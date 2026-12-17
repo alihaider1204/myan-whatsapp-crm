@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
 import {
   Search, Bell, Moon, Sun, ChevronDown, Plus, MessageSquare, Users, Megaphone, Settings,
-  CreditCard, HelpCircle, LogOut, User, Menu, FileText, ArrowRight,
+  CreditCard, HelpCircle, LogOut, User, Menu, FileText, ArrowRight, Briefcase, Wrench, FileSpreadsheet,
 } from 'lucide-react'
 import api from '@/lib/api'
 import { useAuthStore, authActions, hasRole } from '@/store/auth.store'
@@ -104,6 +104,7 @@ export default function Navbar({ sidebarWidth, darkMode, onDarkMode, onOpenMenu,
   const [searchOpen, setSearchOpen] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [selectedIdx, setSelectedIdx] = useState(0)
   const debounced = useDebounced(query.trim(), 250)
 
   const notifRef = useRef<HTMLDivElement>(null)
@@ -122,13 +123,36 @@ export default function Navbar({ sidebarWidth, darkMode, onDarkMode, onOpenMenu,
     meta: { silent: true },
   })
 
-  const pages = useMemo(() => PAGES.filter(p => !query || p.label.toLowerCase().includes(query.toLowerCase())).slice(0, 6), [query])
+  const pages = useMemo(() => PAGES.filter(p => !query || p.label.toLowerCase().includes(query.toLowerCase())).slice(0, 8), [query])
+
+  const paletteItems = useMemo(() => {
+    const items: Array<{ key: string; kind: 'contact' | 'page'; label: string; sub?: string; path: string; seed?: string }> = []
+    if (debounced.length >= 2 && contactResults?.length) {
+      for (const c of contactResults) {
+        items.push({
+          key: `c-${c.id}`,
+          kind: 'contact',
+          label: c.name || formatPhone(c.phone),
+          sub: c.phone && c.name ? formatPhone(c.phone) : undefined,
+          path: `/contacts?open=${c.id}`,
+          seed: c.id,
+        })
+      }
+    }
+    for (const p of pages) {
+      items.push({ key: `p-${p.path}`, kind: 'page', label: p.label, path: p.path })
+    }
+    return items
+  }, [debounced, contactResults, pages])
+
+  const clampedPaletteIdx = paletteItems.length ? Math.min(selectedIdx, paletteItems.length - 1) : 0
 
   const displayName = user ? `${user.firstName} ${user.lastName}`.trim() : 'User'
 
   const closeSearch = () => {
     setSearchOpen(false)
     setQuery('')
+    setSelectedIdx(0)
   }
 
   useEffect(() => {
@@ -169,9 +193,11 @@ export default function Navbar({ sidebarWidth, darkMode, onDarkMode, onOpenMenu,
 
   const openNotification = (n: Notification) => {
     if (!n.isRead) markRead.mutate(n.id)
-    const d = n.data || {}
-    if (d.conversationId) go(`/inbox?c=${d.conversationId}`)
+    const d = (n.data || {}) as Record<string, unknown>
+    if (typeof d.link === 'string' && d.link.startsWith('/')) go(d.link)
+    else if (d.conversationId) go(`/inbox?c=${d.conversationId}`)
     else if (d.quotationId) go('/quotations')
+    else if (d.employeeDocumentId) go('/hr?tab=documents')
     else if (d.reportType) go('/ceo')
     else if (d.campaignId) go('/campaigns')
     else if (d.taskId) go('/crm?tab=tasks')
@@ -213,30 +239,44 @@ export default function Navbar({ sidebarWidth, darkMode, onDarkMode, onOpenMenu,
         }}
       >
         <Search size={15} />
-        {!isMobile && <span className="truncate" style={{ fontSize: 13, color: 'var(--text-tertiary)', flex: 1 }}>Search…</span>}
+        {!isMobile && <span className="truncate" style={{ fontSize: 13, color: 'var(--text-tertiary)', flex: 1 }}>Search contacts, quotes, HR, pages…</span>}
         {!isMobile && <kbd className="kbd">⌘K</kbd>}
       </button>
 
       <div style={{ flex: 1 }} />
 
       <div ref={quickRef} style={{ position: 'relative' }}>
-        <button type="button" onClick={() => setQuickOpen(!quickOpen)} className="btn btn-primary" aria-label="Quick create" aria-expanded={quickOpen} style={{ paddingRight: 8 }}>
+        <button type="button" onClick={() => setQuickOpen(!quickOpen)} className="btn btn-primary" aria-label="Quick create" aria-expanded={quickOpen} style={{ paddingRight: 10 }}>
           <Plus size={15} />
-          {!isMobile && <span>New</span>}
-          <ChevronDown size={13} style={{ opacity: 0.8 }} />
+          {!isMobile && <span>Quick New</span>}
+          <ChevronDown size={13} style={{ opacity: 0.85 }} />
         </button>
         {quickOpen && (
-          <div className="dropdown" style={{ top: 'calc(100% + 6px)', right: 0, width: 220 }}>
+          <div className="dropdown" style={{ top: 'calc(100% + 6px)', right: 0, width: 244 }}>
+            <div className="dropdown-label">Sales &amp; Operations</div>
             {[
-              { icon: MessageSquare, label: 'New conversation', path: '/inbox?new=1' },
+              { icon: FileSpreadsheet, label: 'New quotation', path: '/quotations' },
+              { icon: Briefcase, label: 'New CRM deal', path: '/crm' },
               { icon: Users, label: 'Add contact', path: '/contacts?new=1' },
-              ...(hasRole(user, 'MANAGER') ? [{ icon: Megaphone, label: 'Create campaign', path: '/campaigns?new=1' }] : []),
-              { icon: FileText, label: 'New template', path: '/templates?new=1' },
+              { icon: MessageSquare, label: 'New WhatsApp chat', path: '/inbox?new=1' },
+              { icon: Wrench, label: 'Log service ticket', path: '/service' },
             ].map(({ icon: Icon, label, path }) => (
               <button key={label} type="button" onClick={() => go(path)} className="dropdown-item">
                 <Icon size={15} /> {label}
               </button>
             ))}
+            {hasRole(user, 'MANAGER') && (
+              <>
+                <div className="dropdown-sep" />
+                <div className="dropdown-label">HR &amp; Campaigns</div>
+                <button type="button" onClick={() => go('/hr?tab=parity&sub=letters')} className="dropdown-item">
+                  <FileText size={15} /> Issue UAE HR letter
+                </button>
+                <button type="button" onClick={() => go('/campaigns?new=1')} className="dropdown-item">
+                  <Megaphone size={15} /> Create campaign
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -360,25 +400,45 @@ export default function Navbar({ sidebarWidth, darkMode, onDarkMode, onOpenMenu,
               <input
                 autoFocus
                 value={query}
-                onChange={e => setQuery(e.target.value)}
-                placeholder="Search contacts or jump to a page…"
+                onChange={e => {
+                  setQuery(e.target.value)
+                  setSelectedIdx(0)
+                }}
+                placeholder="Search contacts or jump to any module (↑↓ to navigate, Enter to open)…"
                 style={{ flex: 1, border: 'none', outline: 'none', fontSize: 15, color: 'var(--text-primary)', background: 'transparent', minWidth: 0 }}
                 onKeyDown={e => {
-                  if (e.key === 'Enter') {
-                    const first = contactResults?.[0]
-                    if (first) go(`/contacts?open=${first.id}`)
-                    else if (pages[0]) go(pages[0].path)
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault()
+                    setSelectedIdx(i => (paletteItems.length ? (i + 1) % paletteItems.length : 0))
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault()
+                    setSelectedIdx(i => (paletteItems.length ? (i - 1 + paletteItems.length) % paletteItems.length : 0))
+                  } else if (e.key === 'Enter') {
+                    e.preventDefault()
+                    const active = paletteItems[clampedPaletteIdx]
+                    if (active) go(active.path)
                   }
                 }}
               />
               <kbd className="kbd" style={{ cursor: 'pointer' }} onClick={closeSearch}>Esc</kbd>
             </div>
-            <div style={{ padding: 6, maxHeight: 400, overflowY: 'auto' }}>
+            <div style={{ padding: 6, maxHeight: 420, overflowY: 'auto' }}>
               {debounced.length >= 2 && (
                 <>
                   <div className="dropdown-label">Contacts {searching && '…'}</div>
-                  {(contactResults || []).map(c => (
-                    <button key={c.id} type="button" onClick={() => go(`/contacts?open=${c.id}`)} className="dropdown-item" style={{ padding: '8px 10px' }}>
+                  {(contactResults || []).map((c, idx) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onMouseEnter={() => setSelectedIdx(idx)}
+                      onClick={() => go(`/contacts?open=${c.id}`)}
+                      className="dropdown-item"
+                      style={{
+                        padding: '8px 10px',
+                        background: clampedPaletteIdx === idx ? 'var(--primary-soft)' : undefined,
+                        color: clampedPaletteIdx === idx ? 'var(--primary-text)' : undefined,
+                      }}
+                    >
                       <Avatar name={c.name || formatPhone(c.phone)} seed={c.id} size={24} />
                       <span style={{ fontWeight: 500 }}>{c.name || formatPhone(c.phone)}</span>
                       {c.phone && c.name && <span style={{ color: 'var(--text-secondary)', marginLeft: 'auto', fontSize: 12 }}>{formatPhone(c.phone)}</span>}
@@ -387,13 +447,29 @@ export default function Navbar({ sidebarWidth, darkMode, onDarkMode, onOpenMenu,
                   {!searching && !contactResults?.length && <div style={{ padding: '6px 10px 10px', fontSize: 13, color: 'var(--text-secondary)' }}>No contacts found</div>}
                 </>
               )}
-              <div className="dropdown-label">Pages</div>
-              {pages.map(item => (
-                <button key={item.path} type="button" onClick={() => go(item.path)} className="dropdown-item" style={{ padding: '8px 10px' }}>
-                  <ArrowRight size={14} />
-                  {item.label}
-                </button>
-              ))}
+              <div className="dropdown-label">Jump to Module</div>
+              {pages.map((item, idx) => {
+                const flatIdx = (debounced.length >= 2 ? (contactResults?.length || 0) : 0) + idx
+                const active = clampedPaletteIdx === flatIdx
+                return (
+                  <button
+                    key={item.path}
+                    type="button"
+                    onMouseEnter={() => setSelectedIdx(flatIdx)}
+                    onClick={() => go(item.path)}
+                    className="dropdown-item"
+                    style={{
+                      padding: '8px 10px',
+                      background: active ? 'var(--primary-soft)' : undefined,
+                      color: active ? 'var(--primary-text)' : undefined,
+                      fontWeight: active ? 600 : 400,
+                    }}
+                  >
+                    <ArrowRight size={14} style={{ color: active ? 'var(--primary)' : undefined }} />
+                    {item.label}
+                  </button>
+                )
+              })}
               {!pages.length && <div style={{ padding: '6px 10px 10px', fontSize: 13, color: 'var(--text-secondary)' }}>No pages match</div>}
             </div>
           </div>

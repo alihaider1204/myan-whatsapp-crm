@@ -180,23 +180,22 @@ export default function Quotations() {
   const canViewCost = org?.currentPermissions?.canViewCostPrice ?? isAdmin
   const canViewMargin = org?.currentPermissions?.canViewProfitMargin ?? isAdmin
   const urlTab = searchParams.get('tab')
-  const [tab, setTab] = useState<'quotes' | 'orders' | 'invoices' | 'finance' | 'procurement' | 'inventory' | 'approvals' | 'products' | 'pages' | 'template'>(() =>
-    urlTab === 'orders'
-      ? 'orders'
-      : urlTab === 'invoices'
-        ? 'invoices'
-        : urlTab === 'finance'
-          ? 'finance'
-          : urlTab === 'procurement'
-            ? 'procurement'
-            : urlTab === 'inventory'
-              ? 'inventory'
-              : urlTab === 'products'
-                ? 'products'
-                : urlTab === 'pages'
-                  ? 'pages'
-                  : 'quotes',
-  )
+  type QuoteTab = 'quotes' | 'orders' | 'invoices' | 'finance' | 'procurement' | 'inventory' | 'approvals' | 'products' | 'pages' | 'template'
+  const derivedTab: QuoteTab =
+    urlTab === 'orders' ||
+    urlTab === 'invoices' ||
+    urlTab === 'finance' ||
+    urlTab === 'procurement' ||
+    urlTab === 'inventory' ||
+    urlTab === 'approvals' ||
+    urlTab === 'products' ||
+    urlTab === 'pages' ||
+    urlTab === 'template'
+      ? urlTab
+      : 'quotes'
+  const [tabOverride, setTabOverride] = useState<{ forUrl: string | null; value: QuoteTab } | null>(null)
+  const tab: QuoteTab = tabOverride && tabOverride.forUrl === urlTab ? tabOverride.value : derivedTab
+  const setTab = (next: QuoteTab) => setTabOverride({ forUrl: urlTab, value: next })
 
   return (
     <div className="page">

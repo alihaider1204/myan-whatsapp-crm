@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
-import { MessageSquare, Inbox, UserPlus, CheckCircle2, Clock, Megaphone, Circle, CheckCircle, ArrowUpRight, FileWarning, Sparkles, Plus, TrendingUp, FileText, ShieldCheck, ListTodo, Building2 } from 'lucide-react'
+import { MessageSquare, Inbox, UserPlus, CheckCircle2, Clock, Megaphone, Circle, CheckCircle, ArrowUpRight, FileWarning, Sparkles, Plus, TrendingUp, FileText, ShieldCheck, ListTodo, Building2, Briefcase, Wrench } from 'lucide-react'
 import api from '@/lib/api'
 import { useDashboardAnalytics, AnalyticsRange } from '@/hooks/useAnalytics'
 import { useConversations } from '@/hooks/useConversations'
@@ -132,6 +132,31 @@ export default function Dashboard() {
 
       <GettingStarted />
 
+      {/* 1-Click Quick Workspace Launchpad */}
+      <div className="quick-strip" aria-label="Quick actions">
+        {[
+          { label: 'New Quotation', sub: 'Branded EN/AR PDF', icon: FileText, color: '#059669', href: '/quotations' },
+          { label: 'WhatsApp Inbox', sub: `${k.openConversations ?? 0} open chats`, icon: MessageSquare, color: '#16A34A', href: '/inbox' },
+          { label: 'Deals & Leads', sub: 'Pipeline & tasks', icon: Briefcase, color: '#2563EB', href: '/crm' },
+          { label: 'Orders & Invoices', sub: 'SO, Gate Pass & VAT', icon: TrendingUp, color: '#7C3AED', href: '/quotations?tab=orders' },
+          { label: 'UAE HR Suite', sub: 'Letters, PRO & Roster', icon: ShieldCheck, color: '#D97706', href: hasRole(user, 'MANAGER') ? '/hr?tab=parity&sub=letters' : '/hr' },
+          { label: 'Service & AMC', sub: 'Tickets & machines', icon: Wrench, color: '#0891B2', href: '/service' },
+        ].map(item => {
+          const Icon = item.icon
+          return (
+            <button key={item.label} type="button" className="quick-pill" onClick={() => router.push(item.href)}>
+              <span className="quick-pill-icon" style={{ background: `${item.color}16`, color: item.color }}>
+                <Icon size={16} />
+              </span>
+              <span style={{ minWidth: 0 }}>
+                <span className="truncate" style={{ display: 'block', lineHeight: 1.25 }}>{item.label}</span>
+                <span className="quick-pill-sub truncate">{item.sub}</span>
+              </span>
+            </button>
+          )
+        })}
+      </div>
+
       {exec && (
         <div style={{ marginBottom: 20, display: 'grid', gap: 14 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
@@ -139,11 +164,12 @@ export default function Dashboard() {
               className="card card-interactive"
               onClick={() => router.push('/quotations')}
               style={{
-                padding: 18,
+                padding: '18px 20px',
                 cursor: 'pointer',
-                background: 'linear-gradient(135deg, var(--primary) 0%, #047857 100%)',
+                background: 'linear-gradient(135deg, #059669 0%, #047857 60%, #065F46 100%)',
                 color: '#FFFFFF',
-                border: 'none',
+                border: '1px solid rgba(255,255,255,0.12)',
+                boxShadow: '0 8px 22px -8px rgba(5, 150, 105, 0.45)',
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, opacity: 0.9, fontWeight: 500 }}>

@@ -141,11 +141,14 @@ const BankSlipsAndTrnPanel = dynamic(
 export const FinanceArToolsPanel = memo(function FinanceArToolsPanel({ currency }: { currency: string }) {
   const sp = useSearchParams()
   const initialSub = sp?.get('sub')
-  const [sub, setSub] = useState<'soa' | 'pdc' | 'credit-notes' | 'vat' | 'corporate-tax' | 'bank-slips'>(
+  type FinSub = 'soa' | 'pdc' | 'credit-notes' | 'vat' | 'corporate-tax' | 'bank-slips'
+  const derivedSub: FinSub =
     initialSub === 'pdc' || initialSub === 'credit-notes' || initialSub === 'vat' || initialSub === 'corporate-tax' || initialSub === 'bank-slips'
       ? initialSub
-      : 'soa',
-  )
+      : 'soa'
+  const [subOverride, setSubOverride] = useState<{ forUrl: string | null; value: FinSub } | null>(null)
+  const sub: FinSub = subOverride && subOverride.forUrl === initialSub ? subOverride.value : derivedSub
+  const setSub = (next: FinSub) => setSubOverride({ forUrl: initialSub, value: next })
 
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 16 }}>

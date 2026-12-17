@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import {
   LayoutDashboard, MessageSquare, Users, Megaphone, FileText, Bot, BarChart3, Workflow,
   Puzzle, Receipt, Settings, LogOut, PanelLeftClose, PanelLeftOpen, ChevronsUpDown, HelpCircle,
-  UsersRound, Briefcase, Check, Clock, UserCheck, Wrench, type LucideIcon,
+  UsersRound, Briefcase, Check, Clock, UserCheck, Wrench, ShieldCheck, LineChart, FileSpreadsheet, type LucideIcon,
 } from 'lucide-react'
 import api from '@/lib/api'
 import { useAuthStore, authActions, hasRole } from '@/store/auth.store'
@@ -19,19 +19,30 @@ type NavItem = { icon: LucideIcon; label: string; path: string; minRole?: Role }
 
 const NAV: Array<{ section?: string; items: NavItem[] }> = [
   {
+    section: 'Sales & CRM',
     items: [
       { icon: LayoutDashboard, label: 'Dashboard', path: '/dashboard' },
-      { icon: MessageSquare, label: 'Inbox', path: '/inbox' },
+      { icon: MessageSquare, label: 'WhatsApp Inbox', path: '/inbox' },
       { icon: Users, label: 'Contacts', path: '/contacts' },
-      { icon: Briefcase, label: 'CRM', path: '/crm' },
-      { icon: FileText, label: 'Quotations', path: '/quotations' },
+      { icon: Briefcase, label: 'Deals & Leads', path: '/crm' },
+    ],
+  },
+  {
+    section: 'Commercial & Service',
+    items: [
+      { icon: FileSpreadsheet, label: 'Quotations & Finance', path: '/quotations' },
       { icon: Wrench, label: 'Service & AMC', path: '/service' },
-      { icon: Clock, label: 'HR & Attendance', path: '/hr' },
+    ],
+  },
+  {
+    section: 'People & UAE HR',
+    items: [
+      { icon: Clock, label: 'HR & Payroll', path: '/hr' },
       { icon: UserCheck, label: 'Recruitment', path: '/recruitment', minRole: 'MANAGER' },
     ],
   },
   {
-    section: 'Engage',
+    section: 'Engage & AI',
     items: [
       { icon: Megaphone, label: 'Campaigns', path: '/campaigns', minRole: 'MANAGER' },
       { icon: FileText, label: 'Templates', path: '/templates' },
@@ -40,12 +51,12 @@ const NAV: Array<{ section?: string; items: NavItem[] }> = [
     ],
   },
   {
-    section: 'Workspace',
+    section: 'Executive & Admin',
     items: [
-      { icon: BarChart3, label: 'CEO Monitor', path: '/ceo', minRole: 'MANAGER' },
-      { icon: BarChart3, label: 'Analytics', path: '/analytics' },
-      { icon: FileText, label: 'Reports', path: '/reports' },
-      { icon: UsersRound, label: 'Team', path: '/teams' },
+      { icon: ShieldCheck, label: 'CEO Monitor', path: '/ceo', minRole: 'MANAGER' },
+      { icon: LineChart, label: 'Analytics', path: '/analytics' },
+      { icon: BarChart3, label: 'Reports', path: '/reports' },
+      { icon: UsersRound, label: 'Team & Roles', path: '/teams' },
       { icon: Puzzle, label: 'Integrations', path: '/integrations' },
       { icon: Receipt, label: 'Billing', path: '/billing', minRole: 'ADMIN' },
       { icon: Settings, label: 'Settings', path: '/settings' },
@@ -169,14 +180,22 @@ export default function Sidebar({ collapsed, onCollapse, mobileOpen, onMobileClo
             aria-label={narrow ? orgName : undefined}
             title={narrow ? orgName : undefined}
             className="nav-item"
-            style={{ height: 44, padding: narrow ? 0 : '0 8px', justifyContent: narrow ? 'center' : 'flex-start', gap: 10 }}
+            style={{
+              height: 48,
+              padding: narrow ? 0 : '0 10px',
+              justifyContent: narrow ? 'center' : 'flex-start',
+              gap: 10,
+              border: narrow ? 'none' : '1px solid var(--border)',
+              background: narrow ? 'transparent' : 'var(--bg-subtle)',
+              borderRadius: 'var(--radius-md)',
+            }}
           >
             <Logo size={28} />
             {!narrow && (
               <>
                 <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
-                  <span className="truncate" style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', lineHeight: 1.25 }}>{orgName}</span>
-                  <span className="truncate" style={{ display: 'block', fontSize: 11, color: 'var(--text-secondary)', fontWeight: 400 }}>ChatFlow AI</span>
+                  <span className="truncate" style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.25 }}>{orgName}</span>
+                  <span className="truncate" style={{ display: 'block', fontSize: 11, color: 'var(--text-secondary)', fontWeight: 500 }}>MYAN Group CRM</span>
                 </span>
                 <ChevronsUpDown size={14} />
               </>

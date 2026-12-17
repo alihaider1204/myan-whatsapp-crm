@@ -262,7 +262,10 @@ function fileToDataUrl(file: File): Promise<string> {
 
 export const HrParityPanel = memo(function HrParityPanel({ initialSub }: { initialSub?: ParitySubTab }) {
   const isAdmin = useHasRole('ADMIN')
-  const [sub, setSub] = useState<ParitySubTab>(initialSub || 'letters')
+  const derivedSub: ParitySubTab = initialSub || 'letters'
+  const [subOverride, setSubOverride] = useState<{ forUrl: ParitySubTab | undefined; value: ParitySubTab } | null>(null)
+  const sub: ParitySubTab = subOverride && subOverride.forUrl === initialSub ? subOverride.value : derivedSub
+  const setSub = (next: ParitySubTab) => setSubOverride({ forUrl: initialSub, value: next })
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>

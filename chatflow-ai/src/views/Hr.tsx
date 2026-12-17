@@ -167,18 +167,21 @@ export default function Hr() {
   const isOwner = useHasRole('OWNER')
   const isAdmin = useHasRole('ADMIN')
   const isManager = useHasRole('MANAGER')
-  const [tab, setTab] = useState<'my' | 'leaves' | 'expenses' | 'payslip' | 'documents' | 'extensions' | 'parity' | 'team' | 'payroll'>(
+  type HrTab = 'my' | 'leaves' | 'expenses' | 'payslip' | 'documents' | 'extensions' | 'parity' | 'team' | 'payroll'
+  const derivedTab: HrTab =
     initialTab === 'documents' ||
-      initialTab === 'leaves' ||
-      initialTab === 'payroll' ||
-      initialTab === 'team' ||
-      initialTab === 'expenses' ||
-      initialTab === 'payslip' ||
-      initialTab === 'extensions' ||
-      initialTab === 'parity'
+    initialTab === 'leaves' ||
+    initialTab === 'payroll' ||
+    initialTab === 'team' ||
+    initialTab === 'expenses' ||
+    initialTab === 'payslip' ||
+    initialTab === 'extensions' ||
+    initialTab === 'parity'
       ? initialTab
-      : 'my',
-  )
+      : 'my'
+  const [tabOverride, setTabOverride] = useState<{ forUrl: string | null; value: HrTab } | null>(null)
+  const tab: HrTab = tabOverride && tabOverride.forUrl === initialTab ? tabOverride.value : derivedTab
+  const setTab = (next: HrTab) => setTabOverride({ forUrl: initialTab, value: next })
   const [scopeAll, setScopeAll] = useState(false)
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7))
 

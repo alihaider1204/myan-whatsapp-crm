@@ -3,7 +3,7 @@ import { Job } from 'bullmq'
 import { Logger } from '@nestjs/common'
 import { AutomationEngineService } from '../modules/automation/automation-engine.service'
 
-@Processor('automation-actions')
+@Processor('automation-actions', { drainDelay: 30, stalledInterval: 120_000 })
 export class AutomationProcessor extends WorkerHost {
   private readonly logger = new Logger(AutomationProcessor.name)
 

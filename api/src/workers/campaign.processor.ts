@@ -10,7 +10,7 @@ const BATCH_SIZE = 100
 /** Messages per second. Meta Cloud API supports up to 80/s per number; stay well below by default. */
 const RATE_PER_SECOND = Math.max(1, Math.min(50, Number(process.env.CAMPAIGN_RATE_PER_SECOND) || 10))
 
-@Processor('campaign-send', { lockDuration: 120_000 })
+@Processor('campaign-send', { lockDuration: 120_000, drainDelay: 30, stalledInterval: 120_000 })
 export class CampaignProcessor extends WorkerHost {
   private readonly logger = new Logger(CampaignProcessor.name)
 

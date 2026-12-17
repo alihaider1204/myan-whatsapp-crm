@@ -7,7 +7,7 @@ import { NotificationsService } from '../modules/notifications/notifications.ser
 
 const TEMPLATE_STATUSES = ['APPROVED', 'REJECTED', 'PENDING', 'PAUSED', 'DISABLED']
 
-@Processor('webhook-ingest')
+@Processor('webhook-ingest', { drainDelay: 30, stalledInterval: 120_000 })
 export class WebhookProcessor extends WorkerHost {
   private readonly logger = new Logger(WebhookProcessor.name)
 

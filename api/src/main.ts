@@ -58,7 +58,7 @@ async function bootstrap() {
   app.use(helmet({ contentSecurityPolicy: isProd ? undefined : false, crossOriginResourcePolicy: { policy: 'cross-origin' } }))
   app.use(compression({ threshold: 1024, level: 6 }))
   app.use(cookieParser())
-  app.useBodyParser('json', { limit: '2mb' })
+  app.useBodyParser('json', { limit: '5mb' })
 
   // Strip NUL bytes (\u0000) and prototype-pollution keys from JSON bodies & query params
   // so PostgreSQL UTF-8 text columns never throw unhandled 500 errors on malformed input.

@@ -2599,7 +2599,7 @@ model PortalPaymentProof {
   contactId         String?   @map("contact_id")
   payerName         String    @map("payer_name")
   payerEmail        String?   @map("payer_email")
-  paymentMethod     String    @default("BANK_TRANSFER") // BANK_TRANSFER | CHEQUE | ONLINE_LINK
+  paymentMethod     String    @default("BANK_TRANSFER") @map("payment_method") // BANK_TRANSFER | CHEQUE | ONLINE_LINK
   amount            Float
   currency          String    @default("AED")
   transferReference String?   @map("transfer_reference")

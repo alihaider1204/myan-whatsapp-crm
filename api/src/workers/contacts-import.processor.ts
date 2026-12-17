@@ -5,7 +5,7 @@ import { ContactsService } from '../modules/contacts/contacts.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { NotificationsService } from '../modules/notifications/notifications.service'
 
-@Processor('contacts-import')
+@Processor('contacts-import', { drainDelay: 30, stalledInterval: 120_000 })
 export class ContactsImportProcessor extends WorkerHost {
   private readonly logger = new Logger(ContactsImportProcessor.name)
 

@@ -359,7 +359,7 @@ export default function Recruitment() {
               {BOARD_STAGES.map(st => {
                 const col = candidates.filter(c => c.stage === st.id)
                 return (
-                  <div key={st.id} className="board-col">
+                  <div key={st.id} className="board-col" style={{ borderTop: `3px solid ${st.color}` }}>
                     <div className="board-col-head">
                       <span className="board-col-title">
                         <span style={{ width: 8, height: 8, borderRadius: 99, background: st.color, display: 'inline-block' }} />

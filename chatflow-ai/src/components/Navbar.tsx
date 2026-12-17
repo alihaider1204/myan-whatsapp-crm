@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { createPortal } from 'react-dom'
-import { useRouter } from 'next/navigation'
+import { useRouter, usePathname } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
 import {
   Search, Bell, Moon, Sun, ChevronDown, Plus, MessageSquare, Users, Megaphone, Settings,
@@ -90,8 +90,33 @@ function useDebounced<T>(value: T, ms: number) {
   return v
 }
 
+const ROUTE_TITLES: Record<string, string> = {
+  '/dashboard': 'Executive Dashboard',
+  '/inbox': 'WhatsApp Inbox',
+  '/contacts': 'Contacts & Accounts',
+  '/crm': 'CRM Pipeline & Leads',
+  '/quotations': 'Quotations, Orders & Finance',
+  '/service': 'Service & Maintenance',
+  '/hr': 'HR, Attendance & UAE Payroll',
+  '/recruitment': 'Recruitment & Hiring',
+  '/campaigns': 'Broadcast Campaigns',
+  '/templates': 'WhatsApp Templates',
+  '/chatbot': 'Chatbot Builder',
+  '/automation': 'Workflow Automation',
+  '/ceo': 'CEO Executive Monitor',
+  '/analytics': 'Analytics',
+  '/reports': 'Reports & Exports',
+  '/teams': 'Team & Permissions',
+  '/integrations': 'Integrations',
+  '/billing': 'Subscription & Billing',
+  '/settings': 'Workspace Settings',
+  '/help': 'Help & Support',
+}
+
 export default function Navbar({ sidebarWidth, darkMode, onDarkMode, onOpenMenu, isMobile }: NavbarProps) {
   const router = useRouter()
+  const pathname = usePathname()
+  const routeTitle = ROUTE_TITLES[pathname] || 'MYAN Group CRM'
   const user = useAuthStore(s => s.user)
   const { data: notifData } = useNotifications()
   const markAllRead = useMarkAllRead()
@@ -210,9 +235,9 @@ export default function Navbar({ sidebarWidth, darkMode, onDarkMode, onOpenMenu,
     <header
       className="app-navbar"
       style={{
-        position: 'fixed', top: 0, right: 0, left: sidebarWidth, height: 56,
-        background: 'color-mix(in srgb, var(--background) 88%, transparent)', backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)',
-        borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', padding: isMobile ? '0 12px' : '0 24px', gap: 8,
+        position: 'fixed', top: 0, right: 0, left: sidebarWidth, height: 58,
+        background: 'color-mix(in srgb, var(--card) 92%, transparent)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)',
+        borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', padding: isMobile ? '0 12px' : '0 24px', gap: 12,
         zIndex: 40, transition: 'left 0.2s ease',
       }}
     >
@@ -222,28 +247,36 @@ export default function Navbar({ sidebarWidth, darkMode, onDarkMode, onOpenMenu,
         </button>
       )}
 
+      {!isMobile && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexShrink: 1 }}>
+          <span className="text-xs text-tertiary truncate" style={{ maxWidth: 160 }}>{user?.orgName || 'Workspace'}</span>
+          <span className="text-xs text-tertiary">/</span>
+          <span className="truncate" style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)' }}>{routeTitle}</span>
+        </div>
+      )}
+
+      <div style={{ flex: 1 }} />
+
       <button
         type="button"
         onClick={() => setSearchOpen(true)}
         aria-label="Search contacts or jump to a page"
         className="search"
         style={{
-          flex: isMobile ? '0 0 auto' : 1,
-          maxWidth: 360,
+          flex: isMobile ? '0 0 auto' : '0 1 340px',
+          width: isMobile ? 'auto' : 320,
           cursor: 'pointer',
           textAlign: 'left',
           minWidth: 0,
           boxShadow: 'none',
-          background: 'var(--card)',
+          background: 'var(--bg-subtle)',
           padding: isMobile ? '0 10px' : undefined,
         }}
       >
         <Search size={15} />
-        {!isMobile && <span className="truncate" style={{ fontSize: 13, color: 'var(--text-tertiary)', flex: 1 }}>Search contacts, quotes, HR, pages…</span>}
+        {!isMobile && <span className="truncate" style={{ fontSize: 13, color: 'var(--text-tertiary)', flex: 1 }}>Search contacts, quotes, HR…</span>}
         {!isMobile && <kbd className="kbd">⌘K</kbd>}
       </button>
-
-      <div style={{ flex: 1 }} />
 
       <div ref={quickRef} style={{ position: 'relative' }}>
         <button type="button" onClick={() => setQuickOpen(!quickOpen)} className="btn btn-primary" aria-label="Quick create" aria-expanded={quickOpen} style={{ paddingRight: 10 }}>

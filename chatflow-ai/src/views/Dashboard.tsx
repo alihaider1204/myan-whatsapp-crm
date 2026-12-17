@@ -5,7 +5,10 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
-import { MessageSquare, Inbox, UserPlus, CheckCircle2, Clock, Megaphone, Circle, CheckCircle, ArrowUpRight, FileWarning, Sparkles, Plus, TrendingUp, FileText, ShieldCheck, ListTodo, Building2, Briefcase, Wrench } from 'lucide-react'
+import {
+  MessageSquare, Inbox, UserPlus, CheckCircle2, Clock, Megaphone, Circle, CheckCircle, ArrowUpRight,
+  FileWarning, Sparkles, Plus, TrendingUp, FileText, ShieldCheck, Building2, Briefcase, Wrench,
+} from 'lucide-react'
 import api from '@/lib/api'
 import { useDashboardAnalytics, AnalyticsRange } from '@/hooks/useAnalytics'
 import { useConversations } from '@/hooks/useConversations'
@@ -25,7 +28,7 @@ const RANGES: Array<{ id: AnalyticsRange; label: string }> = [
 const PRESENCE: Record<string, string> = { ONLINE: '#16A34A', BUSY: '#D97706', AWAY: '#98A2B3', OFFLINE: '#D0D5DD' }
 const CHANNEL_COLOR: Record<string, string> = { instagram: 'var(--instagram)', messenger: 'var(--messenger)', whatsapp: 'var(--whatsapp)' }
 
-const tooltipStyle = { background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12, boxShadow: 'var(--shadow-md)' }
+const tooltipStyle = { background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 10, fontSize: 12, boxShadow: 'var(--shadow-md)' }
 
 function GettingStarted() {
   const user = useAuthStore(s => s.user)
@@ -45,7 +48,7 @@ function GettingStarted() {
   const doneCount = steps.length - remaining.length
   return (
     <Card
-      title="Get set up"
+      title="Workspace Setup Checklist"
       actions={
         <>
           <span className="text-xs text-secondary">{doneCount} of {steps.length} complete</span>
@@ -84,31 +87,45 @@ export default function Dashboard() {
   const recent = useConversations({})
   const recentConvos = (recent.data?.pages?.[0]?.data ?? []).slice(0, 6)
   const k: Partial<DashboardAnalytics['kpis'] & { documentsExpiring30?: number; incomingLeadsOnHold?: number }> = data?.kpis ?? {}
-  const hour = new Date().getHours()
+  const now = new Date()
+  const hour = now.getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
-
-  const kpis = [
-    { label: 'Open conversations', value: k.openConversations, sub: `${k.unassignedOpen ?? 0} unassigned`, icon: Inbox, href: '/inbox' },
-    { label: 'Incoming leads on hold', value: k.incomingLeadsOnHold ?? 0, sub: 'AI triage waiting review', icon: Sparkles, href: '/crm?tab=incoming' },
-    { label: 'Documents to renew', value: k.documentsExpiring30 ?? 0, sub: 'Expired or within 30 days', icon: FileWarning, href: '/hr?tab=documents' },
-    { label: 'Avg. first response', value: k.avgFirstResponseMinutes == null ? '—' : k.avgFirstResponseMinutes < 60 ? `${Math.round(k.avgFirstResponseMinutes)} min` : `${(k.avgFirstResponseMinutes / 60).toFixed(1)} h`, icon: Clock, href: '/reports' },
-    { label: 'Resolved', value: k.resolvedConversations, icon: CheckCircle2, href: '/inbox' },
-    { label: 'Messages received', value: k.messagesReceived, sub: `${(k.messagesSent ?? 0).toLocaleString()} sent`, icon: MessageSquare, href: '/inbox' },
-    { label: 'New contacts', value: k.newContacts, sub: `${(k.contactsTotal ?? 0).toLocaleString()} total`, icon: UserPlus, href: '/contacts' },
-    { label: 'Campaign messages', value: data?.campaigns?.sentCount ?? 0, sub: `${k.campaignsRunning ?? 0} sending now`, icon: Megaphone, href: '/campaigns' },
-  ]
+  const todayLabel = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' })
 
   const dailyEmpty = (data?.dailyMessages || []).every(d => !d.sent && !d.received)
   const channelTotal = (data?.channels || []).reduce((s, x) => s + x.count, 0) || 1
   const monthlyHasData = (exec?.monthlyAcceptedSales || []).some(m => m.amount > 0)
+  const responseLabel =
+    k.avgFirstResponseMinutes == null
+      ? '—'
+      : k.avgFirstResponseMinutes < 60
+        ? `${Math.round(k.avgFirstResponseMinutes)}m`
+        : `${(k.avgFirstResponseMinutes / 60).toFixed(1)}h`
+
+  const actionTotal = (exec?.pendingApprovals ?? 0) + (exec?.overdueTasks ?? 0) + (k.documentsExpiring30 ?? 0)
+
+  const pulseRows = [
+    { label: 'Incoming leads on hold', value: k.incomingLeadsOnHold ?? 0, sub: 'AI triage waiting review', icon: Sparkles, color: '#7C3AED', href: '/crm?tab=incoming' },
+    { label: 'Documents expiring (30d)', value: k.documentsExpiring30 ?? 0, sub: 'Visas, EIDs & licenses', icon: FileWarning, color: '#D97706', href: '/hr?tab=documents' },
+    { label: 'Avg. first response', value: responseLabel, sub: `${k.resolvedConversations ?? 0} chats resolved`, icon: Clock, color: '#059669', href: '/reports' },
+    { label: 'Messages received', value: (k.messagesReceived ?? 0).toLocaleString(), sub: `${(k.messagesSent ?? 0).toLocaleString()} sent`, icon: MessageSquare, color: '#2563EB', href: '/inbox' },
+    { label: 'New contacts', value: (k.newContacts ?? 0).toLocaleString(), sub: `${(k.contactsTotal ?? 0).toLocaleString()} total CRM accounts`, icon: UserPlus, color: '#0891B2', href: '/contacts' },
+    { label: 'Campaign messages', value: (data?.campaigns?.sentCount ?? 0).toLocaleString(), sub: `${k.campaignsRunning ?? 0} running now`, icon: Megaphone, color: '#4F46E5', href: '/campaigns' },
+  ]
 
   return (
     <div className="page">
+      {/* Executive Header */}
       <div className="page-header">
         <div>
-          <h1 className="page-title">{greeting}, {user?.firstName || 'there'}</h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <h1 className="page-title">{greeting}, {user?.firstName || 'there'}</h1>
+            <Badge color="#059669">{todayLabel}</Badge>
+          </div>
           <div className="page-subtitle">
-            {execScope === 'all' ? 'All Companies Group Rollup (converted to AED)' : `${user?.orgName || 'Workspace'} · Commercial & WhatsApp overview`}
+            {execScope === 'all'
+              ? 'All Companies Group Executive Rollup (normalized to AED)'
+              : `${user?.orgName || 'Workspace'} · Sales pipeline, commercial billing & WhatsApp operations`}
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -124,20 +141,86 @@ export default function Dashboard() {
             />
           )}
           <Tabs value={range} onChange={setRange} items={RANGES} ariaLabel="Date range" />
-          <Button variant="primary" size="sm" onClick={() => router.push('/quotations')}>
-            <Plus size={14} /> Make a Quotation
+          <Button variant="primary" onClick={() => router.push('/quotations')}>
+            <Plus size={15} /> Make a Quotation
           </Button>
         </div>
       </div>
 
       <GettingStarted />
 
+      {/* Top 4 Executive KPI Cards */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(235px, 1fr))',
+          gap: 14,
+          marginBottom: 18,
+          opacity: isFetching ? 0.75 : 1,
+          transition: 'opacity 0.15s',
+        }}
+      >
+        <div
+          className="card card-interactive"
+          onClick={() => router.push('/quotations')}
+          style={{
+            padding: '18px 20px',
+            cursor: 'pointer',
+            background: 'linear-gradient(135deg, #0F172A 0%, #064E3B 55%, #059669 100%)',
+            color: '#FFFFFF',
+            border: '1px solid rgba(255,255,255,0.12)',
+            boxShadow: '0 10px 24px -10px rgba(6, 78, 59, 0.5)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5, opacity: 0.9, fontWeight: 500 }}>
+            <span>Accepted Sales ({exec?.currency || 'AED'})</span>
+            <span style={{ width: 30, height: 30, borderRadius: 8, background: 'rgba(255,255,255,0.14)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+              <TrendingUp size={15} />
+            </span>
+          </div>
+          <div className="tabular" style={{ fontSize: 26, fontWeight: 700, marginTop: 8, letterSpacing: '-0.02em' }}>
+            {formatMoney(exec?.acceptedSales ?? 0, exec?.currency || 'AED')}
+          </div>
+          <div style={{ fontSize: 12, opacity: 0.88, marginTop: 6 }}>
+            {exec?.acceptedCount ?? 0} accepted · {exec?.conversionRate ?? 0}% quote conversion
+          </div>
+        </div>
+
+        <StatCard
+          label={`Quotation Pipeline (${exec?.currency || 'AED'})`}
+          icon={<FileText size={15} />}
+          value={formatMoney(exec?.totalQuotationValue ?? 0, exec?.currency || 'AED')}
+          sub={
+            exec?.canViewProfit && exec.profitOnAccepted != null
+              ? `Est. profit on accepted: ${formatMoney(exec.profitOnAccepted, exec.currency)}`
+              : `${exec?.openQuotations ?? 0} open of ${exec?.totalQuotationCount ?? 0} total quotes`
+          }
+          onClick={() => router.push('/quotations')}
+        />
+
+        <StatCard
+          label="Open WhatsApp Chats"
+          icon={<Inbox size={15} />}
+          value={(k.openConversations ?? 0).toLocaleString()}
+          sub={`${k.unassignedOpen ?? 0} unassigned · Avg reply ${responseLabel}`}
+          onClick={() => router.push('/inbox')}
+        />
+
+        <StatCard
+          label="Action Required"
+          icon={<ShieldCheck size={15} />}
+          value={actionTotal.toLocaleString()}
+          sub={`${exec?.pendingApprovals ?? 0} approvals · ${exec?.overdueTasks ?? 0} overdue tasks · ${k.documentsExpiring30 ?? 0} docs`}
+          onClick={() => router.push(exec?.pendingApprovals ? '/quotations?tab=approvals' : '/crm?tab=tasks')}
+        />
+      </div>
+
       {/* 1-Click Quick Workspace Launchpad */}
       <div className="quick-strip" aria-label="Quick actions">
         {[
           { label: 'New Quotation', sub: 'Branded EN/AR PDF', icon: FileText, color: '#059669', href: '/quotations' },
-          { label: 'WhatsApp Inbox', sub: `${k.openConversations ?? 0} open chats`, icon: MessageSquare, color: '#16A34A', href: '/inbox' },
-          { label: 'Deals & Leads', sub: 'Pipeline & tasks', icon: Briefcase, color: '#2563EB', href: '/crm' },
+          { label: 'WhatsApp Inbox', sub: `${k.openConversations ?? 0} active chats`, icon: MessageSquare, color: '#16A34A', href: '/inbox' },
+          { label: 'Deals & Pipeline', sub: `${exec?.totalLeads ?? 0} tracked leads`, icon: Briefcase, color: '#2563EB', href: '/crm' },
           { label: 'Orders & Invoices', sub: 'SO, Gate Pass & VAT', icon: TrendingUp, color: '#7C3AED', href: '/quotations?tab=orders' },
           { label: 'UAE HR Suite', sub: 'Letters, PRO & Roster', icon: ShieldCheck, color: '#D97706', href: hasRole(user, 'MANAGER') ? '/hr?tab=parity&sub=letters' : '/hr' },
           { label: 'Service & AMC', sub: 'Tickets & machines', icon: Wrench, color: '#0891B2', href: '/service' },
@@ -157,227 +240,182 @@ export default function Dashboard() {
         })}
       </div>
 
-      {exec && (
-        <div style={{ marginBottom: 20, display: 'grid', gap: 14 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
-            <div
-              className="card card-interactive"
-              onClick={() => router.push('/quotations')}
-              style={{
-                padding: '18px 20px',
-                cursor: 'pointer',
-                background: 'linear-gradient(135deg, #059669 0%, #047857 60%, #065F46 100%)',
-                color: '#FFFFFF',
-                border: '1px solid rgba(255,255,255,0.12)',
-                boxShadow: '0 8px 22px -8px rgba(5, 150, 105, 0.45)',
-              }}
+      {isLoading ? (
+        <Loading />
+      ) : (
+        <div style={{ display: 'grid', gap: 16 }}>
+          {/* 2-Column Balanced Analytics Charts */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16 }}>
+            <Card
+              title={`Monthly Accepted Sales (${exec?.currency || 'AED'})`}
+              actions={<Link href="/quotations" className="link text-xs">View quotations</Link>}
+              style={{ minWidth: 0 }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, opacity: 0.9, fontWeight: 500 }}>
-                <span>Accepted sales ({exec.currency})</span>
-                <TrendingUp size={15} />
-              </div>
-              <div className="tabular" style={{ fontSize: 24, fontWeight: 700, marginTop: 6 }}>
-                {formatMoney(exec.acceptedSales, exec.currency)}
-              </div>
-              <div style={{ fontSize: 12, opacity: 0.9, marginTop: 4 }}>
-                {exec.acceptedCount} {exec.acceptedCount === 1 ? 'quotation' : 'quotations'} accepted · {exec.conversionRate}% conversion
-              </div>
-            </div>
-
-            <div className="card card-interactive" onClick={() => router.push('/quotations')} style={{ padding: 18, cursor: 'pointer' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: 'var(--text-secondary)', fontWeight: 500 }}>
-                <span>Quotation pipeline ({exec.currency})</span>
-                <FileText size={15} />
-              </div>
-              <div className="tabular" style={{ fontSize: 24, fontWeight: 700, marginTop: 6, color: 'var(--text-primary)' }}>
-                {formatMoney(exec.totalQuotationValue, exec.currency)}
-              </div>
-              <div className="text-xs" style={{ marginTop: 4, color: exec.canViewProfit ? 'var(--primary-text)' : 'var(--text-secondary)', fontWeight: exec.canViewProfit ? 600 : 400 }}>
-                {exec.canViewProfit && exec.profitOnAccepted != null
-                  ? `Profit on accepted: ${formatMoney(exec.profitOnAccepted, exec.currency)}`
-                  : `${exec.openQuotations} open of ${exec.totalQuotationCount} total quotations`}
-              </div>
-            </div>
-
-            <StatCard
-              label="Pending discount approvals"
-              icon={<ShieldCheck size={14} />}
-              value={exec.pendingApprovals}
-              sub={`${exec.openQuotations} open quotations`}
-              onClick={() => router.push('/quotations')}
-            />
-
-            <StatCard
-              label="Follow-up tasks"
-              icon={<ListTodo size={14} />}
-              value={exec.openTasks}
-              sub={exec.overdueTasks > 0 ? `${exec.overdueTasks} overdue` : `${exec.totalLeads} total leads`}
-              onClick={() => router.push('/crm?tab=tasks')}
-            />
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 }}>
-            <Card title={`Accepted sales — last 6 months (${exec.currency})`} style={{ minWidth: 0 }}>
               {!monthlyHasData ? (
-                <div style={{ height: 170, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', fontSize: 13 }}>
+                <div style={{ height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', fontSize: 13 }}>
                   Mark sent quotations as Accepted to track monthly closed revenue here.
                 </div>
               ) : (
-                <ResponsiveContainer width="100%" height={170}>
-                  <BarChart data={exec.monthlyAcceptedSales} margin={{ top: 6, right: 6, left: -8, bottom: 0 }}>
+                <ResponsiveContainer width="100%" height={220}>
+                  <BarChart data={exec?.monthlyAcceptedSales || []} margin={{ top: 8, right: 8, left: -6, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                     <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--text-tertiary)' }} axisLine={false} tickLine={false} />
                     <YAxis tick={{ fontSize: 11, fill: 'var(--text-tertiary)' }} axisLine={false} tickLine={false} width={48} />
                     <Tooltip
                       contentStyle={tooltipStyle}
-                      formatter={(val: unknown) => [formatMoney(Number(val || 0), exec.currency), 'Accepted sales']}
+                      formatter={(val: unknown) => [formatMoney(Number(val || 0), exec?.currency || 'AED'), 'Accepted sales']}
                     />
-                    <Bar dataKey="amount" fill="#059669" radius={[6, 6, 0, 0]} maxBarSize={42} />
+                    <Bar dataKey="amount" fill="#059669" radius={[7, 7, 0, 0]} maxBarSize={44} />
                   </BarChart>
                 </ResponsiveContainer>
               )}
             </Card>
 
-            {exec.scope === 'all' && exec.companies.length > 0 && (
-              <Card
-                title="Companies rollup (AED)"
-                actions={<Badge color="#059669"><Building2 size={11} /> {exec.companies.length} companies</Badge>}
-                padded={false}
-                style={{ minWidth: 0 }}
-              >
-                <div className="table-wrap">
-                  <table className="table table-compact" style={{ fontSize: 12.5 }}>
-                    <thead>
-                      <tr>
-                        <th>Company</th>
-                        <th style={{ textAlign: 'right' }}>Accepted</th>
-                        <th style={{ textAlign: 'right' }}>Quoted</th>
-                        {exec.canViewProfit && <th style={{ textAlign: 'right' }}>Profit</th>}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {exec.companies.map(c => (
-                        <tr key={c.id}>
-                          <td>
-                            <div style={{ fontWeight: 500 }}>{c.name}</div>
-                            <div className="text-xs text-secondary">{c.currency} · {c.quotationCount} {c.quotationCount === 1 ? 'quote' : 'quotes'}</div>
-                          </td>
-                          <td className="tabular" style={{ textAlign: 'right', fontWeight: 600 }}>{formatMoney(c.acceptedSales, 'AED')}</td>
-                          <td className="tabular text-secondary" style={{ textAlign: 'right' }}>{formatMoney(c.quotationValue, 'AED')}</td>
-                          {exec.canViewProfit && (
-                            <td className="tabular" style={{ textAlign: 'right', color: 'var(--primary-text)', fontWeight: 600 }}>
-                              {formatMoney(c.profitOnAccepted ?? 0, 'AED')}
-                            </td>
-                          )}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </Card>
-            )}
-          </div>
-        </div>
-      )}
-
-      {isLoading ? (
-        <Loading />
-      ) : (
-        <>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginBottom: 20, opacity: isFetching ? 0.7 : 1, transition: 'opacity .15s' }}>
-            {kpis.map(kpi => (
-              <StatCard
-                key={kpi.label}
-                label={kpi.label}
-                icon={<kpi.icon size={14} />}
-                value={typeof kpi.value === 'number' ? kpi.value.toLocaleString() : kpi.value ?? 0}
-                sub={kpi.sub}
-                onClick={() => router.push(kpi.href)}
-              />
-            ))}
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16 }}>
             <Card
-              title="Message volume"
+              title="WhatsApp Message Volume"
               actions={
-                <div style={{ display: 'flex', gap: 14, fontSize: 12, color: 'var(--text-secondary)' }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: 'var(--primary)' }} /> Received</span>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: 'var(--accent)' }} /> Sent</span>
+                <div style={{ display: 'flex', gap: 12, fontSize: 12, color: 'var(--text-secondary)' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: 'var(--primary)' }} /> Received</span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 2, background: 'var(--accent)' }} /> Sent</span>
                 </div>
               }
-              style={{ gridColumn: 'span 2', minWidth: 0 }}
+              style={{ minWidth: 0 }}
             >
               {dailyEmpty ? (
-                <div style={{ height: 240, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', fontSize: 13 }}>No messages in this period yet</div>
+                <div style={{ height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', fontSize: 13 }}>No messages in this period yet</div>
               ) : (
-                <ResponsiveContainer width="100%" height={240}>
-                  <AreaChart data={(data?.dailyMessages || []).map(d => ({ ...d, label: range === 'today' ? 'Today' : new Date(`${d.date}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) }))} margin={{ top: 4, right: 4, left: -8, bottom: 0 }}>
+                <ResponsiveContainer width="100%" height={220}>
+                  <AreaChart data={(data?.dailyMessages || []).map(d => ({ ...d, label: range === 'today' ? 'Today' : new Date(`${d.date}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) }))} margin={{ top: 8, right: 8, left: -10, bottom: 0 }}>
                     <defs>
-                      <linearGradient id="recv" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#059669" stopOpacity={0.18} /><stop offset="95%" stopColor="#059669" stopOpacity={0} /></linearGradient>
-                      <linearGradient id="sent" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#4F46E5" stopOpacity={0.14} /><stop offset="95%" stopColor="#4F46E5" stopOpacity={0} /></linearGradient>
+                      <linearGradient id="recv" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#059669" stopOpacity={0.22} /><stop offset="95%" stopColor="#059669" stopOpacity={0} /></linearGradient>
+                      <linearGradient id="sent" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#4F46E5" stopOpacity={0.16} /><stop offset="95%" stopColor="#4F46E5" stopOpacity={0} /></linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                     <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--text-tertiary)' }} axisLine={false} tickLine={false} minTickGap={20} />
                     <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--text-tertiary)' }} axisLine={false} tickLine={false} width={40} />
                     <Tooltip contentStyle={tooltipStyle} cursor={{ stroke: 'var(--border-strong)' }} />
-                    <Area type="monotone" dataKey="received" name="Received" stroke="#059669" fill="url(#recv)" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
-                    <Area type="monotone" dataKey="sent" name="Sent" stroke="#4F46E5" fill="url(#sent)" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+                    <Area type="monotone" dataKey="received" name="Received" stroke="#059669" fill="url(#recv)" strokeWidth={2.2} dot={false} activeDot={{ r: 4 }} />
+                    <Area type="monotone" dataKey="sent" name="Sent" stroke="#4F46E5" fill="url(#sent)" strokeWidth={2.2} dot={false} activeDot={{ r: 4 }} />
                   </AreaChart>
                 </ResponsiveContainer>
               )}
             </Card>
+          </div>
 
-            <Card title="Top agents" padded={false}>
-              {!(data?.topAgents || []).length && <div className="text-sm text-secondary" style={{ padding: 18 }}>No activity yet.</div>}
-              {(data?.topAgents || []).map(m => {
-                const name = `${m.user?.firstName || ''} ${m.user?.lastName || ''}`.trim() || m.user?.email
-                return (
-                  <div key={m.id} className="list-row">
-                    <Avatar name={name} seed={m.user?.id || m.id} size={32} status={PRESENCE[m.presence] || PRESENCE.OFFLINE} />
-                    <div className="truncate" style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 500 }}>{name}</div>
-                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', textAlign: 'right', lineHeight: 1.4 }} className="tabular">
-                      <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{m.messagesSent}</span> sent<br />
-                      <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{m.resolved}</span> resolved
-                    </div>
-                  </div>
-                )
-              })}
+          {/* Group Companies Rollup (when All Companies scope is active) */}
+          {exec?.scope === 'all' && exec.companies.length > 0 && (
+            <Card
+              title="Group Companies Rollup (AED)"
+              actions={<Badge color="#059669"><Building2 size={11} /> {exec.companies.length} companies</Badge>}
+              padded={false}
+              style={{ minWidth: 0 }}
+            >
+              <div className="table-wrap">
+                <table className="table table-compact">
+                  <thead>
+                    <tr>
+                      <th>Company</th>
+                      <th style={{ textAlign: 'right' }}>Accepted</th>
+                      <th style={{ textAlign: 'right' }}>Quoted</th>
+                      {exec.canViewProfit && <th style={{ textAlign: 'right' }}>Est. Profit</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {exec.companies.map(c => (
+                      <tr key={c.id}>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>{c.name}</div>
+                          <div className="text-xs text-secondary">{c.currency} · {c.quotationCount} {c.quotationCount === 1 ? 'quote' : 'quotes'}</div>
+                        </td>
+                        <td className="tabular" style={{ textAlign: 'right', fontWeight: 600 }}>{formatMoney(c.acceptedSales, 'AED')}</td>
+                        <td className="tabular text-secondary" style={{ textAlign: 'right' }}>{formatMoney(c.quotationValue, 'AED')}</td>
+                        {exec.canViewProfit && (
+                          <td className="tabular" style={{ textAlign: 'right', color: 'var(--primary-text)', fontWeight: 600 }}>
+                            {formatMoney(c.profitOnAccepted ?? 0, 'AED')}
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </Card>
+          )}
 
-            <Card title="Recent conversations" actions={<Link href="/inbox" className="link text-xs">Open inbox</Link>} padded={false}>
-              {!recentConvos.length && <div className="text-sm text-secondary" style={{ padding: 18 }}>No open conversations.</div>}
+          {/* 3-Column Balanced Live Operations Row */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+            <Card title="Recent Conversations" actions={<Link href="/inbox" className="link text-xs">Open inbox</Link>} padded={false}>
+              {!recentConvos.length && <div className="text-sm text-secondary" style={{ padding: 20 }}>No open conversations right now.</div>}
               {recentConvos.map(c => {
                 const name = c.contact?.name || c.contact?.phone || 'Customer'
                 return (
                   <Link key={c.id} href={`/inbox?c=${c.id}`} className="list-row" style={{ color: 'var(--text-primary)' }}>
-                    <Avatar name={name} seed={c.contact?.id || c.id} size={32} />
+                    <Avatar name={name} seed={c.contact?.id || c.id} size={34} />
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="truncate" style={{ fontSize: 13, fontWeight: c.unreadCount ? 600 : 500 }}>{name}</div>
-                      <div className="truncate" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{c.lastMessageText || 'No messages'}</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span className="truncate" style={{ fontSize: 13, fontWeight: c.unreadCount ? 600 : 500 }}>{name}</span>
+                        {c.unreadCount > 0 && <span className="unread-pill">{c.unreadCount}</span>}
+                      </div>
+                      <div className="truncate" style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 1 }}>{c.lastMessageText || 'No messages'}</div>
                     </div>
-                    <span style={{ fontSize: 11, color: 'var(--text-tertiary)', flexShrink: 0 }}>{timeAgo(c.lastMessageAt)}</span>
+                    <span className="text-xs text-tertiary tabular" style={{ flexShrink: 0 }}>{c.lastMessageAt ? timeAgo(c.lastMessageAt) : ''}</span>
                   </Link>
                 )
               })}
             </Card>
 
-            <Card title="Conversations by channel" actions={<Link href="/analytics" className="link text-xs">View analytics</Link>}>
-              {!(data?.channels || []).length && <div className="text-sm text-secondary">No new conversations in this period.</div>}
-              <div style={{ display: 'grid', gap: 14 }}>
-                {(data?.channels || []).map(c => (
-                  <div key={c.channel}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 6 }}>
-                      <span style={{ textTransform: 'capitalize', fontWeight: 500 }}>{c.channel}</span>
-                      <span className="tabular" style={{ color: 'var(--text-secondary)' }}>{c.count} · {Math.round((c.count / channelTotal) * 100)}%</span>
+            <Card title="Team Activity" actions={<Link href="/teams" className="link text-xs">Manage team</Link>} padded={false}>
+              {!(data?.topAgents || []).length && <div className="text-sm text-secondary" style={{ padding: 20 }}>No agent activity recorded in this period.</div>}
+              {(data?.topAgents || []).map(m => {
+                const name = `${m.user?.firstName || ''} ${m.user?.lastName || ''}`.trim() || m.user?.email
+                return (
+                  <div key={m.id} className="list-row">
+                    <Avatar name={name} seed={m.user?.id || m.id} size={34} status={PRESENCE[m.presence] || PRESENCE.OFFLINE} />
+                    <div className="truncate" style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 500 }}>{name}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', textAlign: 'right', lineHeight: 1.4 }} className="tabular">
+                      <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{m.messagesSent}</span> sent<br />
+                      <span style={{ color: 'var(--primary-text)', fontWeight: 600 }}>{m.resolved}</span> resolved
                     </div>
-                    <div className="progress"><span style={{ width: `${(c.count / channelTotal) * 100}%`, background: CHANNEL_COLOR[c.channel] || 'var(--primary)' }} /></div>
                   </div>
-                ))}
+                )
+              })}
+              {(data?.channels || []).length > 0 && (
+                <div style={{ padding: '12px 18px', borderTop: '1px solid var(--border)', display: 'grid', gap: 8 }}>
+                  <div className="eyebrow">Channel Breakdown</div>
+                  {(data?.channels || []).map(ch => (
+                    <div key={ch.channel} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+                      <span className="channel-dot" style={{ background: CHANNEL_COLOR[ch.channel.toLowerCase()] || 'var(--primary)' }} />
+                      <span style={{ textTransform: 'capitalize', flex: 1 }}>{ch.channel.toLowerCase()}</span>
+                      <span className="tabular text-secondary">{Math.round((ch.count / channelTotal) * 100)}% ({ch.count})</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+
+            <Card title="Operations Pulse" actions={<Link href="/reports" className="link text-xs">Full reports</Link>} padded={false}>
+              {pulseRows.map(row => {
+                const Icon = row.icon
+                return (
+                  <Link key={row.label} href={row.href} className="list-row" style={{ color: 'var(--text-primary)' }}>
+                    <span style={{ width: 32, height: 32, borderRadius: 9, background: `${row.color}16`, color: row.color, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <Icon size={15} />
+                    </span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 13, fontWeight: 500 }}>{row.label}</div>
+                      <div className="text-xs text-secondary truncate">{row.sub}</div>
+                    </div>
+                    <span className="tabular" style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>{row.value}</span>
+                  </Link>
+                )
+              })}
+              <div style={{ padding: '10px 18px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: 'var(--text-secondary)' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><CheckCircle2 size={13} color="var(--primary)" /> Resolved chats</span>
+                <strong className="tabular" style={{ color: 'var(--text-primary)' }}>{(k.resolvedConversations ?? 0).toLocaleString()}</strong>
               </div>
             </Card>
           </div>
-        </>
+        </div>
       )}
     </div>
   )

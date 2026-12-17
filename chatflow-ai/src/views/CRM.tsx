@@ -219,7 +219,10 @@ function DealsBoard({ currency, onEdit }: { currency: string; onEdit: (d: Deal |
                 key={stage}
                 className="board-col"
                 aria-label={`${cap(stage)} deals`}
-                style={isDropTarget ? { borderColor: 'var(--primary)', boxShadow: '0 0 0 2px var(--ring)' } : undefined}
+                style={{
+                  borderTop: `3px solid ${STAGE_COLORS[stage] || '#64748B'}`,
+                  ...(isDropTarget ? { borderColor: 'var(--primary)', boxShadow: '0 0 0 2px var(--ring)' } : {}),
+                }}
                 onDragOver={e => { e.preventDefault(); if (dropStage !== stage) setDropStage(stage) }}
                 onDragLeave={() => { if (dropStage === stage) setDropStage(null) }}
                 onDrop={e => {

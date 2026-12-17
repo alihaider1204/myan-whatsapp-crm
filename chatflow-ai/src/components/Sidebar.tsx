@@ -160,9 +160,9 @@ export default function Sidebar({ collapsed, onCollapse, mobileOpen, onMobileClo
         aria-label="Main navigation"
         className={`app-sidebar${mobileOpen ? ' open' : ''}`}
         style={{
-          width: narrow ? 64 : 248,
+          width: narrow ? 66 : 254,
           background: 'var(--sidebar-bg)',
-          borderRight: '1px solid var(--border)',
+          borderRight: '1px solid var(--sidebar-border)',
           display: 'flex',
           flexDirection: 'column',
           transition: 'width 0.2s ease, transform 0.2s ease',
@@ -172,7 +172,7 @@ export default function Sidebar({ collapsed, onCollapse, mobileOpen, onMobileClo
         }}
       >
         {/* Workspace switcher / brand */}
-        <div ref={wsRef} style={{ padding: narrow ? '12px 12px 8px' : '12px 12px 8px', position: 'relative' }}>
+        <div ref={wsRef} style={{ padding: narrow ? '14px 12px 10px' : '14px 12px 10px', position: 'relative', borderBottom: '1px solid var(--sidebar-border)' }}>
           <button
             type="button"
             onClick={() => !narrow && setWsOpen(!wsOpen)}
@@ -185,8 +185,8 @@ export default function Sidebar({ collapsed, onCollapse, mobileOpen, onMobileClo
               padding: narrow ? 0 : '0 10px',
               justifyContent: narrow ? 'center' : 'flex-start',
               gap: 10,
-              border: narrow ? 'none' : '1px solid var(--border)',
-              background: narrow ? 'transparent' : 'var(--bg-subtle)',
+              border: narrow ? 'none' : '1px solid var(--sidebar-border)',
+              background: narrow ? 'transparent' : 'var(--sidebar-surface)',
               borderRadius: 'var(--radius-md)',
             }}
           >
@@ -194,10 +194,10 @@ export default function Sidebar({ collapsed, onCollapse, mobileOpen, onMobileClo
             {!narrow && (
               <>
                 <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
-                  <span className="truncate" style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.25 }}>{orgName}</span>
-                  <span className="truncate" style={{ display: 'block', fontSize: 11, color: 'var(--text-secondary)', fontWeight: 500 }}>MYAN Group CRM</span>
+                  <span className="truncate" style={{ display: 'block', fontSize: 13, fontWeight: 700, color: '#F8FAFC', lineHeight: 1.25 }}>{orgName}</span>
+                  <span className="truncate" style={{ display: 'block', fontSize: 11, color: '#94A3B8', fontWeight: 500 }}>MYAN Group CRM</span>
                 </span>
-                <ChevronsUpDown size={14} />
+                <ChevronsUpDown size={14} style={{ color: '#94A3B8' }} />
               </>
             )}
           </button>
@@ -224,14 +224,14 @@ export default function Sidebar({ collapsed, onCollapse, mobileOpen, onMobileClo
             return (
               <div key={group.section || gi} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 {group.section && !narrow && <div className="nav-section">{group.section}</div>}
-                {group.section && narrow && <div style={{ height: 1, background: 'var(--border)', margin: '8px 10px' }} />}
+                {group.section && narrow && <div style={{ height: 1, background: 'var(--sidebar-border)', margin: '8px 10px' }} />}
                 {items.map(renderItem)}
               </div>
             )
           })}
         </nav>
 
-        <div style={{ padding: '8px 12px 12px', borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <div style={{ padding: '8px 12px 12px', borderTop: '1px solid var(--sidebar-border)', display: 'flex', flexDirection: 'column', gap: 2 }}>
           <button type="button" onClick={() => go('/help')} title={narrow ? 'Help' : undefined} aria-current={isActive('/help') ? 'page' : undefined} className={`nav-item ${narrow ? 'nav-item-narrow' : ''}`}>
             <HelpCircle size={17} strokeWidth={1.9} />
             {!narrow && <span>Help & support</span>}
@@ -242,20 +242,20 @@ export default function Sidebar({ collapsed, onCollapse, mobileOpen, onMobileClo
               {!narrow && <span>Collapse</span>}
             </button>
           )}
-          <div style={{ height: 1, background: 'var(--border)', margin: '6px 0' }} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: narrow ? 0 : '0 2px', justifyContent: narrow ? 'center' : 'flex-start' }}>
+          <div style={{ height: 1, background: 'var(--sidebar-border)', margin: '6px 0' }} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: narrow ? 0 : '2px', justifyContent: narrow ? 'center' : 'flex-start' }}>
             <button
               type="button"
               onClick={() => go('/settings?section=profile')}
               title={narrow ? displayName : 'Your profile'}
               className="nav-item"
-              style={{ flex: narrow ? undefined : 1, height: 40, padding: narrow ? 0 : '0 6px', width: narrow ? 40 : undefined, justifyContent: narrow ? 'center' : 'flex-start' }}
+              style={{ flex: narrow ? undefined : 1, height: 42, padding: narrow ? 0 : '0 8px', width: narrow ? 40 : undefined, justifyContent: narrow ? 'center' : 'flex-start', background: narrow ? 'transparent' : 'var(--sidebar-surface)', borderRadius: 'var(--radius)' }}
             >
               <Avatar name={displayName} seed={user?.id} size={28} />
               {!narrow && (
                 <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
-                  <span className="truncate" style={{ display: 'block', fontSize: 13, fontWeight: 500, color: 'var(--text-primary)', lineHeight: 1.25 }}>{displayName}</span>
-                  <span className="truncate" style={{ display: 'block', fontSize: 11, color: 'var(--text-secondary)', fontWeight: 400 }}>{roleLabel}</span>
+                  <span className="truncate" style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#F8FAFC', lineHeight: 1.25 }}>{displayName}</span>
+                  <span className="truncate" style={{ display: 'block', fontSize: 11, color: '#94A3B8', fontWeight: 500 }}>{roleLabel}</span>
                 </span>
               )}
             </button>

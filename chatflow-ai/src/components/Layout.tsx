@@ -107,7 +107,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
   const toggleCollapsed = (v: boolean) => setPref('chatflow-sidebar', v ? 'collapsed' : 'open')
 
-  const sidebarWidth = isMobile ? 0 : collapsed ? 64 : 248
+  const sidebarWidth = isMobile ? 0 : collapsed ? 66 : 254
   const sub = billing?.subscription
   const trialEnded = billing?.billingEnabled && sub?.status === 'TRIALING' && billing?.trialDaysLeft === 0
   const inactive = billing?.billingEnabled && !!sub && ['CANCELLED', 'INCOMPLETE', 'PAST_DUE'].includes(sub.status)
@@ -117,7 +117,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <Sidebar collapsed={collapsed} onCollapse={toggleCollapsed} mobileOpen={mobileOpen} onMobileClose={() => setMenuOpenOn(null)} isMobile={isMobile} />
       <div className="app-shell-main" style={{ flex: 1, marginLeft: sidebarWidth, transition: 'margin-left 0.2s ease', minWidth: 0 }}>
         <Navbar sidebarWidth={sidebarWidth} darkMode={darkMode} onDarkMode={toggleDark} onOpenMenu={() => setMenuOpenOn(pathname)} isMobile={isMobile} />
-        <main style={{ paddingTop: 56, minHeight: '100vh' }}>
+        <main style={{ paddingTop: 58, minHeight: '100vh' }}>
           {user && !user.emailVerified && (
             <Banner tone="warning">
               <MailWarning size={15} />

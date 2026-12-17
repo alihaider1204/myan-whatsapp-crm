@@ -278,6 +278,9 @@ model Organization {
   recordComments    RecordComment[]
   savedFilterViews  SavedFilterView[]
   customFieldDefs   CustomFieldDefinition[]
+  salesOrders       SalesOrder[]
+  deliveryOrders    DeliveryOrder[]
+  portalPaymentProofs PortalPaymentProof[]
   customFieldValues CustomFieldValue[]
 
   @@map("organizations")
@@ -449,6 +452,9 @@ model Contact {
   serviceTickets ServiceTicket[]
   creditNotes  CreditNote[]
   postDatedCheques PostDatedCheque[]
+  salesOrders  SalesOrder[]
+  deliveryOrders DeliveryOrder[]
+  portalPaymentProofs PortalPaymentProof[]
 
   @@unique([orgId, phone])
   @@index([orgId, createdAt])
@@ -1411,6 +1417,7 @@ model Quotation {
   createdById     String
   status          QuotationStatus @default(DRAFT)
   currency        String          @default("AED")
+  exchangeRateToAed Float         @default(1) @map("exchange_rate_to_aed")
   language        String          @default("EN")
   subtotal                 Float           @default(0)
   discountPercent          Float           @default(0)
@@ -1448,6 +1455,7 @@ model Quotation {
   revisionRequestNote String?         @map("revision_request_note")
   followUpCount       Int             @default(0) @map("follow_up_count")
   lastFollowUpAt      DateTime?       @map("last_follow_up_at")
+  paymentLinkUrl      String?         @map("payment_link_url")
   createdAt           DateTime        @default(now())
   updatedAt           DateTime        @updatedAt
 
@@ -1458,6 +1466,8 @@ model Quotation {
   revisions          QuotationRevision[]
   tasks              Task[]
   commercialInvoices CommercialInvoice[]
+  salesOrders        SalesOrder[]
+  portalPaymentProofs PortalPaymentProof[]
 
   @@unique([orgId, quoteNumber])
   @@index([orgId, createdAt])
@@ -1856,11 +1866,13 @@ model CommercialInvoice {
   id              String   @id @default(uuid())
   orgId           String   @map("org_id")
   quotationId     String?  @map("quotation_id")
+  salesOrderId    String?  @map("sales_order_id")
   contactId       String?  @map("contact_id")
   invoiceNumber   String   @map("invoice_number")
   type            String   @default("TAX_INVOICE") // PROFORMA | TAX_INVOICE
   status          String   @default("UNPAID") // UNPAID | PARTIAL | PAID | VOID
   currency        String   @default("AED")
+  exchangeRateToAed Float  @default(1) @map("exchange_rate_to_aed")
   language        String   @default("EN")
   subtotal        Float    @default(0)
   discountAmount  Float    @default(0) @map("discount_amount")
@@ -1882,16 +1894,19 @@ model CommercialInvoice {
   customerTrn     String?  @map("customer_trn")
   customerAddress String?  @map("customer_address")
   items           Json     @default("[]")
+  paymentLinkUrl  String?  @map("payment_link_url")
   createdById     String?  @map("created_by_id")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
   org             Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
   quotation       Quotation?       @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  salesOrder      SalesOrder?      @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
   contact         Contact?         @relation(fields: [contactId], references: [id], onDelete: SetNull)
   payments        InvoicePayment[]
   creditNotes     CreditNote[]
   postDatedCheques PostDatedCheque[]
+  portalPaymentProofs PortalPaymentProof[]
 
   @@unique([orgId, invoiceNumber])
   @@index([orgId, status, createdAt])
@@ -2099,6 +2114,8 @@ model Warehouse {
   outgoingMoves  StockMovement[]  @relation("MovementFromWarehouse")
   incomingMoves  StockMovement[]  @relation("MovementToWarehouse")
   purchaseOrders PurchaseOrder[]
+  salesOrders    SalesOrder[]
+  deliveryOrders DeliveryOrder[]
 
   @@unique([orgId, code])
   @@index([orgId, isActive])
@@ -2480,4 +2497,132 @@ model CustomFieldValue {
   @@unique([definitionId, entityId])
   @@index([orgId, entityType, entityId])
   @@map("custom_field_values")
+}
+
+// ── Tier A (UAE 2026): Order-to-Cash (Sales Orders, Gate Pass & Delivery POD) & Portal Bank Slips ──
+
+model SalesOrder {
+  id                   String    @id @default(uuid())
+  orgId                String    @map("org_id")
+  soNumber             String    @map("so_number")
+  quotationId          String?   @map("quotation_id")
+  contactId            String?   @map("contact_id")
+  warehouseId          String?   @map("warehouse_id")
+  status               String    @default("DRAFT") // DRAFT | CONFIRMED | PARTIALLY_DELIVERED | DELIVERED | INVOICED | CANCELLED
+  currency             String    @default("AED")
+  exchangeRateToAed    Float     @default(1) @map("exchange_rate_to_aed")
+  language             String    @default("EN")
+  customerName         String?   @map("customer_name")
+  customerCompany      String?   @map("customer_company")
+  customerPhone        String?   @map("customer_phone")
+  customerEmail        String?   @map("customer_email")
+  customerTrn          String?   @map("customer_trn")
+  customerAddress      String?   @map("customer_address")
+  lpoNumber            String?   @map("lpo_number")
+  lpoFileUrl           String?   @map("lpo_file_url")
+  lpoReceivedAt        DateTime? @map("lpo_received_at")
+  advancePercent       Float     @default(30) @map("advance_percent")
+  advanceAmount        Float     @default(0) @map("advance_amount")
+  subtotal             Float     @default(0)
+  discountAmount       Float     @default(0) @map("discount_amount")
+  totalExclVat         Float     @default(0) @map("total_excl_vat")
+  vatAmount            Float     @default(0) @map("vat_amount")
+  total                Float     @default(0)
+  stockReserved        Boolean   @default(false) @map("stock_reserved")
+  expectedDeliveryDate DateTime? @map("expected_delivery_date")
+  paymentTerms         String?   @map("payment_terms")
+  notes                String?
+  items                Json      @default("[]")
+  createdById          String?   @map("created_by_id")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  org            Organization        @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  quotation      Quotation?          @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  contact        Contact?            @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  warehouse      Warehouse?          @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  deliveryOrders DeliveryOrder[]
+  invoices       CommercialInvoice[]
+
+  @@unique([orgId, soNumber])
+  @@index([orgId, status, createdAt])
+  @@index([orgId, quotationId])
+  @@index([orgId, contactId])
+  @@map("sales_orders")
+}
+
+model DeliveryOrder {
+  id                  String    @id @default(uuid())
+  orgId               String    @map("org_id")
+  doNumber            String    @map("do_number")
+  gatePassNumber      String?   @map("gate_pass_number")
+  salesOrderId        String    @map("sales_order_id")
+  warehouseId         String?   @map("warehouse_id")
+  contactId           String?   @map("contact_id")
+  status              String    @default("DISPATCHED") // PREPARING | DISPATCHED | DELIVERED | CANCELLED
+  vehiclePlate        String?   @map("vehicle_plate")
+  driverName          String?   @map("driver_name")
+  driverPhone         String?   @map("driver_phone")
+  deliveryAddress     String?   @map("delivery_address")
+  dispatchedAt        DateTime? @map("dispatched_at")
+  deliveredAt         DateTime? @map("delivered_at")
+  items               Json      @default("[]")
+  podToken            String    @unique @map("pod_token")
+  podSignedByName     String?   @map("pod_signed_by_name")
+  podSignedByPhone    String?   @map("pod_signed_by_phone")
+  podSignatureDataUrl String?   @map("pod_signature_data_url")
+  podPhotoDataUrl     String?   @map("pod_photo_data_url")
+  podNotes            String?   @map("pod_notes")
+  podSignedAt         DateTime? @map("pod_signed_at")
+  podIp               String?   @map("pod_ip")
+  notes               String?
+  createdById         String?   @map("created_by_id")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  salesOrder SalesOrder   @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  warehouse  Warehouse?   @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  contact    Contact?     @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, doNumber])
+  @@index([orgId, salesOrderId])
+  @@index([orgId, status, createdAt])
+  @@map("delivery_orders")
+}
+
+model PortalPaymentProof {
+  id                String    @id @default(uuid())
+  orgId             String    @map("org_id")
+  quotationId       String?   @map("quotation_id")
+  invoiceId         String?   @map("invoice_id")
+  contactId         String?   @map("contact_id")
+  payerName         String    @map("payer_name")
+  payerEmail        String?   @map("payer_email")
+  paymentMethod     String    @default("BANK_TRANSFER") // BANK_TRANSFER | CHEQUE | ONLINE_LINK
+  amount            Float
+  currency          String    @default("AED")
+  transferReference String?   @map("transfer_reference")
+  bankName          String?   @map("bank_name")
+  transferDate      DateTime? @map("transfer_date")
+  slipDataUrl       String    @map("slip_data_url")
+  notes             String?
+  status            String    @default("PENDING") // PENDING | VERIFIED | REJECTED
+  verifiedById      String?   @map("verified_by_id")
+  verifiedAt        DateTime? @map("verified_at")
+  rejectionReason   String?   @map("rejection_reason")
+  linkedPaymentId   String?   @map("linked_payment_id")
+  submittedIp       String?   @map("submitted_ip")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  org       Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  quotation Quotation?         @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  invoice   CommercialInvoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  contact   Contact?           @relation(fields: [contactId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, status, createdAt])
+  @@index([orgId, quotationId])
+  @@index([orgId, invoiceId])
+  @@map("portal_payment_proofs")
 }

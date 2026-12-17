@@ -4,6 +4,8 @@ import { PrismaService } from '../../prisma/prisma.service'
 import { NotificationsService } from '../notifications/notifications.service'
 import { amountInWords } from './quotation-pdf.service'
 import { QuotationsService } from './quotations.service'
+import { validateAttachmentDataUrl } from '../commercial-invoices/order-to-cash.service'
+import { normalizeCurrency, round2 } from '../commercial-invoices/uae-einvoice.util'
 
 const MAX_SIGNATURE_LEN = 260_000
 
@@ -27,6 +29,8 @@ export function sanitizePublicQuotation(q: any, org: any, template: any) {
     currentRevision: q.currentRevision,
     status: q.status,
     currency: q.currency,
+    exchangeRateToAed: Number(q.exchangeRateToAed || 1),
+    paymentLinkUrl: q.paymentLinkUrl || null,
     subtotal: Number(q.subtotal || 0),
     discountPercent: Number(q.discountPercent || 0),
     discountAmount: Number(q.discountAmount || 0),
@@ -133,9 +137,21 @@ export class PublicQuotationsService {
 
   async getPublicView(token: string) {
     const q = await this.findByTokenOrThrow(token)
-    const [org, tpl] = await Promise.all([
+    const [org, tpl, linkedInvoices, paymentProofs] = await Promise.all([
       this.prisma.organization.findUnique({ where: { id: q.orgId } }),
       this.prisma.quotationTemplate.findUnique({ where: { orgId: q.orgId } }),
+      this.prisma.commercialInvoice.findMany({
+        where: { orgId: q.orgId, quotationId: q.id, status: { not: 'VOID' } },
+        select: { id: true, invoiceNumber: true, type: true, status: true, currency: true, total: true, balanceDue: true, paymentLinkUrl: true },
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+      }),
+      this.prisma.portalPaymentProof.findMany({
+        where: { orgId: q.orgId, quotationId: q.id },
+        select: { id: true, amount: true, currency: true, paymentMethod: true, transferReference: true, bankName: true, status: true, rejectionReason: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
+        take: 15,
+      }),
     ])
     // Record view non-blocking
     await this.prisma.quotation.update({
@@ -143,7 +159,92 @@ export class PublicQuotationsService {
       data: { publicViewCount: { increment: 1 }, publicViewedAt: new Date() },
     }).catch(() => undefined)
 
-    return sanitizePublicQuotation(q, org, tpl)
+    return {
+      ...sanitizePublicQuotation(q, org, tpl),
+      linkedInvoices,
+      paymentProofs,
+    }
+  }
+
+  async submitPaymentProof(token: string, body: any, clientIp?: string) {
+    const q = await this.findByTokenOrThrow(token)
+    const payerName = String(body?.payerName || q.contact?.name || q.customerCompany || '').trim().slice(0, 120)
+    if (!payerName) throw new BadRequestException('Please enter your name or company name')
+    const amount = round2(Number(body?.amount))
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 100_000_000) {
+      throw new BadRequestException('Please enter a valid payment amount greater than zero')
+    }
+    const slipDataUrl = validateAttachmentDataUrl(body?.slipDataUrl, 'Bank transfer / cheque slip')
+    if (!slipDataUrl) throw new BadRequestException('Please upload your bank transfer slip or cheque photo (PNG, JPG, or PDF)')
+
+    const rawMethod = String(body?.paymentMethod || 'BANK_TRANSFER').toUpperCase()
+    const paymentMethod = ['BANK_TRANSFER', 'CHEQUE', 'ONLINE_LINK'].includes(rawMethod) ? rawMethod : 'BANK_TRANSFER'
+    const transferDate = body?.transferDate ? new Date(body.transferDate) : new Date()
+    let invoiceId: string | null = null
+    if (body?.invoiceId) {
+      const inv = await this.prisma.commercialInvoice.findFirst({ where: { id: String(body.invoiceId), orgId: q.orgId, quotationId: q.id }, select: { id: true } })
+      if (inv) invoiceId = inv.id
+    } else {
+      const latestInv = await this.prisma.commercialInvoice.findFirst({
+        where: { orgId: q.orgId, quotationId: q.id, status: { in: ['UNPAID', 'PARTIAL'] } },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true },
+      })
+      if (latestInv) invoiceId = latestInv.id
+    }
+
+    const proof = await this.prisma.portalPaymentProof.create({
+      data: {
+        orgId: q.orgId,
+        quotationId: q.id,
+        invoiceId,
+        contactId: q.contactId,
+        payerName,
+        payerEmail: body?.payerEmail ? String(body.payerEmail).trim().slice(0, 160) : q.contact?.email || null,
+        paymentMethod,
+        amount,
+        currency: normalizeCurrency(body?.currency || q.currency, 'AED'),
+        transferReference: body?.transferReference ? String(body.transferReference).trim().slice(0, 120) : null,
+        bankName: body?.bankName ? String(body.bankName).trim().slice(0, 120) : null,
+        transferDate: Number.isNaN(transferDate.getTime()) ? new Date() : transferDate,
+        slipDataUrl,
+        notes: body?.notes ? String(body.notes).trim().slice(0, 500) : null,
+        submittedIp: clientIp ? String(clientIp).slice(0, 64) : null,
+      },
+    })
+
+    // Notify Accounts / Managers / Owners in parallel
+    const reviewers = await this.prisma.membership.findMany({
+      where: { orgId: q.orgId, role: { in: ['OWNER', 'ADMIN', 'MANAGER'] }, status: 'ACTIVE' },
+      select: { userId: true },
+    })
+    const notifyIds = Array.from(new Set([q.createdById, ...reviewers.map(r => r.userId)].filter(Boolean)))
+    await Promise.all(
+      notifyIds.map(userId =>
+        this.notifications
+          .create(
+            q.orgId,
+            userId,
+            'SYSTEM',
+            `Payment Slip Uploaded: ${q.quoteNumber}`,
+            `${payerName} uploaded a ${paymentMethod.replace('_', ' ')} slip for ${proof.currency} ${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}${proof.transferReference ? ` (Ref: ${proof.transferReference})` : ''}. Review & verify in Finance.`,
+            { quotationId: q.id },
+          )
+          .catch(() => undefined),
+      ),
+    )
+
+    return {
+      id: proof.id,
+      amount: proof.amount,
+      currency: proof.currency,
+      paymentMethod: proof.paymentMethod,
+      transferReference: proof.transferReference,
+      bankName: proof.bankName,
+      status: proof.status,
+      createdAt: proof.createdAt,
+      message: 'Payment slip uploaded — our accounts team has been notified to verify and reconcile it.',
+    }
   }
 
   async getPublicPdf(token: string, mode: 'compact' | 'brochure' = 'brochure') {

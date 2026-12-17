@@ -7,6 +7,7 @@ import { NotificationsService } from '../notifications/notifications.service'
 import { EmailService } from '../email/email.service'
 import { MailboxService } from '../mailbox/mailbox.service'
 import { QuotationPdfService, QuotationPdfItem, QuotationPdfAttachmentPage } from './quotation-pdf.service'
+import { resolveExchangeRateToAed } from '../commercial-invoices/uae-einvoice.util'
 import { buildSampleProductsWorkbook, normalizeImportedProducts, parseSpreadsheetBuffer } from './product-import.util'
 import { buildPaginatedResult, paginate } from '../../common/utils/pagination.util'
 import { optionalDate, optionalNumber, optionalString, requiredString } from '../../common/utils/pick.util'
@@ -876,6 +877,7 @@ export class QuotationsService {
         createdById: userId,
         status: approval.status,
         currency,
+        exchangeRateToAed: resolveExchangeRateToAed(currency, body?.exchangeRateToAed),
         subtotal,
         discountPercent,
         discountAmount,

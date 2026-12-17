@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileText, Plus, PlusCircle, ChevronDown, Search, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X, Images, Upload, UserPlus, FileSpreadsheet, Receipt, Link2, BellRing, PenTool, Building2, Languages, Landmark, Ship } from 'lucide-react'
+import { FileText, Plus, PlusCircle, ChevronDown, Search, Download, Send, Package, Palette, History, Trash2, Edit, RefreshCw, ShieldCheck, Check, X, Images, Upload, UserPlus, FileSpreadsheet, Receipt, Link2, BellRing, PenTool, Building2, Languages, Landmark, Ship, ClipboardList } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import { useContacts, useCreateContact } from '@/hooks/useContacts'
 import { useOrg } from '@/hooks/useOrg'
@@ -28,6 +28,21 @@ const ProcurementPanel = dynamic(
   () => import('@/components/ProcurementPanel').then(m => ({ default: m.ProcurementPanel })),
   { loading: () => <Loading label="Loading procurement & suppliers…" /> },
 )
+const OrderToCashPanel = dynamic(
+  () => import('@/components/OrderToCashPanel').then(m => ({ default: m.OrderToCashPanel })),
+  { loading: () => <Loading label="Loading Sales Orders & Gate Passes…" /> },
+)
+
+const DEFAULT_FX_TO_AED: Record<string, number> = {
+  AED: 1,
+  USD: 3.6725,
+  EUR: 3.98,
+  GBP: 4.66,
+  SAR: 0.9793,
+  OMR: 9.539,
+  QAR: 1.0089,
+  PKR: 0.0132,
+}
 
 const STATUS_COLORS: Record<string, string> = {
   DRAFT: '#64748B',
@@ -165,31 +180,36 @@ export default function Quotations() {
   const canViewCost = org?.currentPermissions?.canViewCostPrice ?? isAdmin
   const canViewMargin = org?.currentPermissions?.canViewProfitMargin ?? isAdmin
   const urlTab = searchParams.get('tab')
-  const [tab, setTab] = useState<'quotes' | 'invoices' | 'finance' | 'procurement' | 'inventory' | 'approvals' | 'products' | 'pages' | 'template'>(() =>
-    urlTab === 'invoices'
-      ? 'invoices'
-      : urlTab === 'finance'
-        ? 'finance'
-        : urlTab === 'procurement'
-          ? 'procurement'
-          : urlTab === 'inventory'
-            ? 'inventory'
-            : urlTab === 'products'
-              ? 'products'
-              : urlTab === 'pages'
-                ? 'pages'
-                : 'quotes',
+  const [tab, setTab] = useState<'quotes' | 'orders' | 'invoices' | 'finance' | 'procurement' | 'inventory' | 'approvals' | 'products' | 'pages' | 'template'>(() =>
+    urlTab === 'orders'
+      ? 'orders'
+      : urlTab === 'invoices'
+        ? 'invoices'
+        : urlTab === 'finance'
+          ? 'finance'
+          : urlTab === 'procurement'
+            ? 'procurement'
+            : urlTab === 'inventory'
+              ? 'inventory'
+              : urlTab === 'products'
+                ? 'products'
+                : urlTab === 'pages'
+                  ? 'pages'
+                  : 'quotes',
   )
 
   return (
     <div className="page">
       <PageHeader
         title="Quotations & Billing"
-        subtitle={`Manage quotations, invoices, statements, PDC cheques, credit notes, procurement POs, and warehouse stock in ${currency}.`}
+        subtitle={`Manage quotations, sales orders, gate passes, tax invoices, statements, PDC cheques, VAT, corporate tax, and warehouse stock in ${currency}.`}
       />
       <div className="tabs-line" role="tablist" style={{ marginBottom: 18 }}>
         <button type="button" role="tab" aria-selected={tab === 'quotes'} className={`tab-line${tab === 'quotes' ? ' active' : ''}`} onClick={() => setTab('quotes')}>
           <FileText size={14} /> Quotations
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'orders'} className={`tab-line${tab === 'orders' ? ' active' : ''}`} onClick={() => setTab('orders')}>
+          <ClipboardList size={14} /> Sales Orders &amp; Gate Pass
         </button>
         <button type="button" role="tab" aria-selected={tab === 'invoices'} className={`tab-line${tab === 'invoices' ? ' active' : ''}`} onClick={() => setTab('invoices')}>
           <Receipt size={14} /> Invoices &amp; AR
@@ -232,8 +252,10 @@ export default function Quotations() {
           canViewCost={canViewCost}
           canViewMargin={canViewMargin}
           onConvertedToInvoice={() => setTab('invoices')}
+          onConvertedToOrder={() => setTab('orders')}
         />
       )}
+      {tab === 'orders' && <OrderToCashPanel currency={currency} onInvoiceCreated={() => setTab('invoices')} />}
       {tab === 'invoices' && <CommercialInvoicesTab currency={currency} />}
       {tab === 'finance' && <FinanceArToolsPanel currency={currency} />}
       {tab === 'procurement' && isManager && <ProcurementPanel currency={currency} />}
@@ -391,6 +413,7 @@ function QuotationsTab({
   canViewCost,
   canViewMargin,
   onConvertedToInvoice,
+  onConvertedToOrder,
 }: {
   currency: string
   orgName: string
@@ -399,6 +422,7 @@ function QuotationsTab({
   canViewCost: boolean
   canViewMargin: boolean
   onConvertedToInvoice: () => void
+  onConvertedToOrder: () => void
 }) {
   const qc = useQueryClient()
   const router = useRouter()
@@ -473,6 +497,16 @@ function QuotationsTab({
       qc.invalidateQueries({ queryKey: ['party-balances'] })
       qc.invalidateQueries({ queryKey: ['quotations'] })
       onConvertedToInvoice()
+    },
+    onError: e => toast.error(e),
+  })
+
+  const convertToOrder = useMutation({
+    mutationFn: (id: string) => api.post<{ soNumber: string }>(`/order-to-cash/sales-orders/from-quotation/${id}`, {}).then(r => r.data),
+    onSuccess: d => {
+      toast.success(`Created Sales Order ${d.soNumber} — ready to reserve stock & dispatch`)
+      qc.invalidateQueries({ queryKey: ['sales-orders'] })
+      onConvertedToOrder()
     },
     onError: e => toast.error(e),
   })
@@ -634,6 +668,15 @@ function QuotationsTab({
                               >
                                 <Link2 size={14} />
                               </button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                loading={convertToOrder.isPending}
+                                onClick={() => convertToOrder.mutate(q.id)}
+                                title="Create Sales Order (Reserve Stock, Proforma, Gate Pass & Delivery POD)"
+                              >
+                                <ClipboardList size={12} /> Sales Order
+                              </Button>
                               <Button
                                 size="sm"
                                 variant="secondary"
@@ -1568,6 +1611,9 @@ function QuotationBuilderModal({
   const [inlineAddParty, setInlineAddParty] = useState<string | null>(null)
   const [inlineAddProductIdx, setInlineAddProductIdx] = useState<number | null>(null)
   const [quoteCurrency, setQuoteCurrency] = useState(quote?.currency || defaultCurrency)
+  const [exchangeRateToAed, setExchangeRateToAed] = useState(() =>
+    String((quote as (QuotationRecord & { exchangeRateToAed?: number }) | undefined)?.exchangeRateToAed || DEFAULT_FX_TO_AED[(quote?.currency || defaultCurrency).toUpperCase()] || 1),
+  )
   const [discountPercent, setDiscountPercent] = useState(String(quote?.discountPercent ?? 0))
   const [validUntil, setValidUntil] = useState(quote?.validUntil ? quote.validUntil.slice(0, 10) : '')
   const [notes, setNotes] = useState(quote?.notes || '')
@@ -1663,6 +1709,7 @@ function QuotationBuilderModal({
         customerAddress: customerAddress.trim() || undefined,
         paymentTerms: paymentTerms.trim() || undefined,
         currency: quoteCurrency,
+        exchangeRateToAed: quoteCurrency === 'AED' ? 1 : Number(exchangeRateToAed || DEFAULT_FX_TO_AED[quoteCurrency] || 1),
         discountPercent: Number(discountPercent || 0),
         validUntil: validUntil ? new Date(`${validUntil}T23:59:59Z`).toISOString() : undefined,
         notes: notes || null,
@@ -1749,12 +1796,33 @@ function QuotationBuilderModal({
             </div>
           )}
           <Field label="Currency">
-            <Select className="input" value={quoteCurrency} aria-label="Quotation currency" onChange={e => setQuoteCurrency(e.target.value)}>
+            <Select
+              className="input"
+              value={quoteCurrency}
+              aria-label="Quotation currency"
+              onChange={e => {
+                const next = e.target.value
+                setQuoteCurrency(next)
+                setExchangeRateToAed(String(DEFAULT_FX_TO_AED[next] ?? 1))
+              }}
+            >
               {CURRENCY_OPTIONS.map(c => (
                 <option key={c.code} value={c.code}>{c.label}</option>
               ))}
             </Select>
           </Field>
+          {quoteCurrency !== 'AED' && (
+            <Field label={`FX Rate (1 ${quoteCurrency} = AED)`}>
+              <input
+                type="number"
+                step="0.0001"
+                min="0.0001"
+                className="input"
+                value={exchangeRateToAed}
+                onChange={e => setExchangeRateToAed(e.target.value)}
+              />
+            </Field>
+          )}
         </div>
 
         <div

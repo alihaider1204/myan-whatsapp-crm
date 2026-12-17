@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic'
 import { useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Ban, BellRing, Check, Download, FileSpreadsheet, FileText, Landmark, Languages, Mail, MessageSquare, Plus, Receipt, ShieldAlert, Trash2, X,
+  Ban, BellRing, Building2, Check, Code2, Download, FileSpreadsheet, FileText, Landmark, Languages, Mail, MessageSquare, Plus, Receipt, ShieldAlert, ShieldCheck, Trash2, X,
 } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import { useContacts } from '@/hooks/useContacts'
@@ -128,11 +128,23 @@ const VatErpExportPanel = dynamic(
   { ssr: false, loading: () => <Loading /> },
 )
 
+const UaeCorporateTaxPanel = dynamic(
+  () => import('@/components/UaeCompliancePanel').then(m => ({ default: m.UaeCorporateTaxPanel })),
+  { ssr: false, loading: () => <Loading /> },
+)
+
+const BankSlipsAndTrnPanel = dynamic(
+  () => import('@/components/UaeCompliancePanel').then(m => ({ default: m.BankSlipsAndTrnPanel })),
+  { ssr: false, loading: () => <Loading /> },
+)
+
 export const FinanceArToolsPanel = memo(function FinanceArToolsPanel({ currency }: { currency: string }) {
   const sp = useSearchParams()
   const initialSub = sp?.get('sub')
-  const [sub, setSub] = useState<'soa' | 'pdc' | 'credit-notes' | 'vat'>(
-    initialSub === 'pdc' || initialSub === 'credit-notes' || initialSub === 'vat' ? initialSub : 'soa',
+  const [sub, setSub] = useState<'soa' | 'pdc' | 'credit-notes' | 'vat' | 'corporate-tax' | 'bank-slips'>(
+    initialSub === 'pdc' || initialSub === 'credit-notes' || initialSub === 'vat' || initialSub === 'corporate-tax' || initialSub === 'bank-slips'
+      ? initialSub
+      : 'soa',
   )
 
   return (
@@ -150,12 +162,20 @@ export const FinanceArToolsPanel = memo(function FinanceArToolsPanel({ currency 
         <button type="button" className={`tab${sub === 'vat' ? ' active' : ''}`} onClick={() => setSub('vat')}>
           <Receipt size={13} style={{ marginRight: 5 }} /> UAE VAT &amp; ERP Export
         </button>
+        <button type="button" className={`tab${sub === 'corporate-tax' ? ' active' : ''}`} onClick={() => setSub('corporate-tax')}>
+          <Building2 size={13} style={{ marginRight: 5 }} /> 9% Corporate Tax
+        </button>
+        <button type="button" className={`tab${sub === 'bank-slips' ? ' active' : ''}`} onClick={() => setSub('bank-slips')}>
+          <ShieldCheck size={13} style={{ marginRight: 5 }} /> Bank Slips &amp; TRN
+        </button>
       </div>
 
       {sub === 'soa' && <StatementSection currency={currency} />}
       {sub === 'pdc' && <PdcVaultSection currency={currency} />}
       {sub === 'credit-notes' && <CreditNotesSection currency={currency} />}
       {sub === 'vat' && <VatErpExportPanel currency={currency} />}
+      {sub === 'corporate-tax' && <UaeCorporateTaxPanel />}
+      {sub === 'bank-slips' && <BankSlipsAndTrnPanel />}
     </div>
   )
 })
@@ -810,6 +830,27 @@ function CreditNotesSection({ currency }: { currency: string }) {
                         </Button>
                         <Button size="sm" variant="secondary" loading={downloading === `${cn.id}-EN_AR`} onClick={() => handleDownload(cn, 'EN_AR')}>
                           <Languages size={12} /> EN/AR
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          title="Export UAE MoF Peppol PINT-AE (UBL 2.1) Credit Note XML"
+                          onClick={async () => {
+                            try {
+                              const res = await api.get<Blob>(`/commercial-invoices/credit-notes/${cn.id}/einvoice/xml`, { responseType: 'blob' })
+                              const url = URL.createObjectURL(res.data)
+                              const a = document.createElement('a')
+                              a.href = url
+                              a.download = `PINT-AE-${cn.creditNoteNumber}.xml`
+                              a.click()
+                              setTimeout(() => URL.revokeObjectURL(url), 10_000)
+                              toast.success(`Exported PINT-AE-${cn.creditNoteNumber}.xml`)
+                            } catch (e) {
+                              toast.error(e)
+                            }
+                          }}
+                        >
+                          <Code2 size={12} /> XML
                         </Button>
                         {isAdmin && cn.status === 'ISSUED' && (
                           <button

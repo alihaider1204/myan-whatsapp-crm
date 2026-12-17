@@ -7,6 +7,7 @@ import { Roles } from '../../common/decorators/roles.decorator'
 import { CommercialInvoicesService } from './commercial-invoices.service'
 import { PdcCreditNotesService } from './pdc-credit-notes.service'
 import { VatErpService } from './vat-erp.service'
+import { UaeComplianceService } from './uae-compliance.service'
 
 @ApiTags('Commercial Invoices & AR')
 @ApiBearerAuth()
@@ -16,6 +17,7 @@ export class CommercialInvoicesController {
     private svc: CommercialInvoicesService,
     private finance: PdcCreditNotesService,
     private vatErp: VatErpService,
+    private compliance: UaeComplianceService,
   ) {}
 
   @Get()
@@ -26,6 +28,86 @@ export class CommercialInvoicesController {
   @Get('party-balances')
   partyBalances(@OrgId() orgId: string) {
     return this.svc.getPartyBalances(orgId)
+  }
+
+  // ── Tier A: UAE e-Invoicing (PINT-AE), TRN Validator, FX Rates, Corporate Tax & Bank Slips ──
+
+  @Get('fx-rates')
+  getFxRates() {
+    return this.compliance.getFxRates()
+  }
+
+  @Get('validate-trn')
+  validateTrn(@Query('trn') trn?: string) {
+    return this.compliance.validateTrn(trn)
+  }
+
+  @Get('corporate-tax')
+  @Roles('MANAGER')
+  getCorporateTax(
+    @OrgId() orgId: string,
+    @CurrentUser() user: any,
+    @Query('year') year?: string,
+    @Query('scope') scope?: string,
+  ) {
+    return this.compliance.getCorporateTaxSummary(orgId, user.id, user.role, { year, scope })
+  }
+
+  @Get('corporate-tax/pdf')
+  @Roles('MANAGER')
+  async downloadCorporateTaxPdf(
+    @OrgId() orgId: string,
+    @CurrentUser() user: any,
+    @Query('year') year: string | undefined,
+    @Query('scope') scope: string | undefined,
+    @Res() res: Response,
+  ) {
+    const { buffer, fileName } = await this.compliance.renderCorporateTaxPdf(orgId, user.id, user.role, { year, scope })
+    res.setHeader('Content-Type', 'application/pdf')
+    res.setHeader('Content-Disposition', `inline; filename="${fileName}"`)
+    res.setHeader('Cache-Control', 'no-store')
+    res.send(buffer)
+  }
+
+  @Get('payment-proofs')
+  @Roles('MANAGER')
+  listPaymentProofs(@OrgId() orgId: string, @Query('status') status?: string) {
+    return this.compliance.listPaymentProofs(orgId, { status })
+  }
+
+  @Post('payment-proofs/:id/verify')
+  @Roles('MANAGER')
+  verifyPaymentProof(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: any,
+    @Body() body: any,
+  ) {
+    return this.compliance.verifyPaymentProof(orgId, id, user.id, body)
+  }
+
+  @Post('payment-proofs/:id/reject')
+  @Roles('MANAGER')
+  rejectPaymentProof(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: any,
+    @Body() body: { reason?: string },
+  ) {
+    return this.compliance.rejectPaymentProof(orgId, id, user.id, body?.reason)
+  }
+
+  @Get('credit-notes/:id/einvoice/xml')
+  async downloadCreditNotePintXml(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() res: Response,
+  ) {
+    const { buffer, fileName } = await this.compliance.exportCreditNotePintAeXml(orgId, id)
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8')
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`)
+    res.setHeader('Cache-Control', 'no-store')
+    res.send(buffer)
   }
 
   // ── Customer Statement of Account (SOA) & Credit Limits ───────────────────
@@ -250,6 +332,34 @@ export class CommercialInvoicesController {
   @Roles('ADMIN')
   voidInvoice(@OrgId() orgId: string, @Param('id') id: string) {
     return this.svc.voidInvoice(orgId, id)
+  }
+
+  @Get(':id/einvoice/readiness')
+  getInvoiceEinvoiceReadiness(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.compliance.getInvoiceEinvoiceReadiness(orgId, id)
+  }
+
+  @Get(':id/einvoice/xml')
+  async downloadInvoicePintXml(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() res: Response,
+  ) {
+    const { buffer, fileName } = await this.compliance.exportInvoicePintAeXml(orgId, id)
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8')
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`)
+    res.setHeader('Cache-Control', 'no-store')
+    res.send(buffer)
+  }
+
+  @Post(':id/payment-link')
+  @Roles('MANAGER')
+  generatePaymentLink(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { provider?: string; customUrl?: string },
+  ) {
+    return this.compliance.generateInvoicePaymentLink(orgId, id, body)
   }
 
   @Get(':id/pdf')

@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../../prisma/prisma.service'
 import { CommercialInvoicePdfService } from './commercial-invoice-pdf.service'
 import { evaluateCreditLimit } from './finance-ledger.util'
+import { normalizeCurrency, resolveExchangeRateToAed } from './uae-einvoice.util'
 
 export const INVOICE_TYPES = ['PROFORMA', 'TAX_INVOICE'] as const
 export const INVOICE_STATUSES = ['UNPAID', 'PARTIAL', 'PAID', 'VOID'] as const
@@ -219,15 +220,20 @@ export class CommercialInvoicesService {
     const total = Number(quote.total || 0)
     const status = computeInvoiceStatus(total, 0)
 
+    const currency = normalizeCurrency(body?.currency || quote.currency, 'AED')
+    const exchangeRateToAed = resolveExchangeRateToAed(currency, body?.exchangeRateToAed ?? (quote as any).exchangeRateToAed)
     const created = await this.prisma.commercialInvoice.create({
       data: {
         orgId,
         quotationId: quote.id,
+        salesOrderId: body?.salesOrderId || null,
         contactId: quote.contactId,
         invoiceNumber,
         type,
         status,
-        currency: quote.currency || 'AED',
+        currency,
+        exchangeRateToAed,
+        language: body?.language === 'EN_AR' || quote.language === 'EN_AR' ? 'EN_AR' : 'EN',
         subtotal: Number(quote.subtotal || 0),
         discountAmount: Number(quote.discountAmount || 0),
         totalExclVat: Number(quote.totalExclVat || Math.max(0, Number(quote.subtotal || 0) - Number(quote.discountAmount || 0))),
@@ -266,7 +272,9 @@ export class CommercialInvoicesService {
     const rawType = String(body?.type || 'TAX_INVOICE').toUpperCase()
     const type: 'PROFORMA' | 'TAX_INVOICE' = rawType === 'PROFORMA' ? 'PROFORMA' : 'TAX_INVOICE'
     const calc = computeInvoiceTotals(body?.items, body?.discountAmount)
-    const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { currency: true } })
+    const org = await this.prisma.organization.findUnique({ where: { id: orgId }, select: { currency: true, exchangeRateToAed: true } })
+    const currency = normalizeCurrency(body?.currency, org?.currency || 'AED')
+    const exchangeRateToAed = resolveExchangeRateToAed(currency, body?.exchangeRateToAed, org?.exchangeRateToAed)
     const invoiceNumber = await this.nextNumber(orgId, type)
     const dueDate = body?.dueDate ? new Date(body.dueDate) : new Date(Date.now() + 14 * 86_400_000)
 
@@ -281,11 +289,15 @@ export class CommercialInvoicesService {
     return this.prisma.commercialInvoice.create({
       data: {
         orgId,
+        quotationId: body?.quotationId || null,
+        salesOrderId: body?.salesOrderId || null,
         contactId: body?.contactId || null,
         invoiceNumber,
         type,
         status: computeInvoiceStatus(calc.total, 0),
-        currency: String(body?.currency || org?.currency || 'AED').toUpperCase().slice(0, 6),
+        currency,
+        exchangeRateToAed,
+        language: body?.language === 'EN_AR' ? 'EN_AR' : 'EN',
         subtotal: calc.subtotal,
         discountAmount: calc.discountAmount,
         totalExclVat: calc.totalExclVat,
@@ -422,6 +434,7 @@ export class CommercialInvoicesService {
       invoiceNumber: inv.invoiceNumber,
       status: inv.status,
       currency: inv.currency,
+      exchangeRateToAed: Number((inv as any).exchangeRateToAed || 1),
       issueDate: inv.issueDate,
       dueDate: inv.dueDate,
       poNumber: inv.poNumber,

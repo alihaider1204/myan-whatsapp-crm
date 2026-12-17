@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
-import { CheckCircle2, Download, FileText, PenTool, RotateCcw, Send, Building2, Calendar, ShieldCheck, AlertCircle } from 'lucide-react'
+import { CheckCircle2, Download, FileText, PenTool, RotateCcw, Send, Building2, Calendar, ShieldCheck, AlertCircle, Upload, ExternalLink, Landmark } from 'lucide-react'
 import { API_URL } from '@/lib/api'
 
 interface PublicQuotation {
@@ -10,6 +10,8 @@ interface PublicQuotation {
   currentRevision: number
   status: string
   currency: string
+  exchangeRateToAed?: number
+  paymentLinkUrl?: string | null
   subtotal: number
   discountPercent: number
   discountAmount: number
@@ -64,6 +66,27 @@ interface PublicQuotation {
   } | null
   revisionRequestNote?: string | null
   canRespond: boolean
+  linkedInvoices?: Array<{
+    id: string
+    invoiceNumber: string
+    type: string
+    status: string
+    currency: string
+    total: number
+    balanceDue: number
+    paymentLinkUrl?: string | null
+  }>
+  paymentProofs?: Array<{
+    id: string
+    amount: number
+    currency: string
+    paymentMethod: string
+    transferReference?: string | null
+    bankName?: string | null
+    status: string
+    rejectionReason?: string | null
+    createdAt: string
+  }>
 }
 
 function fmtMoney(n: number, cur: string) {
@@ -96,6 +119,16 @@ export default function PublicQuotationPortalPage() {
   const [revNote, setRevNote] = useState('')
   const [revSent, setRevSent] = useState(false)
 
+  // Bank transfer slip / cheque upload state
+  const [proofAmount, setProofAmount] = useState('')
+  const [proofMethod, setProofMethod] = useState<'BANK_TRANSFER' | 'CHEQUE'>('BANK_TRANSFER')
+  const [proofBank, setProofBank] = useState('')
+  const [proofRef, setProofRef] = useState('')
+  const [proofSlipUrl, setProofSlipUrl] = useState('')
+  const [proofSubmitting, setProofSubmitting] = useState(false)
+  const [proofMsg, setProofMsg] = useState('')
+  const [proofErr, setProofErr] = useState('')
+
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const drawingRef = useRef(false)
 
@@ -112,6 +145,7 @@ export default function PublicQuotationPortalPage() {
         if (!active) return
         setQuote(data)
         if (data.customer?.name) setSignerName(data.customer.name)
+        setProofAmount(String(Number(data.total || 0).toFixed(2)))
       })
       .catch(err => {
         if (active) setError(err?.message || 'Could not load quotation')
@@ -534,6 +568,186 @@ export default function PublicQuotationPortalPage() {
             <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.55 }}>{quote.org.termsAndConditions}</div>
           </div>
         )}
+
+        {/* Online Payment Link & UAE Bank Transfer Slip Upload */}
+        <div id="payment-proof" style={{ background: '#FFFFFF', borderRadius: 12, border: '1px solid #E2E8F0', padding: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 15, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Landmark size={16} color="#059669" /> Online Payment &amp; Bank Transfer Slip Upload
+              </div>
+              <div style={{ fontSize: 12.5, color: '#64748B', marginTop: 2 }}>
+                Transferred via UAE IBAN or issued a cheque? Upload your transfer receipt below for instant Accounts verification.
+              </div>
+            </div>
+            {(quote.paymentLinkUrl || quote.linkedInvoices?.find(i => i.paymentLinkUrl)?.paymentLinkUrl) && (
+              <a
+                href={quote.paymentLinkUrl || quote.linkedInvoices?.find(i => i.paymentLinkUrl)?.paymentLinkUrl || '#'}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 6, background: '#059669', color: '#FFFFFF',
+                  padding: '9px 16px', borderRadius: 8, fontSize: 13.5, fontWeight: 700, textDecoration: 'none',
+                }}
+              >
+                <ExternalLink size={14} /> Pay Online Now
+              </a>
+            )}
+          </div>
+
+          {proofMsg && (
+            <div style={{ padding: '10px 12px', borderRadius: 8, background: '#ECFDF5', color: '#065F46', fontSize: 13, fontWeight: 600, marginBottom: 12 }}>
+              {proofMsg}
+            </div>
+          )}
+          {proofErr && (
+            <div style={{ padding: '10px 12px', borderRadius: 8, background: '#FEF2F2', color: '#B91C1C', fontSize: 13, marginBottom: 12 }}>
+              {proofErr}
+            </div>
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginBottom: 12 }}>
+            <div>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Amount ({quote.currency}) *</label>
+              <input
+                type="number"
+                step="0.01"
+                value={proofAmount}
+                onChange={e => setProofAmount(e.target.value)}
+                style={{ width: '100%', height: 36, padding: '0 10px', borderRadius: 8, border: '1px solid #CBD5E1', fontSize: 13.5 }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Payment Method</label>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {(['BANK_TRANSFER', 'CHEQUE'] as const).map(m => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setProofMethod(m)}
+                    style={{
+                      flex: 1, height: 36, borderRadius: 8, fontSize: 12.5, fontWeight: 600, cursor: 'pointer',
+                      border: proofMethod === m ? '1.5px solid #059669' : '1px solid #CBD5E1',
+                      background: proofMethod === m ? '#ECFDF5' : '#FFFFFF',
+                      color: proofMethod === m ? '#065F46' : '#334155',
+                    }}
+                  >
+                    {m === 'BANK_TRANSFER' ? 'IBAN Transfer' : 'Cheque'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Bank Name</label>
+              <input
+                value={proofBank}
+                onChange={e => setProofBank(e.target.value)}
+                placeholder="e.g. Emirates NBD / ADCB / Wio"
+                style={{ width: '100%', height: 36, padding: '0 10px', borderRadius: 8, border: '1px solid #CBD5E1', fontSize: 13.5 }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Transfer / Cheque Ref #</label>
+              <input
+                value={proofRef}
+                onChange={e => setProofRef(e.target.value)}
+                placeholder="e.g. FT26123456"
+                style={{ width: '100%', height: 36, padding: '0 10px', borderRadius: 8, border: '1px solid #CBD5E1', fontSize: 13.5 }}
+              />
+            </div>
+          </div>
+
+          <div style={{ marginBottom: 12 }}>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Upload Receipt / Cheque Photo (PNG, JPG, or PDF — max 2.5 MB) *</label>
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp,application/pdf"
+              onChange={e => {
+                const f = e.target.files?.[0]
+                if (!f) return
+                if (f.size > 2.5 * 1024 * 1024) {
+                  setProofErr('File is too large (max 2.5 MB)')
+                  return
+                }
+                setProofErr('')
+                const rd = new FileReader()
+                rd.onload = () => setProofSlipUrl(String(rd.result || ''))
+                rd.readAsDataURL(f)
+              }}
+              style={{ width: '100%', padding: 6, borderRadius: 8, border: '1px solid #CBD5E1', fontSize: 13 }}
+            />
+          </div>
+
+          <button
+            type="button"
+            disabled={proofSubmitting}
+            onClick={async () => {
+              if (!proofSlipUrl) {
+                setProofErr('Please select your bank transfer slip or cheque photo first')
+                return
+              }
+              setProofErr('')
+              setProofMsg('')
+              setProofSubmitting(true)
+              try {
+                const r = await fetch(`${API_URL}/public/quotations/${encodeURIComponent(token)}/payment-proof`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    payerName: signerName.trim() || quote.customer.name || quote.customer.company || 'Customer',
+                    amount: Number(proofAmount),
+                    currency: quote.currency,
+                    paymentMethod: proofMethod,
+                    bankName: proofBank.trim() || undefined,
+                    transferReference: proofRef.trim() || undefined,
+                    slipDataUrl: proofSlipUrl,
+                  }),
+                })
+                const j = await r.json().catch(() => null)
+                if (!r.ok) throw new Error(j?.message || 'Upload failed')
+                setProofMsg(j?.message || 'Payment slip uploaded')
+                setProofSlipUrl('')
+                setProofRef('')
+                setQuote(prev => (prev ? { ...prev, paymentProofs: [j, ...(prev.paymentProofs || [])] } : prev))
+              } catch (err: unknown) {
+                setProofErr(err instanceof Error ? err.message : 'Could not upload payment slip')
+              } finally {
+                setProofSubmitting(false)
+              }
+            }}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: 6, background: '#0F172A', color: '#FFFFFF',
+              border: 'none', padding: '9px 16px', borderRadius: 8, fontSize: 13.5, fontWeight: 700, cursor: 'pointer', opacity: proofSubmitting ? 0.7 : 1,
+            }}
+          >
+            <Upload size={14} /> {proofSubmitting ? 'Uploading…' : 'Submit Bank Slip for Verification'}
+          </button>
+
+          {quote.paymentProofs && quote.paymentProofs.length > 0 && (
+            <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #E2E8F0' }}>
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: '#64748B', textTransform: 'uppercase', marginBottom: 8 }}>Submitted Payment Slips</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {quote.paymentProofs.map(p => (
+                  <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '8px 10px', background: '#F8FAFC', borderRadius: 8, fontSize: 12.5 }}>
+                    <div>
+                      <strong>{fmtMoney(p.amount, p.currency)}</strong> · {p.bankName || p.paymentMethod.replace(/_/g, ' ')}
+                      {p.transferReference ? ` · Ref: ${p.transferReference}` : ''}
+                    </div>
+                    <span
+                      style={{
+                        padding: '2px 8px', borderRadius: 99, fontSize: 11, fontWeight: 700,
+                        background: p.status === 'VERIFIED' ? '#DCFCE7' : p.status === 'REJECTED' ? '#FEE2E2' : '#FEF3C7',
+                        color: p.status === 'VERIFIED' ? '#166534' : p.status === 'REJECTED' ? '#991B1B' : '#92400E',
+                      }}
+                    >
+                      {p.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )

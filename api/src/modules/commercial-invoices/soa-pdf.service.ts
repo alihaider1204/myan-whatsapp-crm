@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common'
 import * as PDFDocument from 'pdfkit'
 import { amountInWords } from '../quotations/quotation-pdf.service'
 import { registerArabicFonts, shapeArabicForPdf } from '../../common/utils/arabic-pdf.util'
+import { encodeFtaZatcaTlvBase64, generateQrPngBuffer } from './uae-einvoice.util'
 import type { AgingBuckets, StatementLedgerRow } from './finance-ledger.util'
 
 export interface SoaPdfInput {
@@ -250,9 +251,22 @@ export class SoaPdfService {
     })
   }
 
-  renderCreditNote(input: CreditNotePdfInput): Promise<Buffer> {
+  async renderCreditNote(input: CreditNotePdfInput): Promise<Buffer> {
     const primary = safeHex(input.org.primaryColor, '#0F172A')
     const accent = safeHex(input.org.accentColor, '#059669')
+    let qrPng: Buffer | null = null
+    try {
+      const tlv = encodeFtaZatcaTlvBase64({
+        sellerName: input.org.name || 'Company',
+        sellerTrn: input.org.trn || '',
+        timestampIso: new Date(input.issueDate || Date.now()).toISOString(),
+        totalWithVat: input.total,
+        vatAmount: input.vatAmount,
+      })
+      qrPng = await generateQrPngBuffer(tlv, 132)
+    } catch {
+      qrPng = null
+    }
 
     return new Promise<Buffer>((resolve, reject) => {
       const doc = new PDFDocument({ size: 'A4', margin: 42 })
@@ -319,10 +333,18 @@ export class SoaPdfService {
         .text(fmtMoney(input.total, input.currency), 450, y + 11, { width: 92, align: 'right' })
       y += 48
 
-      doc.roundedRect(42, y, contentW, 38, 5).fillAndStroke('#ECFDF5', '#A7F3D0')
+      const qrBoxW = qrPng ? 84 : 0
+      const wordsBoxW = qrPng ? contentW - qrBoxW - 12 : contentW
+      doc.roundedRect(42, y, wordsBoxW, 56, 5).fillAndStroke('#ECFDF5', '#A7F3D0')
       doc.fillColor('#065F46').font('Helvetica-Bold').fontSize(8).text('CREDIT AMOUNT IN WORDS', 52, y + 7)
-      doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(8.8).text(amountInWords(input.total, input.currency), 52, y + 19, { width: contentW - 20 })
-      y += 50
+      doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(8.8).text(amountInWords(input.total, input.currency), 52, y + 20, { width: wordsBoxW - 20 })
+      if (qrPng) {
+        const qx = 42 + wordsBoxW + 12
+        doc.roundedRect(qx, y, qrBoxW, 92, 5).fillAndStroke('#FFFFFF', '#CBD5E1')
+        doc.image(qrPng, qx + 8, y + 6, { width: 68, height: 68 })
+        doc.fillColor('#475569').font('Helvetica-Bold').fontSize(6.2).text('UAE e-Credit QR', qx + 2, y + 77, { width: qrBoxW - 4, align: 'center' })
+      }
+      y += qrPng ? 104 : 66
 
       if (input.notes) {
         doc.fillColor('#475569').font('Helvetica').fontSize(8.5).text(`Remarks: ${input.notes}`, 42, y, { width: contentW })

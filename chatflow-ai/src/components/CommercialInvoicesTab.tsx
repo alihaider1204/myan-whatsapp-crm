@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CreditCard, Download, FileText, Plus, Trash2, Truck, Ban, Languages } from 'lucide-react'
+import { CreditCard, Download, FileText, Plus, Trash2, Truck, Ban, Languages, Code2, ShieldCheck, Link2, Copy, MessageSquare, CheckCircle2, AlertTriangle } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import { useHasRole } from '@/store/auth.store'
 import { toast } from '@/store/toast.store'
@@ -25,6 +25,8 @@ export interface CommercialInvoiceRecord {
   type: 'PROFORMA' | 'TAX_INVOICE'
   status: 'UNPAID' | 'PARTIAL' | 'PAID' | 'VOID'
   currency: string
+  exchangeRateToAed?: number
+  paymentLinkUrl?: string | null
   subtotal: number
   discountAmount: number
   totalExclVat: number
@@ -72,6 +74,8 @@ export default function CommercialInvoicesTab({ currency }: { currency: string }
   const [typeFilter, setTypeFilter] = useState('')
   const [search, setSearch] = useState('')
   const [payTarget, setPayTarget] = useState<CommercialInvoiceRecord | null>(null)
+  const [einvoiceTarget, setEinvoiceTarget] = useState<CommercialInvoiceRecord | null>(null)
+  const [payLinkTarget, setPayLinkTarget] = useState<CommercialInvoiceRecord | null>(null)
   const [downloading, setDownloading] = useState<string | null>(null)
   const [nowMs] = useState(() => Date.now())
 
@@ -111,6 +115,24 @@ export default function CommercialInvoicesTab({ currency }: { currency: string }
       await openInvoicePdf(inv.id, inv.invoiceNumber, doc, lang)
     } catch (e) {
       toast.error(e, 'Could not download PDF')
+    } finally {
+      setDownloading(null)
+    }
+  }
+
+  const handleDownloadXml = async (inv: CommercialInvoiceRecord) => {
+    setDownloading(`${inv.id}-xml`)
+    try {
+      const res = await api.get<Blob>(`/commercial-invoices/${inv.id}/einvoice/xml`, { responseType: 'blob' })
+      const url = URL.createObjectURL(res.data)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `PINT-AE-${inv.invoiceNumber}.xml`
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+      toast.success(`Exported PINT-AE-${inv.invoiceNumber}.xml`)
+    } catch (e) {
+      toast.error(e, 'Could not export Peppol PINT-AE XML')
     } finally {
       setDownloading(null)
     }
@@ -172,7 +194,25 @@ export default function CommercialInvoicesTab({ currency }: { currency: string }
               <tbody>
                 {rows.map(inv => {
                   const isOverdue = inv.status !== 'PAID' && inv.status !== 'VOID' && inv.dueDate && new Date(inv.dueDate).getTime() < nowMs
-                  return (
+                  const handleDownloadXml = async (inv: CommercialInvoiceRecord) => {
+    setDownloading(`${inv.id}-xml`)
+    try {
+      const res = await api.get<Blob>(`/commercial-invoices/${inv.id}/einvoice/xml`, { responseType: 'blob' })
+      const url = URL.createObjectURL(res.data)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `PINT-AE-${inv.invoiceNumber}.xml`
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+      toast.success(`Exported PINT-AE-${inv.invoiceNumber}.xml`)
+    } catch (e) {
+      toast.error(e, 'Could not export Peppol PINT-AE XML')
+    } finally {
+      setDownloading(null)
+    }
+  }
+
+  return (
                     <tr key={inv.id}>
                       <td>
                         <div style={{ fontWeight: 600 }}>{inv.invoiceNumber}</div>
@@ -224,6 +264,21 @@ export default function CommercialInvoicesTab({ currency }: { currency: string }
                           <Button size="sm" loading={downloading === `${inv.id}-delivery-note-EN`} onClick={() => handleDownload(inv, 'delivery-note')} title="Download Warehouse Delivery Note PDF">
                             <Truck size={12} /> DN
                           </Button>
+                          {inv.type === 'TAX_INVOICE' && (
+                            <>
+                              <Button size="sm" variant="secondary" onClick={() => setEinvoiceTarget(inv)} title="UAE Peppol PINT-AE e-Invoice Readiness & QR Audit">
+                                <ShieldCheck size={12} /> e-Inv
+                              </Button>
+                              <Button size="sm" variant="secondary" loading={downloading === `${inv.id}-xml`} onClick={() => handleDownloadXml(inv)} title="Download UAE MoF Peppol PINT-AE (UBL 2.1) XML">
+                                <Code2 size={12} /> XML
+                              </Button>
+                            </>
+                          )}
+                          {isManager && inv.status !== 'VOID' && inv.status !== 'PAID' && (
+                            <Button size="sm" variant="secondary" onClick={() => setPayLinkTarget(inv)} title="Generate or Share Online Pay Now Link (Stripe / Telr / Network / WhatsApp)">
+                              <Link2 size={12} /> Pay Link
+                            </Button>
+                          )}
                           {isAdmin && inv.status !== 'VOID' && inv.amountPaid === 0 && (
                             <button
                               type="button"
@@ -247,7 +302,162 @@ export default function CommercialInvoicesTab({ currency }: { currency: string }
       )}
 
       {payTarget && <PaymentLedgerModal invoice={payTarget} onClose={() => setPayTarget(null)} />}
+      {einvoiceTarget && <EinvoiceAuditModal invoice={einvoiceTarget} onClose={() => setEinvoiceTarget(null)} onDownloadXml={() => handleDownloadXml(einvoiceTarget)} />}
+      {payLinkTarget && <PaymentLinkModal invoice={payLinkTarget} onClose={() => setPayLinkTarget(null)} />}
     </div>
+  )
+}
+
+function EinvoiceAuditModal({
+  invoice,
+  onClose,
+  onDownloadXml,
+}: {
+  invoice: CommercialInvoiceRecord
+  onClose: () => void
+  onDownloadXml: () => void
+}) {
+  const { data, isLoading } = useQuery({
+    queryKey: ['einvoice-readiness', invoice.id],
+    queryFn: () =>
+      api
+        .get<{
+          invoiceNumber: string
+          standard: string
+          currency: string
+          exchangeRateToAed: number
+          aedVatEquivalent: number
+          aedTotalEquivalent: number
+          ready: boolean
+          score: number
+          checks: Array<{ key: string; label: string; ok: boolean; severity: 'error' | 'warning'; detail: string }>
+        }>(`/commercial-invoices/${invoice.id}/einvoice/readiness`)
+        .then(r => r.data),
+  })
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`UAE e-Invoice Audit — ${invoice.invoiceNumber}`}
+      footer={
+        <>
+          <Button onClick={onClose}>Close</Button>
+          <Button variant="primary" onClick={onDownloadXml}>
+            <Code2 size={13} /> Download Peppol PINT-AE XML
+          </Button>
+        </>
+      }
+    >
+      {isLoading || !data ? (
+        <Loading label="Auditing UAE MoF Peppol PINT-AE compliance…" />
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: 8, background: data.ready ? 'rgba(5,150,105,0.08)' : 'rgba(217,119,6,0.1)' }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 13.5, color: data.ready ? '#065F46' : '#B45309' }}>
+                {data.ready ? 'Ready for UAE Peppol PINT-AE e-Invoicing' : 'Action Recommended Before e-Invoice Submission'}
+              </div>
+              <div className="text-xs text-secondary">{data.standard} · FTA/ZATCA TLV QR Embedded in PDF</div>
+            </div>
+            <Badge color={data.ready ? '#059669' : '#D97706'}>{data.score}%</Badge>
+          </div>
+
+          {data.currency !== 'AED' && (
+            <div style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 12.5 }}>
+              <strong>UAE FTA Art. 59 Dual-Currency Equivalent:</strong> 1 {data.currency} = {data.exchangeRateToAed} AED · AED VAT:{' '}
+              <strong>{formatMoney(data.aedVatEquivalent, 'AED')}</strong> · AED Total: <strong>{formatMoney(data.aedTotalEquivalent, 'AED')}</strong>
+            </div>
+          )}
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {data.checks.map(c => (
+              <div key={c.key} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8 }}>
+                {c.ok ? (
+                  <CheckCircle2 size={15} color="#059669" style={{ flexShrink: 0, marginTop: 2 }} />
+                ) : (
+                  <AlertTriangle size={15} color={c.severity === 'error' ? '#DC2626' : '#D97706'} style={{ flexShrink: 0, marginTop: 2 }} />
+                )}
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 13 }}>{c.label}</div>
+                  <div className="text-xs text-secondary">{c.detail}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </Modal>
+  )
+}
+
+function PaymentLinkModal({ invoice, onClose }: { invoice: CommercialInvoiceRecord; onClose: () => void }) {
+  const qc = useQueryClient()
+  const [provider, setProvider] = useState<'CUSTOM' | 'STRIPE' | 'PORTAL'>(invoice.paymentLinkUrl ? 'CUSTOM' : 'CUSTOM')
+  const [customUrl, setCustomUrl] = useState(invoice.paymentLinkUrl || '')
+  const [result, setResult] = useState<{ paymentLinkUrl: string; whatsappUrl: string; provider: string } | null>(null)
+
+  const genMut = useMutation({
+    mutationFn: () =>
+      api
+        .post<{ paymentLinkUrl: string; whatsappUrl: string; provider: string }>(`/commercial-invoices/${invoice.id}/payment-link`, {
+          provider,
+          customUrl: customUrl.trim() || undefined,
+        })
+        .then(r => r.data),
+    onSuccess: d => {
+      setResult(d)
+      toast.success('Payment link ready to share')
+      qc.invalidateQueries({ queryKey: ['commercial-invoices'] })
+    },
+  })
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Online Pay Now Link — ${invoice.invoiceNumber}`}
+      footer={
+        <>
+          <Button onClick={onClose}>Close</Button>
+          <Button variant="primary" loading={genMut.isPending} onClick={() => genMut.mutate()}>
+            <Link2 size={13} /> Save &amp; Generate Link
+          </Button>
+        </>
+      }
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="text-sm text-secondary">
+          Balance Due: <strong>{formatMoney(invoice.balanceDue, invoice.currency)}</strong> · Share via WhatsApp or attach a Stripe / Telr / Network International / Wio checkout link.
+        </div>
+        <Field label="Payment Gateway / Method">
+          <Select value={provider} onChange={e => setProvider(e.target.value as 'CUSTOM' | 'STRIPE' | 'PORTAL')}>
+            <option value="CUSTOM">Telr / Network International / Wio / Custom URL</option>
+            <option value="STRIPE">Stripe Checkout (if Stripe API key configured)</option>
+            <option value="PORTAL">Quotation Portal Bank-Slip Upload Link</option>
+          </Select>
+        </Field>
+        {provider === 'CUSTOM' && (
+          <Field label="Gateway Payment URL">
+            <input className="input" value={customUrl} onChange={e => setCustomUrl(e.target.value)} placeholder="https://secure.telr.com/gateway/..." />
+          </Field>
+        )}
+        {result && (
+          <div style={{ padding: 12, borderRadius: 8, background: 'rgba(5,150,105,0.08)', border: '1px solid rgba(5,150,105,0.3)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="text-xs" style={{ fontWeight: 700, color: '#065F46' }}>Payment Link Active ({result.provider})</div>
+            <code style={{ fontSize: 12, wordBreak: 'break-all' }}>{result.paymentLinkUrl}</code>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <Button size="sm" onClick={() => navigator.clipboard.writeText(result.paymentLinkUrl).then(() => toast.success('Payment link copied'))}>
+                <Copy size={12} /> Copy Link
+              </Button>
+              <a href={result.whatsappUrl} target="_blank" rel="noopener noreferrer" className="btn btn-sm btn-primary">
+                <MessageSquare size={12} /> Send on WhatsApp
+              </a>
+            </div>
+          </div>
+        )}
+      </div>
+    </Modal>
   )
 }
 

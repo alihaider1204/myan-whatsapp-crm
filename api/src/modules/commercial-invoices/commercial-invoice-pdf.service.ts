@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common'
 import * as PDFDocument from 'pdfkit'
 import { amountInWords } from '../quotations/quotation-pdf.service'
 import { AR_LABELS, registerArabicFonts, shapeArabicForPdf } from '../../common/utils/arabic-pdf.util'
+import { convertToAed, encodeFtaZatcaTlvBase64, generateQrPngBuffer, normalizeCurrency, resolveExchangeRateToAed } from './uae-einvoice.util'
 
 export interface CommercialInvoicePdfItem {
   sku?: string | null
@@ -20,6 +21,7 @@ export interface CommercialInvoicePdfInput {
   invoiceNumber: string
   status: string
   currency: string
+  exchangeRateToAed?: number
   issueDate: Date
   dueDate?: Date | null
   poNumber?: string | null
@@ -76,7 +78,7 @@ function safeHex(c: string | null | undefined, fallback: string) {
 
 @Injectable()
 export class CommercialInvoicePdfService {
-  render(input: CommercialInvoicePdfInput): Promise<Buffer> {
+  async render(input: CommercialInvoicePdfInput): Promise<Buffer> {
     const primary = safeHex(input.org.primaryColor, '#0F172A')
     const accent = safeHex(input.org.accentColor, '#059669')
     const isDeliveryNote = input.docType === 'delivery-note'
@@ -85,6 +87,24 @@ export class CommercialInvoicePdfService {
       : input.invoiceType === 'PROFORMA'
         ? 'PROFORMA INVOICE'
         : 'TAX INVOICE'
+
+    const cur = normalizeCurrency(input.currency)
+    const fxToAed = resolveExchangeRateToAed(cur, input.exchangeRateToAed)
+    let qrPng: Buffer | null = null
+    if (!isDeliveryNote && input.invoiceType === 'TAX_INVOICE') {
+      try {
+        const tlv = encodeFtaZatcaTlvBase64({
+          sellerName: input.org.name || 'Company',
+          sellerTrn: input.org.trn || '',
+          timestampIso: new Date(input.issueDate || Date.now()).toISOString(),
+          totalWithVat: cur === 'AED' ? input.total : convertToAed(input.total, fxToAed),
+          vatAmount: cur === 'AED' ? input.vatAmount : convertToAed(input.vatAmount, fxToAed),
+        })
+        qrPng = await generateQrPngBuffer(tlv, 132)
+      } catch {
+        qrPng = null
+      }
+    }
 
     return new Promise<Buffer>((resolve, reject) => {
       const doc = new PDFDocument({ size: 'A4', margin: 42, bufferPages: true })
@@ -252,19 +272,47 @@ export class CommercialInvoicePdfService {
         doc.fillColor('#64748B').font('Helvetica').fontSize(8).text('Name: __________________________', 52 + boxW + 16, y + 32)
         doc.text('Sign / Stamp / Date: ____________', 52 + boxW + 16, y + 54)
       } else {
-        // Totals Box (Right) + Amount in Words & Bank Details (Left)
+        // Totals Box (Right) + Amount in Words, UAE e-Invoice QR & Bank Details (Left)
         const leftW = contentW * 0.54
         const rightX = 42 + contentW * 0.57
         const rightW = contentW * 0.43
 
-        doc.roundedRect(42, y, leftW, 44, 5).fillAndStroke('#F8FAFC', '#E2E8F0')
+        const qrW = qrPng ? 78 : 0
+        const wordsW = qrPng ? leftW - qrW - 10 : leftW
+
+        doc.roundedRect(42, y, wordsW, 56, 5).fillAndStroke('#F8FAFC', '#E2E8F0')
         doc.fillColor('#64748B').font('Helvetica-Bold').fontSize(7.5).text('AMOUNT IN WORDS', 52, y + 7)
-        doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(8.5).text(amountInWords(input.total, input.currency), 52, y + 19, { width: leftW - 20 })
+        doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(8.2).text(amountInWords(input.total, input.currency), 52, y + 19, { width: wordsW - 18 })
+
+        if (qrPng) {
+          const qrX = 42 + wordsW + 10
+          doc.roundedRect(qrX, y, qrW, 92, 5).fillAndStroke('#FFFFFF', '#CBD5E1')
+          doc.image(qrPng, qrX + 5, y + 5, { width: 68, height: 68 })
+          doc.fillColor('#475569').font('Helvetica-Bold').fontSize(6.2).text('UAE e-Invoice QR', qrX + 2, y + 76, { width: qrW - 4, align: 'center' })
+        }
+
+        let leftCursorY = y + 64
+        if (cur !== 'AED') {
+          const aedNet = convertToAed(input.totalExclVat, fxToAed)
+          const aedVat = convertToAed(input.vatAmount, fxToAed)
+          const aedTot = convertToAed(input.total, fxToAed)
+          doc.roundedRect(42, leftCursorY, wordsW, 44, 5).fillAndStroke('#ECFDF5', '#A7F3D0')
+          doc.fillColor('#065F46').font('Helvetica-Bold').fontSize(7).text(`UAE FTA ART. 59 AED EQUIVALENT (1 ${cur} = ${fxToAed} AED)`, 50, leftCursorY + 6, { width: wordsW - 14 })
+          doc.fillColor('#0F172A').font('Helvetica').fontSize(7.5).text(
+            `Net: AED ${aedNet.toLocaleString('en-US', { minimumFractionDigits: 2 })}  ·  VAT: AED ${aedVat.toLocaleString('en-US', { minimumFractionDigits: 2 })}\nTotal: AED ${aedTot.toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
+            50,
+            leftCursorY + 18,
+            { width: wordsW - 14, lineGap: 1.5 },
+          )
+          leftCursorY += 50
+        }
 
         if (input.org.bankDetails) {
-          doc.roundedRect(42, y + 52, leftW, 74, 5).fillAndStroke('#FFFFFF', '#E2E8F0')
-          doc.fillColor('#059669').font('Helvetica-Bold').fontSize(7.5).text('BANK / PAYMENT DETAILS', 52, y + 59)
-          doc.fillColor('#334155').font('Helvetica').fontSize(8).text(input.org.bankDetails, 52, y + 71, { width: leftW - 20, lineGap: 1.5 })
+          const bankY = Math.max(leftCursorY, qrPng ? y + 98 : leftCursorY)
+          doc.roundedRect(42, bankY, leftW, 66, 5).fillAndStroke('#FFFFFF', '#E2E8F0')
+          doc.fillColor('#059669').font('Helvetica-Bold').fontSize(7.5).text('BANK / PAYMENT DETAILS', 52, bankY + 7)
+          doc.fillColor('#334155').font('Helvetica').fontSize(7.8).text(input.org.bankDetails, 52, bankY + 19, { width: leftW - 20, lineGap: 1.5 })
+          leftCursorY = bankY + 72
         }
 
         const totRows: Array<[string, string, string, boolean?, string?]> = [
@@ -301,7 +349,7 @@ export class CommercialInvoicePdfService {
 
         // Payment history if any
         if (input.payments && input.payments.length > 0) {
-          let py = Math.max(y + 138, ty + 14)
+          let py = Math.max(leftCursorY + 8, ty + 14)
           if (py < pageH - 110) {
             doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(8.5).text('RECORDED PAYMENTS', 42, py)
             py += 14

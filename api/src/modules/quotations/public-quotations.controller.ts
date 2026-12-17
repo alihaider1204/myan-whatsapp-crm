@@ -39,4 +39,10 @@ export class PublicQuotationsController {
   requestRevision(@Param('token') token: string, @Body() body: any) {
     return this.svc.requestRevision(token, body)
   }
+
+  @Post(':token/payment-proof')
+  submitPaymentProof(@Param('token') token: string, @Body() body: any, @Req() req: Request) {
+    const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip
+    return this.svc.submitPaymentProof(token, body, ip)
+  }
 }

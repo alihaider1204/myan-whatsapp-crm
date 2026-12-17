@@ -6,6 +6,7 @@ import { HrService } from './hr.service'
 import { HrDocumentsService } from './hr-documents.service'
 import { HrExpensesService } from './hr-expenses.service'
 import { HrExtensionsService } from './hr-extensions.service'
+import { HrParityService } from './hr-parity.service'
 import { CheckInOutDto, CreateLeaveRequestDto, ReviewLeaveDto, UpdateEmployeeProfileDto } from './dto/hr.dto'
 import { Roles } from '../../common/decorators/roles.decorator'
 import { OrgId } from '../../common/decorators/org-id.decorator'
@@ -20,6 +21,7 @@ export class HrController {
     private hrDocs: HrDocumentsService,
     private hrExpenses: HrExpensesService,
     private hrExt: HrExtensionsService,
+    private hrParity: HrParityService,
   ) {}
 
   @Get('me')
@@ -432,5 +434,193 @@ export class HrController {
   @Roles('ADMIN')
   deleteOvertime(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
     return this.hrExt.deleteOvertime(orgId, id)
+  }
+
+  // ── Tier B: 1-Click UAE HR Letter Generator (EN & EN/AR Branded PDFs) ──────
+
+  @Get('letters')
+  @Roles('MANAGER')
+  listLetters(
+    @OrgId() orgId: string,
+    @Query('type') type?: string,
+    @Query('userId') userId?: string,
+    @Query('search') search?: string,
+  ) {
+    return this.hrParity.listLetters(orgId, { type, userId, search })
+  }
+
+  @Post('letters')
+  @Roles('MANAGER')
+  createLetter(@OrgId() orgId: string, @CurrentUser() user: any, @Body() body: any) {
+    return this.hrParity.createLetter(orgId, user.id, body)
+  }
+
+  @Post('letters/from-candidate/:candidateId')
+  @Roles('MANAGER')
+  createOfferLetterFromCandidate(
+    @OrgId() orgId: string,
+    @Param('candidateId', ParseUUIDPipe) candidateId: string,
+    @CurrentUser() user: any,
+    @Body() body: any,
+  ) {
+    return this.hrParity.createOfferLetterFromCandidate(orgId, candidateId, user.id, body)
+  }
+
+  @Get('letters/:id/pdf')
+  @Roles('MANAGER')
+  async downloadLetterPdf(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('lang') lang: string | undefined,
+    @Res() res: Response,
+  ) {
+    const pdf = await this.hrParity.renderLetterPdf(orgId, id, lang)
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${pdf.fileName}"`,
+      'Cache-Control': 'no-store',
+    })
+    res.send(pdf.buffer)
+  }
+
+  @Delete('letters/:id')
+  @Roles('ADMIN')
+  deleteLetter(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.hrParity.deleteLetter(orgId, id)
+  }
+
+  // ── Tier B: 30-Day UAE Leave Accrual & Air Ticket Eligibility Tracker ──────
+
+  @Get('benefits/tracker')
+  @Roles('MANAGER')
+  getLeaveAndTicketTracker(@OrgId() orgId: string) {
+    return this.hrParity.getLeaveAndTicketTracker(orgId)
+  }
+
+  @Patch('benefits/employees/:userId')
+  @Roles('ADMIN')
+  updateEmployeeBenefits(
+    @OrgId() orgId: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() body: any,
+  ) {
+    return this.hrParity.updateEmployeeBenefits(orgId, userId, body)
+  }
+
+  @Post('benefits/employees/:userId/encash')
+  @Roles('ADMIN')
+  recordLeaveEncashment(
+    @OrgId() orgId: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() body: { days: number; note?: string },
+  ) {
+    return this.hrParity.recordLeaveEncashment(orgId, userId, body)
+  }
+
+  @Post('air-tickets')
+  @Roles('ADMIN')
+  issueAirTicket(@OrgId() orgId: string, @CurrentUser() user: any, @Body() body: any) {
+    return this.hrParity.issueAirTicket(orgId, user.id, body)
+  }
+
+  // ── Tier B: Company-Level PRO & License Compliance Vault ───────────────────
+
+  @Get('company-docs')
+  @Roles('MANAGER')
+  listCompanyDocs(
+    @OrgId() orgId: string,
+    @Query('category') category?: string,
+    @Query('bucket') bucket?: string,
+    @Query('search') search?: string,
+  ) {
+    return this.hrParity.listCompanyDocs(orgId, { category, bucket, search })
+  }
+
+  @Post('company-docs')
+  @Roles('MANAGER')
+  createCompanyDoc(@OrgId() orgId: string, @CurrentUser() user: any, @Body() body: any) {
+    return this.hrParity.createCompanyDoc(orgId, user.id, body)
+  }
+
+  @Patch('company-docs/:id')
+  @Roles('MANAGER')
+  updateCompanyDoc(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: any,
+  ) {
+    return this.hrParity.updateCompanyDoc(orgId, id, body)
+  }
+
+  @Get('company-docs/:id/attachment')
+  @Roles('MANAGER')
+  async downloadCompanyDocAttachment(
+    @OrgId() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() res: Response,
+  ) {
+    const file = await this.hrParity.getCompanyDocAttachment(orgId, id)
+    res.set({
+      'Content-Type': file.mimeType,
+      'Content-Disposition': `inline; filename="${file.fileName}"`,
+      'Cache-Control': 'private, max-age=3600',
+    })
+    res.send(file.buffer)
+  }
+
+  @Delete('company-docs/:id')
+  @Roles('ADMIN')
+  deleteCompanyDoc(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.hrParity.deleteCompanyDoc(orgId, id)
+  }
+
+  @Post('company-docs/send-reminders')
+  @Roles('MANAGER')
+  sendCompanyDocReminders(@OrgId() orgId: string) {
+    return this.hrParity.sendCompanyDocReminders(orgId)
+  }
+
+  // ── Tier B: Shift & Technician Roster Planner ──────────────────────────────
+
+  @Get('shifts/templates')
+  @Roles('MANAGER')
+  listShiftTemplates(@OrgId() orgId: string) {
+    return this.hrParity.listShiftTemplates(orgId)
+  }
+
+  @Post('shifts/templates/seed')
+  @Roles('ADMIN')
+  seedDefaultUaeShifts(@OrgId() orgId: string) {
+    return this.hrParity.seedDefaultUaeShifts(orgId)
+  }
+
+  @Post('shifts/templates')
+  @Roles('ADMIN')
+  createShiftTemplate(@OrgId() orgId: string, @Body() body: any) {
+    return this.hrParity.createShiftTemplate(orgId, body)
+  }
+
+  @Delete('shifts/templates/:id')
+  @Roles('ADMIN')
+  deleteShiftTemplate(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.hrParity.deleteShiftTemplate(orgId, id)
+  }
+
+  @Get('roster')
+  @Roles('MANAGER')
+  getWeeklyRoster(@OrgId() orgId: string, @Query('weekStart') weekStart?: string) {
+    return this.hrParity.getWeeklyRoster(orgId, weekStart)
+  }
+
+  @Post('roster/assign')
+  @Roles('MANAGER')
+  assignRosterBulk(@OrgId() orgId: string, @CurrentUser() user: any, @Body() body: any) {
+    return this.hrParity.assignRosterBulk(orgId, user.id, body)
+  }
+
+  @Delete('roster/:id')
+  @Roles('MANAGER')
+  deleteRosterAssignment(@OrgId() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.hrParity.deleteRosterAssignment(orgId, id)
   }
 }

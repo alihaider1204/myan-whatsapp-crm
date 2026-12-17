@@ -151,6 +151,28 @@ export default function Recruitment() {
     onError: e => toast.error(e),
   })
 
+  const issueOfferLetter = useMutation({
+    mutationFn: async ({ c, lang }: { c: Candidate; lang: 'EN' | 'EN_AR' }) => {
+      const letter = await api
+        .post<{ id: string; letterNumber: string }>(`/hr/letters/from-candidate/${c.id}`, { language: lang })
+        .then(r => r.data)
+      const res = await api.get(`/hr/letters/${letter.id}/pdf`, { params: { lang }, responseType: 'blob' })
+      const url = URL.createObjectURL(res.data)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${letter.letterNumber}_Offer_${c.name.replace(/\s+/g, '_')}_${lang}.pdf`
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1500)
+      return letter
+    },
+    onSuccess: letter => {
+      toast.success(`Offer Letter ${letter.letterNumber} generated & downloaded`)
+      qc.invalidateQueries({ queryKey: ['recruitment-candidates'] })
+      qc.invalidateQueries({ queryKey: ['recruitment-stats'] })
+    },
+    onError: e => toast.error(e),
+  })
+
   const downloadCv = async (c: Candidate) => {
     try {
       const res = await api.get(`/recruitment/candidates/${c.id}/cv`, { responseType: 'blob' })
@@ -296,6 +318,14 @@ export default function Recruitment() {
                           {isManager && (
                             <td>
                               <div className="table-actions">
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  title="1-Click Offer Letter (EN/AR PDF)"
+                                  onClick={() => issueOfferLetter.mutate({ c, lang: 'EN_AR' })}
+                                >
+                                  <FileText size={14} />
+                                </button>
                                 <button type="button" className="icon-btn" title="AI Screen CV" onClick={() => screenCv.mutate(c.id)}>
                                   <Sparkles size={14} />
                                 </button>
@@ -374,6 +404,16 @@ export default function Recruitment() {
                               {c.hasCv && (
                                 <button type="button" className="icon-btn" title="Download CV" onClick={() => downloadCv(c)}>
                                   <FileText size={13} />
+                                </button>
+                              )}
+                              {isManager && (
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  title="1-Click Offer Letter (EN/AR PDF)"
+                                  onClick={() => issueOfferLetter.mutate({ c, lang: 'EN_AR' })}
+                                >
+                                  <Download size={13} />
                                 </button>
                               )}
                               {isManager && (

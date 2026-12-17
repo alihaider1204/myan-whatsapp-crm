@@ -25,6 +25,10 @@ const HrExtensionsPanel = dynamic(
   () => import('@/components/HrExtensionsPanel').then(m => ({ default: m.HrExtensionsPanel })),
   { loading: () => <Loading label="Loading EOSB, assets & overtime…" /> },
 )
+const HrParityPanel = dynamic(
+  () => import('@/components/HrParityPanel').then(m => ({ default: m.HrParityPanel })),
+  { loading: () => <Loading label="Loading UAE HR Suite…" /> },
+)
 
 interface EmployeeProfile {
   orgId: string
@@ -159,17 +163,19 @@ function getBrowserCoords(): Promise<{ lat: number; lng: number } | null> {
 export default function Hr() {
   const params = useSearchParams()
   const initialTab = params.get('tab')
+  const initialSub = params.get('sub')
   const isOwner = useHasRole('OWNER')
   const isAdmin = useHasRole('ADMIN')
   const isManager = useHasRole('MANAGER')
-  const [tab, setTab] = useState<'my' | 'leaves' | 'expenses' | 'payslip' | 'documents' | 'extensions' | 'team' | 'payroll'>(
+  const [tab, setTab] = useState<'my' | 'leaves' | 'expenses' | 'payslip' | 'documents' | 'extensions' | 'parity' | 'team' | 'payroll'>(
     initialTab === 'documents' ||
       initialTab === 'leaves' ||
       initialTab === 'payroll' ||
       initialTab === 'team' ||
       initialTab === 'expenses' ||
       initialTab === 'payslip' ||
-      initialTab === 'extensions'
+      initialTab === 'extensions' ||
+      initialTab === 'parity'
       ? initialTab
       : 'my',
   )
@@ -224,6 +230,11 @@ export default function Hr() {
           <Briefcase size={14} /> Assets, OT &amp; EOSB
         </button>
         {isManager && (
+          <button type="button" role="tab" aria-selected={tab === 'parity'} className="tab-line" onClick={() => setTab('parity')}>
+            <ShieldAlert size={14} /> UAE HR Suite
+          </button>
+        )}
+        {isManager && (
           <button type="button" role="tab" aria-selected={tab === 'team'} className="tab-line" onClick={() => setTab('team')}>
             <Users size={14} /> Team Register
           </button>
@@ -241,6 +252,15 @@ export default function Hr() {
       {tab === 'payslip' && <HrMyPayslipPanel month={month} setMonth={setMonth} />}
       {tab === 'documents' && <DocumentsTab isManager={isManager} scopeAll={isOwner && scopeAll} />}
       {tab === 'extensions' && <HrExtensionsPanel />}
+      {tab === 'parity' && isManager && (
+        <HrParityPanel
+          initialSub={
+            initialSub === 'letters' || initialSub === 'benefits' || initialSub === 'pro-vault' || initialSub === 'roster'
+              ? initialSub
+              : undefined
+          }
+        />
+      )}
       {tab === 'team' && isManager && <TeamAttendanceTab month={month} setMonth={setMonth} scopeAll={isOwner && scopeAll} />}
       {tab === 'payroll' && isAdmin && <PayrollTab month={month} setMonth={setMonth} isAdmin={isAdmin} scopeAll={isOwner && scopeAll} />}
     </div>
@@ -265,6 +285,11 @@ function MyAttendanceTab({ month }: { month: string }) {
           sick: { quota: number; used: number; remaining: number }
           casual: { quota: number; used: number; remaining: number }
         }
+        todayShift?: {
+          id: string
+          locationNote?: string | null
+          shiftTemplate: { name: string; shiftType: string; startTime: string; endTime: string; graceMinutes: number; color: string }
+        } | null
       }>('/hr/me').then(r => r.data),
   })
 
@@ -335,8 +360,17 @@ function MyAttendanceTab({ month }: { month: string }) {
               <Clock size={17} /> Today ({me.today})
               {att && <Badge color={ATT_COLOR[att.status] || '#64748B'}>{att.status.replace('_', ' ')}</Badge>}
             </div>
-            <div className="text-xs text-secondary" style={{ marginTop: 4 }}>
-              Shift: {me.profile.shiftStart} – {me.profile.shiftEnd} (grace {me.profile.graceMinutes}m)
+            <div className="text-xs text-secondary" style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              {me.todayShift?.shiftTemplate ? (
+                <>
+                  <Badge color={me.todayShift.shiftTemplate.color || '#059669'}>
+                    Rostered: {me.todayShift.shiftTemplate.name} ({me.todayShift.shiftTemplate.startTime}–{me.todayShift.shiftTemplate.endTime})
+                  </Badge>
+                  {me.todayShift.locationNote && <span>· {me.todayShift.locationNote}</span>}
+                </>
+              ) : (
+                <span>Shift: {me.profile.shiftStart} – {me.profile.shiftEnd} (grace {me.profile.graceMinutes}m)</span>
+              )}
               {me.profile.designation ? ` · ${me.profile.designation}` : ''}
             </div>
           </div>

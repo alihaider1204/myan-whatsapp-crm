@@ -180,6 +180,9 @@ model User {
   overtimeEntries   OvertimeEntry[]
   recordComments    RecordComment[]
   savedFilterViews  SavedFilterView[]
+  hrLetters         HrLetter[]
+  airTicketRecords  AirTicketRecord[]
+  shiftAssignments  ShiftRosterAssignment[]
 
   @@map("users")
 }
@@ -282,6 +285,11 @@ model Organization {
   deliveryOrders    DeliveryOrder[]
   portalPaymentProofs PortalPaymentProof[]
   customFieldValues CustomFieldValue[]
+  hrLetters            HrLetter[]
+  airTicketRecords     AirTicketRecord[]
+  companyComplianceDocs CompanyComplianceDoc[]
+  shiftTemplates       ShiftTemplate[]
+  shiftAssignments     ShiftRosterAssignment[]
 
   @@map("organizations")
 }
@@ -1623,10 +1631,19 @@ model EmployeeProfile {
   laborCardNumber    String?      @map("labor_card_number")
   joiningDate        DateTime?    @map("joining_date")
   currency         String       @default("AED")
-  annualLeaveQuota Int          @default(24) @map("annual_leave_quota")
-  sickLeaveQuota   Int          @default(12) @map("sick_leave_quota")
-  casualLeaveQuota Int          @default(6) @map("casual_leave_quota")
-  officeLat        Float?       @map("office_lat")
+  annualLeaveQuota         Int       @default(30) @map("annual_leave_quota")
+  sickLeaveQuota           Int       @default(12) @map("sick_leave_quota")
+  casualLeaveQuota         Int       @default(6) @map("casual_leave_quota")
+  airTicketEligible        Boolean   @default(true) @map("air_ticket_eligible")
+  airTicketFrequencyMonths Int       @default(12) @map("air_ticket_frequency_months")
+  airTicketAllowance       Float     @default(1500) @map("air_ticket_allowance")
+  airTicketLastIssuedAt    DateTime? @map("air_ticket_last_issued_at")
+  leaveCarryForwardDays    Float     @default(0) @map("leave_carry_forward_days")
+  leaveEncashedDays        Float     @default(0) @map("leave_encashed_days")
+  nationality              String?
+  passportNumber           String?   @map("passport_number")
+  emiratesIdNumber         String?   @map("emirates_id_number")
+  officeLat                Float?    @map("office_lat")
   officeLng        Float?       @map("office_lng")
   geofenceMeters   Int          @default(500) @map("geofence_meters")
   createdAt        DateTime     @default(now()) @map("created_at")
@@ -1804,6 +1821,7 @@ model Candidate {
 
   org           Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   job           JobOpening?  @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  hrLetters     HrLetter[]
 
   @@index([orgId, stage])
   @@index([orgId, jobId])
@@ -2625,4 +2643,151 @@ model PortalPaymentProof {
   @@index([orgId, quotationId])
   @@index([orgId, invoiceId])
   @@map("portal_payment_proofs")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Tier B — UAE HR Parity: Letters, Air Tickets, Company PRO Vault & Shift Roster
+// ─────────────────────────────────────────────────────────────────────────────
+
+model HrLetter {
+  id                 String    @id @default(uuid())
+  orgId              String    @map("org_id")
+  letterNumber       String    @map("letter_number")
+  type               String // SALARY_CERTIFICATE | NOC | OFFER_LETTER | EXPERIENCE_LETTER | TERMINATION_LETTER
+  language           String    @default("EN") // EN | EN_AR
+  userId             String?   @map("user_id")
+  candidateId        String?   @map("candidate_id")
+  recipientName      String    @map("recipient_name")
+  recipientEmail     String?   @map("recipient_email")
+  addressedTo        String?   @map("addressed_to")
+  nocPurpose         String?   @map("noc_purpose") // DRIVING_LICENSE | FAMILY_VISA | TRAVEL | BANK_ACCOUNT | TENANCY | PART_TIME | OTHER
+  designation        String?
+  department         String?
+  basicSalary        Float     @default(0) @map("basic_salary")
+  housingAllowance   Float     @default(0) @map("housing_allowance")
+  transportAllowance Float     @default(0) @map("transport_allowance")
+  otherAllowance     Float     @default(0) @map("other_allowance")
+  monthlySalary      Float     @default(0) @map("monthly_salary")
+  currency           String    @default("AED")
+  joiningDate        String?   @map("joining_date")
+  lastWorkingDate    String?   @map("last_working_date")
+  probationMonths    Int       @default(6) @map("probation_months")
+  passportNumber     String?   @map("passport_number")
+  emiratesIdNumber   String?   @map("emirates_id_number")
+  nationality        String?
+  customBody         String?   @map("custom_body")
+  issuedAt           DateTime  @default(now()) @map("issued_at")
+  createdById        String?   @map("created_by_id")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user      User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  candidate Candidate?   @relation(fields: [candidateId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, letterNumber])
+  @@index([orgId, type, issuedAt])
+  @@index([orgId, userId])
+  @@index([orgId, candidateId])
+  @@map("hr_letters")
+}
+
+model AirTicketRecord {
+  id              String   @id @default(uuid())
+  orgId           String   @map("org_id")
+  userId          String   @map("user_id")
+  cycleYear       Int      @map("cycle_year")
+  entitlementType String   @default("ANNUAL") @map("entitlement_type") // ANNUAL | BIENNIAL
+  amount          Float    @default(0)
+  currency        String   @default("AED")
+  payoutMode      String   @default("TICKET_BOOKED") @map("payout_mode") // TICKET_BOOKED | CASH_ALLOWANCE
+  destination     String?
+  travelDate      String?  @map("travel_date")
+  bookingRef      String?  @map("booking_ref")
+  status          String   @default("ISSUED") // ELIGIBLE | APPROVED | ISSUED
+  notes           String?
+  issuedAt        DateTime @default(now()) @map("issued_at")
+  approvedById    String?  @map("approved_by_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, userId, cycleYear])
+  @@index([orgId, issuedAt])
+  @@map("air_ticket_records")
+}
+
+model CompanyComplianceDoc {
+  id               String    @id @default(uuid())
+  orgId            String    @map("org_id")
+  category         String // TRADE_LICENSE | EJARI_TENANCY | ESTABLISHMENT_CARD | CHAMBER_OF_COMMERCE | CIVIL_DEFENSE | FLEET_MULKIYA | FLEET_INSURANCE | MOHRE_QUOTA | OTHER
+  title            String
+  documentNumber   String?   @map("document_number")
+  issuingAuthority String?   @map("issuing_authority")
+  branchLocation   String?   @map("branch_location")
+  issueDate        String?   @map("issue_date")
+  expiryDate       String    @map("expiry_date") // YYYY-MM-DD
+  renewalCost      Float     @default(0) @map("renewal_cost")
+  currency         String    @default("AED")
+  status           String    @default("ACTIVE") // ACTIVE | RENEWAL_IN_PROGRESS | EXPIRED | ARCHIVED
+  fileDataUrl      String?   @map("file_data_url")
+  fileName         String?   @map("file_name")
+  notes            String?
+  reminderSentAt   DateTime? @map("reminder_sent_at")
+  createdById      String?   @map("created_by_id")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, expiryDate])
+  @@index([orgId, category, status])
+  @@map("company_compliance_docs")
+}
+
+model ShiftTemplate {
+  id             String   @id @default(uuid())
+  orgId          String   @map("org_id")
+  name           String
+  shiftType      String   @default("MORNING") @map("shift_type") // MORNING | EVENING | SPLIT | ON_CALL
+  department     String?
+  startTime      String   @default("09:00") @map("start_time")
+  endTime        String   @default("18:00") @map("end_time")
+  splitStartTime String?  @map("split_start_time")
+  splitEndTime   String?  @map("split_end_time")
+  graceMinutes   Int      @default(15) @map("grace_minutes")
+  color          String   @default("#059669")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  org         Organization            @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  assignments ShiftRosterAssignment[]
+
+  @@index([orgId, isActive])
+  @@map("shift_templates")
+}
+
+model ShiftRosterAssignment {
+  id              String   @id @default(uuid())
+  orgId           String   @map("org_id")
+  userId          String   @map("user_id")
+  shiftTemplateId String   @map("shift_template_id")
+  date            String // YYYY-MM-DD
+  locationNote    String?  @map("location_note")
+  notes           String?
+  createdById     String?  @map("created_by_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  org           Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shiftTemplate ShiftTemplate @relation(fields: [shiftTemplateId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId, date])
+  @@index([orgId, date])
+  @@index([orgId, userId, date])
+  @@map("shift_roster_assignments")
 }

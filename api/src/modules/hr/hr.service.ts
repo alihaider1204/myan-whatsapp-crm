@@ -9,6 +9,7 @@ import { PrismaService } from '../../prisma/prisma.service'
 import { NotificationsService } from '../notifications/notifications.service'
 import { CheckInOutDto, CreateLeaveRequestDto, ReviewLeaveDto, UpdateEmployeeProfileDto } from './dto/hr.dto'
 import { HrPayslipPdfService } from './hr-payslip-pdf.service'
+import { computeShiftLateMinutes } from './hr-parity.util'
 
 const USER_SELECT = { select: { id: true, firstName: true, lastName: true, email: true, avatarUrl: true } } as const
 
@@ -224,11 +225,17 @@ export class HrService {
   async getMyDashboard(orgId: string, userId: string) {
     const profile = await this.getOrCreateProfile(orgId, userId)
     const today = todayIsoDate()
-    const [todayAttendance, balances] = await Promise.all([
+    const [todayAttendance, balances, todayShift] = await Promise.all([
       this.prisma.attendanceRecord.findUnique({ where: { orgId_userId_date: { orgId, userId, date: today } } }),
       this.computeLeaveBalances(orgId, userId, profile),
+      this.prisma.shiftRosterAssignment?.findUnique
+        ? this.prisma.shiftRosterAssignment.findUnique({
+            where: { orgId_userId_date: { orgId, userId, date: today } },
+            include: { shiftTemplate: true },
+          })
+        : Promise.resolve(null),
     ])
-    return { profile, today, todayAttendance, balances }
+    return { profile, today, todayAttendance, balances, todayShift }
   }
 
   async checkIn(orgId: string, userId: string, dto: CheckInOutDto) {
@@ -236,25 +243,39 @@ export class HrService {
     const now = new Date()
     const date = todayIsoDate(now)
 
-    const existing = await this.prisma.attendanceRecord.findUnique({
-      where: { orgId_userId_date: { orgId, userId, date } },
-    })
+    const [existing, org, todayRoster] = await Promise.all([
+      this.prisma.attendanceRecord.findUnique({
+        where: { orgId_userId_date: { orgId, userId, date } },
+      }),
+      this.prisma.organization?.findUnique
+        ? this.prisma.organization.findUnique({ where: { id: orgId }, select: { timezone: true } })
+        : Promise.resolve(null),
+      this.prisma.shiftRosterAssignment?.findUnique
+        ? this.prisma.shiftRosterAssignment.findUnique({
+            where: { orgId_userId_date: { orgId, userId, date } },
+            include: { shiftTemplate: true },
+          })
+        : Promise.resolve(null),
+    ])
     if (existing?.checkInAt) {
       throw new BadRequestException('You have already checked in today')
     }
 
-    const org = this.prisma.organization?.findUnique
-      ? await this.prisma.organization.findUnique({ where: { id: orgId }, select: { timezone: true } })
-      : null
-    const lateMinutes = computeLateMinutes(now, profile.shiftStart, profile.graceMinutes, org?.timezone || undefined)
+    const lateMinutes = todayRoster?.shiftTemplate
+      ? computeShiftLateMinutes(now, todayRoster.shiftTemplate, org?.timezone || undefined)
+      : computeLateMinutes(now, profile.shiftStart, profile.graceMinutes, org?.timezone || undefined)
     let distanceM: number | null = null
-    let isFieldVisit = Boolean(dto.isFieldVisit)
+    let isFieldVisit = Boolean(dto.isFieldVisit) || todayRoster?.shiftTemplate?.shiftType === 'ON_CALL'
     if (dto.lat != null && dto.lng != null && profile.officeLat != null && profile.officeLng != null) {
       distanceM = haversineMeters(dto.lat, dto.lng, profile.officeLat, profile.officeLng)
       if (distanceM > profile.geofenceMeters) isFieldVisit = true
     }
 
     const status: AttendanceStatus = lateMinutes > 0 ? 'LATE' : 'PRESENT'
+    const autoShiftNote = todayRoster?.shiftTemplate
+      ? `Shift: ${todayRoster.shiftTemplate.name}${todayRoster.locationNote ? ` (${todayRoster.locationNote})` : ''}`
+      : null
+    const finalNote = dto.note?.trim() || autoShiftNote || null
 
     const record = await this.prisma.attendanceRecord.upsert({
       where: { orgId_userId_date: { orgId, userId, date } },
@@ -266,7 +287,7 @@ export class HrService {
         checkInLat: dto.lat ?? null,
         checkInLng: dto.lng ?? null,
         checkInAddress: dto.address?.trim() || null,
-        checkInNote: dto.note?.trim() || null,
+        checkInNote: finalNote,
         checkInDistanceM: distanceM,
         isFieldVisit,
         lateMinutes,
@@ -277,7 +298,7 @@ export class HrService {
         checkInLat: dto.lat ?? null,
         checkInLng: dto.lng ?? null,
         checkInAddress: dto.address?.trim() || null,
-        checkInNote: dto.note?.trim() || null,
+        checkInNote: finalNote,
         checkInDistanceM: distanceM,
         isFieldVisit,
         lateMinutes,

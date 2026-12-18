@@ -2,6 +2,7 @@ import { Controller, Get, Post, Patch, Delete, Body, Param, Query, ParseUUIDPipe
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger'
 import { AutomationService } from './automation.service'
 import { AutomationEngineService } from './automation-engine.service'
+import { AutomationSweeperService } from './automation-sweeper.service'
 import { OrgId } from '../../common/decorators/org-id.decorator'
 import { Roles } from '../../common/decorators/roles.decorator'
 import { CurrentUser } from '../../common/decorators/current-user.decorator'
@@ -12,10 +13,34 @@ import { parsePreviewEvent } from './automation-context'
 @ApiBearerAuth()
 @Controller('automations')
 export class AutomationController {
-  constructor(private automation: AutomationService, private engine: AutomationEngineService) {}
+  constructor(
+    private automation: AutomationService,
+    private engine: AutomationEngineService,
+    private sweeper: AutomationSweeperService,
+  ) {}
 
   @Get('fields')
   fields() { return { fields: CONDITION_FIELDS, variables: VARIABLE_FIELDS } }
+
+  @Get('playbooks')
+  playbooks() { return this.automation.listPlaybooks() }
+
+  @Post('playbooks/:playbookId/install')
+  @Roles('MANAGER')
+  installPlaybook(
+    @OrgId() orgId: string,
+    @Param('playbookId') playbookId: string,
+    @CurrentUser() user: any,
+    @Body() body: { autoActivate?: boolean },
+  ) {
+    return this.automation.installPlaybook(orgId, playbookId, user?.id, body?.autoActivate !== false)
+  }
+
+  @Post('run-sweeps')
+  @Roles('MANAGER')
+  runSweeps(@OrgId() orgId: string) {
+    return this.sweeper.runOrgSweeps(orgId)
+  }
 
   @Post('preview')
   @Roles('MANAGER')

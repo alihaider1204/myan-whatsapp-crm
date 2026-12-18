@@ -16,6 +16,8 @@ import { AutomationWaitsService } from './automation-waits.service'
 import { OrchestrationService, Owner } from '../orchestration/orchestration.service'
 import { executionDefinition, liveDefinition } from '../publishing/definitions'
 import { parseWaitConfig, waitDestination } from './wait-config'
+import { NotificationsService } from '../notifications/notifications.service'
+import { CRM_ACTION_TYPES, CRM_TRIGGER_TYPES, matchesCrmTrigger } from './automation-templates.util'
 
 export type AutomationEvent = {
   type: string
@@ -37,10 +39,12 @@ export type AutomationEvent = {
 export const TRIGGER_TYPES = [
   'KEYWORD', 'NEW_CONVERSATION', 'LEAD_STATUS_CHANGED', 'DEAL_STAGE_CHANGED', 'TAG_ADDED',
   'OUTSIDE_BUSINESS_HOURS', 'ORDER_EVENT', 'CAMPAIGN_REPLIED',
+  ...CRM_TRIGGER_TYPES,
 ]
 export const ACTION_TYPES = [
   'SEND_TEXT', 'SEND_TEMPLATE', 'ASSIGN_AGENT', 'ADD_LABEL', 'ADD_TAG', 'CREATE_TASK',
   'UPDATE_LEAD', 'UPDATE_DEAL', 'STOP_CHATBOT', 'WEBHOOK', 'ENROLL_SEQUENCE', 'WAIT', 'END',
+  ...CRM_ACTION_TYPES,
 ]
 const LEAD_STATUSES = ['NEW', 'QUALIFIED', 'NURTURING', 'WON', 'LOST']
 const MAX_DEPTH = 3
@@ -58,6 +62,7 @@ export class AutomationEngineService {
     @Optional() private outbound?: OutboundWebhookService,
     @Optional() private waits?: AutomationWaitsService,
     @Optional() private orchestration?: OrchestrationService,
+    @Optional() private notifications?: NotificationsService,
   ) {}
 
   /** Resolved lazily to avoid a circular module dependency with MessagesModule. */
@@ -135,17 +140,29 @@ export class AutomationEngineService {
   }
 
   private async enqueueRun(run: { id: string; nextAction: number; nextRunAt: Date | null }) {
-    await this.actionQueue.add('run-step', { runId: run.id, actionIndex: run.nextAction }, {
-      jobId: `run-${run.id}-${run.nextAction}`, delay: Math.max(0, (run.nextRunAt?.getTime() || 0) - Date.now()),
-      attempts: 3, backoff: { type: 'exponential', delay: 5000 }, removeOnComplete: true, removeOnFail: 1000,
-    })
+    const delay = Math.max(0, (run.nextRunAt?.getTime() || 0) - Date.now())
+    try {
+      await this.actionQueue.add('run-step', { runId: run.id, actionIndex: run.nextAction }, {
+        jobId: `run-${run.id}-${run.nextAction}`, delay,
+        attempts: 3, backoff: { type: 'exponential', delay: 5000 }, removeOnComplete: true, removeOnFail: 1000,
+      })
+    } catch (err: any) {
+      this.logger.warn(`Queue add failed for run ${run.id} (${err?.message || err}); falling back to inline execution`)
+      if (delay <= 2000) {
+        setImmediate(() => {
+          this.processRun(run.id, run.nextAction).catch(e =>
+            this.logger.warn(`Inline automation run ${run.id} failed: ${e?.message || e}`),
+          )
+        })
+      }
+    }
   }
 
   // Repairs the database-to-queue gap after a crash or a Redis outage.
-  @Cron(CronExpression.EVERY_10_SECONDS)
+  @Cron(CronExpression.EVERY_MINUTE)
   async recoverRuns() {
     await this.waits?.recover()
-    const runs = await this.prisma.automationRun.findMany({ where: { status: 'PENDING', nextRunAt: { lte: new Date() } }, take: 100, orderBy: { nextRunAt: 'asc' } })
+    const runs = await this.prisma.automationRun.findMany({ where: { status: 'PENDING', nextRunAt: { lte: new Date() } }, take: 50, orderBy: { nextRunAt: 'asc' } })
     for (const run of runs) await this.enqueueRun(run)
   }
 
@@ -311,7 +328,7 @@ export class AutomationEngineService {
       case 'CAMPAIGN_REPLIED':
         return event.type === 'CAMPAIGN_REPLIED' && (!cfg.campaignId || cfg.campaignId === event.campaignId)
       default:
-        return false
+        return matchesCrmTrigger(trigger, event)
     }
   }
 
@@ -442,6 +459,117 @@ export class AutomationEngineService {
           where: { sequenceId_contactId: { sequenceId: sequence.id, contactId: contact.id } },
           create: { orgId, sequenceId: sequence.id, contactId: contact.id, status: 'ACTIVE', currentStep: 0, nextRunAt: firstRun },
           update: { status: 'ACTIVE', currentStep: 0, nextRunAt: firstRun, lastSentAt: null, lastOutcome: null, lastError: null },
+        })
+        return
+      }
+      case 'NOTIFY_TEAM': {
+        const audience = String(cfg.audience || 'MANAGERS').toUpperCase()
+        const title = String(cfg.title || 'CRM Automation Alert').slice(0, 180)
+        const body = String(cfg.text || cfg.body || 'An automated CRM rule was triggered.').slice(0, 500)
+        const roleFilter =
+          audience === 'OWNERS'
+            ? ['OWNER']
+            : audience === 'ALL_STAFF'
+              ? ['OWNER', 'ADMIN', 'MANAGER', 'AGENT']
+              : ['OWNER', 'ADMIN', 'MANAGER']
+        const members = cfg.userId
+          ? await this.prisma.membership.findMany({ where: { orgId, userId: String(cfg.userId), status: 'ACTIVE' }, select: { userId: true } })
+          : await this.prisma.membership.findMany({ where: { orgId, status: 'ACTIVE', role: { in: roleFilter as any } }, select: { userId: true } })
+        if (!members.length) return
+        const link = typeof cfg.link === 'string' && cfg.link.startsWith('/') ? cfg.link : undefined
+        const notifSvc = this.notifications || this.moduleRef.get(NotificationsService, { strict: false })
+        if (notifSvc) {
+          await Promise.all(
+            members.map(m =>
+              notifSvc.create(orgId, m.userId, 'SYSTEM', title, body, { ...(link ? { link } : {}), automationEvent: event.type, reference: event.reference }).catch(() => undefined),
+            ),
+          )
+        }
+        return
+      }
+      case 'CREATE_DEAL': {
+        const title = String(cfg.title || event.entityTitle || `Deal ${event.reference || ''}`.trim() || 'Automated Deal').slice(0, 160)
+        const stage = ['new', 'qualified', 'proposal', 'negotiation', 'won', 'lost'].includes(String(cfg.stage || '').toLowerCase())
+          ? String(cfg.stage).toLowerCase()
+          : 'new'
+        const valNum = cfg.value !== undefined && cfg.value !== '' ? Number(cfg.value) : Number(event.amount ?? 0)
+        const value = Number.isFinite(valNum) && valNum >= 0 ? valNum : 0
+        let leadId: string | null = event.leadId || null
+        if (!leadId) {
+          const contactId = await this.resolveContactId(event)
+          if (contactId) {
+            const existingLead = await this.prisma.lead.findFirst({ where: { orgId, contactId }, orderBy: { createdAt: 'desc' }, select: { id: true } })
+            if (existingLead) leadId = existingLead.id
+            else {
+              const createdLead = await this.prisma.lead.create({
+                data: { orgId, contactId, title: title.slice(0, 120), value, status: stage === 'won' ? 'WON' : 'QUALIFIED' },
+                select: { id: true },
+              })
+              leadId = createdLead.id
+            }
+          }
+        }
+        if (!leadId) return
+        await this.prisma.deal.create({ data: { orgId, leadId, title, stage, value } })
+        return
+      }
+      case 'REMOVE_TAG': {
+        const contactId = await this.resolveContactId(event)
+        const tag = String(cfg.tag || '').trim().toLowerCase()
+        if (!contactId || !tag) return
+        const contact = await this.prisma.contact.findFirst({ where: { id: contactId, orgId } })
+        if (!contact) return
+        const nextTags = contact.tags.filter(t => t.toLowerCase() !== tag)
+        if (nextTags.length === contact.tags.length) return
+        await this.prisma.contact.update({ where: { id: contact.id }, data: { tags: nextTags } })
+        return
+      }
+      case 'UPDATE_CONTACT': {
+        const contactId = await this.resolveContactId(event)
+        if (!contactId) return
+        const data: Record<string, any> = {}
+        if (typeof cfg.customerCategory === 'string' && cfg.customerCategory.trim()) data.customerCategory = cfg.customerCategory.trim().slice(0, 60)
+        if (typeof cfg.city === 'string' && cfg.city.trim()) data.city = cfg.city.trim().slice(0, 80)
+        if (typeof cfg.paymentTerms === 'string' && cfg.paymentTerms.trim()) data.paymentTerms = cfg.paymentTerms.trim().slice(0, 80)
+        if (typeof cfg.subscribed === 'boolean') data.subscribed = cfg.subscribed
+        if (!Object.keys(data).length) return
+        await this.prisma.contact.updateMany({ where: { id: contactId, orgId }, data })
+        return
+      }
+      case 'CREATE_SERVICE_TICKET': {
+        const contactId = await this.resolveContactId(event)
+        const ticketType = ['BREAKDOWN', 'PREVENTIVE_PM', 'INSTALLATION', 'COMMISSIONING', 'WARRANTY_CLAIM', 'SPARE_PARTS'].includes(String(cfg.ticketType || '').toUpperCase())
+          ? String(cfg.ticketType).toUpperCase()
+          : 'COMMISSIONING'
+        const priority = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'].includes(String(cfg.priority || '').toUpperCase())
+          ? String(cfg.priority).toUpperCase()
+          : 'HIGH'
+        const year = new Date().getUTCFullYear()
+        const count = await this.prisma.serviceTicket.count({ where: { orgId } })
+        const ticketNumber = `SRV-${year}-${String(count + 1).padStart(4, '0')}`
+        await this.prisma.serviceTicket.create({
+          data: {
+            orgId,
+            ticketNumber,
+            contactId: contactId || null,
+            issueType: ticketType,
+            priority,
+            status: 'OPEN',
+            title: String(cfg.title || `Automated Service Ticket ${event.reference || ''}`.trim()).slice(0, 180),
+            description: String(cfg.description || `Auto-generated by CRM automation (${event.type})`).slice(0, 1000),
+          },
+        })
+        return
+      }
+      case 'ADD_INTERNAL_COMMENT': {
+        const entityType = String(cfg.entityType || event.entityType || 'QUOTATION').toUpperCase()
+        const entityId = String(cfg.entityId || event.entityId || event.quotationId || event.invoiceId || event.dealId || '')
+        const body = String(cfg.text || cfg.body || '').trim().slice(0, 1000)
+        if (!entityId || !body) return
+        const owner = await this.prisma.membership.findFirst({ where: { orgId, status: 'ACTIVE' }, orderBy: { createdAt: 'asc' }, select: { userId: true } })
+        if (!owner) return
+        await this.prisma.recordComment.create({
+          data: { orgId, entityType, entityId, authorId: owner.userId, body: `[Automation] ${body}` },
         })
         return
       }

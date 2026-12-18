@@ -7,6 +7,7 @@ import { parseConditions, validateVariables } from './conditions.util'
 import { parseWaitConfig } from './wait-config'
 import { parsePriority } from '../orchestration/orchestration.service'
 import { assertDraftRevision, PublishingService } from '../publishing/publishing.service'
+import { AUTOMATION_PLAYBOOKS } from './automation-templates.util'
 
 @Injectable()
 export class AutomationService {
@@ -60,7 +61,7 @@ export class AutomationService {
       const config = type === 'WAIT' ? parseWaitConfig(a.config, i, raw.length) : a?.config && typeof a.config === 'object' ? a.config : {}
       if (type === 'SEND_TEXT' && !String(config.text || '').trim()) throw new BadRequestException('Send text actions need a message')
       if (type === 'SEND_TEMPLATE' && !config.templateId && !config.templateName) throw new BadRequestException('Choose a template')
-      for (const key of ['text', 'title', 'variables']) validateVariables((config as any)[key])
+      for (const key of ['text', 'title', 'description', 'variables']) validateVariables((config as any)[key])
       const delay = Number(a?.delayMinutes ?? 0)
       if (!Number.isInteger(delay) || delay < 0 || delay > 43_200) throw new BadRequestException('Delay must be a whole number between 0 minutes and 30 days')
       return { type, config, delayMinutes: delay, sortOrder: i }
@@ -154,7 +155,9 @@ export class AutomationService {
       const text = (value: any, max: number) => typeof value === 'string' && !!value.trim() && value.length <= max
       const invalid = () => { throw new BadRequestException(`Action ${index + 1} (${action.type}) needs valid settings before publishing`) }
       if (action.type === 'SEND_TEXT' && !text(cfg.text, 4096)) invalid()
-      if (action.type === 'ADD_TAG' && !text(cfg.tag, 50)) invalid()
+      if ((action.type === 'ADD_TAG' || action.type === 'REMOVE_TAG') && !text(cfg.tag, 50)) invalid()
+      if (action.type === 'NOTIFY_TEAM' && !text(cfg.title, 180)) invalid()
+      if (action.type === 'ADD_INTERNAL_COMMENT' && !text(cfg.text || cfg.body, 1000)) invalid()
       if (action.type === 'ADD_LABEL' && !text(cfg.labelId, 100)) invalid()
       if (action.type === 'ENROLL_SEQUENCE' && !text(cfg.sequenceId, 100)) invalid()
       if (action.type === 'SEND_TEMPLATE' && !text(cfg.templateId, 100) && !text(cfg.templateName, 100)) invalid()
@@ -227,5 +230,42 @@ export class AutomationService {
     if (value === undefined) return false
     if (typeof value !== 'boolean') throw new BadRequestException('Condition rechecking must be true or false')
     return value
+  }
+
+  listPlaybooks() {
+    return { data: AUTOMATION_PLAYBOOKS }
+  }
+
+  async installPlaybook(orgId: string, playbookId: string, actorId?: string, autoActivate = true) {
+    const pb = AUTOMATION_PLAYBOOKS.find(p => p.id === playbookId)
+    if (!pb) throw new NotFoundException('Automation playbook not found')
+
+    const existing = await this.prisma.automation.findFirst({
+      where: { orgId, name: pb.name },
+      include: { triggers: true, actions: { orderBy: { sortOrder: 'asc' } } },
+    })
+    if (existing) {
+      if (autoActivate && !existing.isActive) {
+        if (!existing.publishedVersionId) await this.publish(orgId, existing.id, existing.draftRevision, actorId)
+        await this.toggle(orgId, existing.id, true)
+        return { installed: false, activated: true, automation: await this.findOne(orgId, existing.id) }
+      }
+      return { installed: false, activated: false, automation: existing }
+    }
+
+    const created = await this.create(orgId, {
+      name: pb.name,
+      description: pb.description,
+      triggers: pb.triggers,
+      conditions: pb.conditions,
+      actions: pb.actions,
+      cooldownMinutes: pb.cooldownMinutes,
+      priority: pb.priority,
+    })
+    const published = await this.publish(orgId, created.id, created.draftRevision, actorId)
+    if (autoActivate) {
+      await this.toggle(orgId, published.id, true)
+    }
+    return { installed: true, activated: autoActivate, automation: await this.findOne(orgId, created.id) }
   }
 }

@@ -1,5 +1,7 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common'
+import { Injectable, BadRequestException, NotFoundException, Optional } from '@nestjs/common'
+import { ModuleRef } from '@nestjs/core'
 import { PrismaService } from '../../prisma/prisma.service'
+import { AutomationEngineService } from '../automation/automation-engine.service'
 import { CommercialInvoicePdfService } from './commercial-invoice-pdf.service'
 import { evaluateCreditLimit } from './finance-ledger.util'
 import { normalizeCurrency, resolveExchangeRateToAed } from './uae-einvoice.util'
@@ -62,6 +64,7 @@ export class CommercialInvoicesService {
   constructor(
     private prisma: PrismaService,
     private pdf: CommercialInvoicePdfService,
+    @Optional() private moduleRef?: ModuleRef,
   ) {}
 
   private async nextNumber(orgId: string, type: 'PROFORMA' | 'TAX_INVOICE'): Promise<string> {
@@ -366,11 +369,30 @@ export class CommercialInvoicesService {
       const balanceDue = Number(Math.max(0, Number(inv.total) - amountPaid - credited).toFixed(2))
       const status = computeInvoiceStatus(inv.total, amountPaid + credited, inv.status)
 
-      return tx.commercialInvoice.update({
+      const updatedInv = await tx.commercialInvoice.update({
         where: { id: inv.id },
         data: { amountPaid, balanceDue, status },
         include: { payments: { orderBy: { paidAt: 'desc' } }, quotation: { select: { id: true, quoteNumber: true } } },
       })
+      if (status === 'PAID' && inv.status !== 'PAID') {
+        try {
+          const engine = this.moduleRef?.get(AutomationEngineService, { strict: false })
+          engine?.evaluate({
+            type: 'INVOICE_PAID',
+            orgId,
+            eventId: `invoice-paid:${inv.id}`,
+            invoiceId: inv.id,
+            contactId: inv.contactId || undefined,
+            reference: inv.invoiceNumber,
+            amount: inv.total,
+            currency: inv.currency || 'AED',
+            status: 'PAID',
+            entityType: 'INVOICE',
+            entityId: inv.id,
+          }).catch(() => undefined)
+        } catch {}
+      }
+      return updatedInv
     })
   }
 

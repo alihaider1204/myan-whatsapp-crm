@@ -1,5 +1,7 @@
-import { Injectable, BadRequestException, NotFoundException, ConflictException } from '@nestjs/common'
+import { Injectable, BadRequestException, NotFoundException, ConflictException, Optional } from '@nestjs/common'
+import { ModuleRef } from '@nestjs/core'
 import { PrismaService } from '../../prisma/prisma.service'
+import { AutomationEngineService } from '../automation/automation-engine.service'
 
 export const TICKET_TYPES = ['BREAKDOWN', 'PREVENTIVE_PM', 'INSTALLATION', 'COMMISSIONING', 'WARRANTY_CLAIM', 'SPARE_PARTS'] as const
 export const TICKET_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const
@@ -40,7 +42,7 @@ export function normalizeSpareParts(raw: unknown): Array<{ name: string; qty: nu
 
 @Injectable()
 export class ServiceModuleService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, @Optional() private moduleRef?: ModuleRef) {}
 
   async getSummary(orgId: string) {
     const now = new Date()
@@ -385,6 +387,22 @@ export class ServiceModuleService {
         amc: { select: { id: true, contractNumber: true, title: true } },
       },
     })
+    try {
+      const engine = this.moduleRef?.get(AutomationEngineService, { strict: false })
+      engine?.evaluate({
+        type: 'SERVICE_TICKET_CREATED',
+        orgId,
+        eventId: `ticket-created:${created.id}`,
+        contactId: created.contactId || undefined,
+        reference: created.ticketNumber,
+        entityTitle: created.title,
+        priority: created.priority,
+        ticketType: created.issueType,
+        status: created.status,
+        entityType: 'SERVICE_TICKET',
+        entityId: created.id,
+      }).catch(() => undefined)
+    } catch {}
     return { ...created, totalBillable: computeTicketBillable(created.laborCharge, created.partsCharge, created.isUnderWarranty) }
   }
 

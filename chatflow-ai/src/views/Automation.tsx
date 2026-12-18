@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Trash2, Edit, Workflow, ListOrdered, UserPlus, Play, Pause, X, Zap } from 'lucide-react'
+import { Plus, Trash2, Edit, Workflow, ListOrdered, UserPlus, Play, Pause, X, Zap, Sparkles, RefreshCw, CheckCircle2 } from 'lucide-react'
 import api, { getErrorMessage } from '@/lib/api'
 import ExecutionHistory from '@/components/ExecutionHistory'
 import WorkflowVersions, { type VersionChoice } from '@/components/WorkflowVersions'
@@ -25,22 +25,47 @@ const TRIGGERS: Record<string, string> = {
   DEAL_STAGE_CHANGED: 'Deal stage changed',
   ORDER_EVENT: 'Order event received',
   CAMPAIGN_REPLIED: 'Contact replied to a campaign',
+  QUOTATION_CREATED: 'Quotation created (optional min AED)',
+  QUOTATION_STATUS_CHANGED: 'Quotation status changed (Sent / Accepted / Declined)',
+  QUOTATION_STALE: 'Scheduled: Unanswered quotation (after N days)',
+  INVOICE_OVERDUE: 'Scheduled: Commercial invoice overdue (N days)',
+  INVOICE_PAID: 'Commercial invoice paid in full',
+  PDC_MATURING_SOON: 'Scheduled: PDC cheque maturing soon (within N days)',
+  DELIVERY_POD_SIGNED: 'Delivery POD signed by customer',
+  LOW_STOCK_ALERT: 'Scheduled: Warehouse stock hit reorder point',
+  SERVICE_TICKET_CREATED: 'Service / breakdown ticket created',
+  DEAL_STALE: 'Scheduled: Open deal idle in stage (N days)',
+  DOCUMENT_EXPIRING: 'Scheduled: Employee Visa / PRO License expiring (within N days)',
 }
 const ACTIONS: Record<string, string> = {
-  SEND_TEXT: 'Send a text message',
-  SEND_TEMPLATE: 'Send a template',
+  SEND_TEXT: 'Send a WhatsApp text message',
+  SEND_TEMPLATE: 'Send a WhatsApp template',
   ASSIGN_AGENT: 'Assign conversation',
   ADD_LABEL: 'Add conversation label',
   ADD_TAG: 'Add contact tag',
-  CREATE_TASK: 'Create a task',
+  REMOVE_TAG: 'Remove contact tag',
+  UPDATE_CONTACT: 'Update contact profile (VIP / city / terms)',
+  CREATE_TASK: 'Create a follow-up task',
+  CREATE_DEAL: 'Create a CRM deal',
   UPDATE_LEAD: 'Update lead status',
   UPDATE_DEAL: 'Move deal to stage',
-  ENROLL_SEQUENCE: 'Enroll in sequence',
+  NOTIFY_TEAM: 'Send in-app notification to team / CEO',
+  CREATE_SERVICE_TICKET: 'Auto-create REMACH / Service ticket',
+  ADD_INTERNAL_COMMENT: 'Post internal audit comment on record',
+  ENROLL_SEQUENCE: 'Enroll in drip sequence',
   STOP_CHATBOT: 'Stop the chatbot',
-  WEBHOOK: 'Call a webhook',
+  WEBHOOK: 'Call an external webhook',
   WAIT: 'Wait for an event or business hours',
   END: 'End this execution',
 }
+const QUOTE_STATUSES = ['DRAFT', 'SENT', 'ACCEPTED', 'DECLINED']
+const TICKET_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT']
+const TICKET_TYPES = ['BREAKDOWN', 'PREVENTIVE_PM', 'INSTALLATION', 'COMMISSIONING', 'WARRANTY_CLAIM', 'SPARE_PARTS']
+const AUDIENCES: Array<[string, string]> = [
+  ['OWNERS', 'CEO / Owners Only'],
+  ['MANAGERS', 'Owners, Admins & Managers'],
+  ['ALL_STAFF', 'All Active Team Members'],
+]
 const LEAD_STATUSES = ['NEW', 'QUALIFIED', 'NURTURING', 'WON', 'LOST']
 const DEAL_STAGES = ['new', 'qualified', 'proposal', 'negotiation', 'won', 'lost']
 const ORDER_TYPES = ['order.confirmed', 'order.shipped', 'order.delivered', 'payment.reminder', 'payment.confirmed', 'cart.abandoned']
@@ -63,29 +88,165 @@ function useInvalidating<T, R>(key: string, fn: (v: T) => Promise<R>) {
   return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: [key] }) })
 }
 
+interface PlaybookRow {
+  id: string
+  name: string
+  category: string
+  badge: string
+  description: string
+  triggers: Trigger[]
+  actions: Action[]
+  cooldownMinutes: number
+  priority: number
+}
+
 export default function Automation() {
-  const [tab, setTab] = useState<'automations' | 'sequences' | 'history'>('automations')
+  const qc = useQueryClient()
+  const [tab, setTab] = useState<'automations' | 'playbooks' | 'sequences' | 'history'>('automations')
   const canManage = useHasRole('MANAGER')
+
+  const runSweeps = useMutation({
+    mutationFn: () =>
+      api.post<{ totalTriggered: number; checked: boolean; message?: string }>('/automations/run-sweeps').then(r => r.data),
+    onSuccess: res => {
+      if (!res.checked) {
+        toast.info(res.message || 'Activate a scheduled playbook first (e.g. Overdue Invoice, Stale Quote, PDC, or Low Stock)')
+      } else {
+        toast.success(`Scheduled CRM sweep finished — ${res.totalTriggered} automation run(s) triggered`)
+      }
+      qc.invalidateQueries({ queryKey: ['automation-runs'] })
+    },
+    onError: e => toast.error(e),
+  })
+
   return (
     <div className="page">
       <PageHeader
-        title="Automation"
-        subtitle="Run actions automatically when something happens, or send timed follow-up sequences"
-        actions={<a className="btn btn-secondary" href="/chatbot">Build conversation flow</a>}
+        title="CRM Automation Hub"
+        subtitle="100% zero-AI-key workflows: auto-escalate quotes, overdue invoices, PDC cheques, REMACH service tickets, low stock & UAE compliance."
+        actions={
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {canManage && (
+              <Button loading={runSweeps.isPending} onClick={() => runSweeps.mutate()}>
+                <RefreshCw size={14} /> Run Scheduled Sweeps Now
+              </Button>
+            )}
+            <a className="btn btn-secondary" href="/chatbot">Build conversation flow</a>
+          </div>
+        }
       />
       <div role="tablist" className="tabs-line" style={{ marginBottom: 20 }}>
-        <button type="button" role="tab" className="tab-line" aria-selected={tab === 'automations'} onClick={() => setTab('automations')}><Workflow size={14} /> Automations</button>
-        <button type="button" role="tab" className="tab-line" aria-selected={tab === 'sequences'} onClick={() => setTab('sequences')}><ListOrdered size={14} /> Sequences</button>
-        {canManage && <button type="button" role="tab" className="tab-line" aria-selected={tab === 'history'} onClick={() => setTab('history')}>Execution history</button>}
+        <button type="button" role="tab" className="tab-line" aria-selected={tab === 'automations'} onClick={() => setTab('automations')}>
+          <Workflow size={14} /> Active Rules
+        </button>
+        <button type="button" role="tab" className="tab-line" aria-selected={tab === 'playbooks'} onClick={() => setTab('playbooks')}>
+          <Sparkles size={14} /> 1-Click CRM Playbooks (12)
+        </button>
+        <button type="button" role="tab" className="tab-line" aria-selected={tab === 'sequences'} onClick={() => setTab('sequences')}>
+          <ListOrdered size={14} /> Drip Sequences
+        </button>
+        {canManage && (
+          <button type="button" role="tab" className="tab-line" aria-selected={tab === 'history'} onClick={() => setTab('history')}>
+            Execution History
+          </button>
+        )}
       </div>
-      {tab === 'automations' ? <AutomationsList /> : tab === 'sequences' ? <SequencesList /> : canManage ? <ExecutionHistory kind="automations" /> : null}
+      {tab === 'automations' ? (
+        <AutomationsList onOpenPlaybooks={() => setTab('playbooks')} />
+      ) : tab === 'playbooks' ? (
+        <PlaybooksGallery onInstalled={() => setTab('automations')} />
+      ) : tab === 'sequences' ? (
+        <SequencesList />
+      ) : canManage ? (
+        <ExecutionHistory kind="automations" />
+      ) : null}
+    </div>
+  )
+}
+
+function PlaybooksGallery({ onInstalled }: { onInstalled: () => void }) {
+  const qc = useQueryClient()
+  const canManage = useHasRole('MANAGER')
+  const [cat, setCat] = useState('ALL')
+  const { data: playbooksRes, isLoading } = useQuery({
+    queryKey: ['automation-playbooks'],
+    queryFn: () => api.get<{ data: PlaybookRow[] }>('/automations/playbooks').then(r => r.data),
+    staleTime: 5 * 60_000,
+  })
+  const { data: existingRes } = useAutomations()
+  const existingNames = useMemo(() => new Set((existingRes?.data || []).map(a => a.name)), [existingRes?.data])
+
+  const install = useMutation({
+    mutationFn: (playbookId: string) =>
+      api.post<{ installed: boolean; activated: boolean; automation: AutomationRow }>(`/automations/playbooks/${playbookId}/install`, { autoActivate: true }).then(r => r.data),
+    onSuccess: res => {
+      toast.success(res.installed ? `Installed & activated "${res.automation.name}"` : `Activated "${res.automation.name}"`)
+      qc.invalidateQueries({ queryKey: ['automations'] })
+      onInstalled()
+    },
+    onError: e => toast.error(e),
+  })
+
+  if (isLoading) return <Loading label="Loading ready-to-use CRM playbooks…" />
+  const playbooks = playbooksRes?.data || []
+  const categories = ['ALL', ...Array.from(new Set(playbooks.map(p => p.category)))]
+  const filtered = cat === 'ALL' ? playbooks : playbooks.filter(p => p.category === cat)
+
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <div className="toolbar" style={{ justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {categories.map(c => (
+            <button
+              key={c}
+              type="button"
+              className="chip"
+              aria-pressed={cat === c}
+              onClick={() => setCat(c)}
+            >
+              {c === 'ALL' ? `All Playbooks (${playbooks.length})` : c}
+            </button>
+          ))}
+        </div>
+        <span className="text-xs text-secondary">Zero OpenAI key required · 1-click install &amp; activate</span>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))', gap: 14 }}>
+        {filtered.map(pb => {
+          const isInstalled = existingNames.has(pb.name)
+          return (
+            <div key={pb.id} className="card" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <Badge color="#059669">{pb.badge}</Badge>
+                <span className="text-xs text-tertiary">{pb.category}</span>
+              </div>
+              <div style={{ fontWeight: 700, fontSize: 14.5, lineHeight: 1.3 }}>{pb.name}</div>
+              <div className="text-xs text-secondary" style={{ lineHeight: 1.5, flex: 1 }}>{pb.description}</div>
+              <div style={{ padding: '8px 10px', borderRadius: 8, background: 'var(--bg-subtle)', fontSize: 11.5, color: 'var(--text-secondary)', display: 'grid', gap: 4 }}>
+                <div><strong>When:</strong> {pb.triggers.map(t => TRIGGERS[t.type] || t.type).join(' or ')}</div>
+                <div><strong>Then:</strong> {pb.actions.map(a => ACTIONS[a.type] || a.type).join(' → ')}</div>
+              </div>
+              {canManage && (
+                <Button
+                  size="sm"
+                  variant={isInstalled ? 'secondary' : 'primary'}
+                  loading={install.isPending && install.variables === pb.id}
+                  onClick={() => install.mutate(pb.id)}
+                >
+                  {isInstalled ? <><CheckCircle2 size={13} /> Already Installed (Activate)</> : <><Zap size={13} /> 1-Click Install &amp; Activate</>}
+                </Button>
+              )}
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }
 
 // ── Automations ─────────────────────────────────
 
-function AutomationsList() {
+function AutomationsList({ onOpenPlaybooks }: { onOpenPlaybooks: () => void }) {
   const canManage = useHasRole('MANAGER')
   const { data, isLoading } = useAutomations()
   const toggle = useInvalidating('automations', ({ id, isActive }: { id: string; isActive: boolean }) => api.post(`/automations/${id}/toggle`, { isActive }).then(r => r.data))
@@ -97,8 +258,11 @@ function AutomationsList() {
     <>
       {canManage && (
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
-          <p className="text-sm text-secondary">Run actions automatically when something happens in a conversation, the CRM or your store.</p>
-          <Button variant="primary" onClick={() => setEditing('new')}><Plus size={15} /> New automation</Button>
+          <p className="text-sm text-secondary">Run zero-AI CRM rules automatically across WhatsApp, Quotations, Invoices, PDCs, Warehouses, Service &amp; HR.</p>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Button onClick={onOpenPlaybooks}><Sparkles size={14} /> Browse 12 Playbooks</Button>
+            <Button variant="primary" onClick={() => setEditing('new')}><Plus size={15} /> New Custom Rule</Button>
+          </div>
         </div>
       )}
       {isLoading ? (
@@ -305,6 +469,56 @@ function TriggerConfig({ trigger, onChange }: { trigger: Trigger; onChange: (c: 
       return <OptionSelect value={str(cfg.orderType)} onChange={v => onChange({ orderType: v })} any="Any order event" options={ORDER_TYPES.map(s => [s, label(s)])} />
     case 'CAMPAIGN_REPLIED':
       return <OptionSelect value={str(cfg.campaignId)} onChange={v => onChange({ campaignId: v })} any="Any campaign" options={(campaigns?.data ?? []).map(c => [c.id, c.name])} />
+    case 'QUOTATION_CREATED':
+      return (
+        <input
+          className="input"
+          type="number"
+          min={0}
+          placeholder="Optional min quotation amount (e.g. 50000 AED)"
+          value={typeof cfg.minAmount === 'number' ? String(cfg.minAmount) : ''}
+          onChange={e => onChange({ ...cfg, minAmount: e.target.value ? Number(e.target.value) : undefined })}
+        />
+      )
+    case 'QUOTATION_STATUS_CHANGED':
+      return <OptionSelect value={str(cfg.status)} onChange={v => onChange({ ...cfg, status: v })} any="Any quotation status" options={QUOTE_STATUSES.map(s => [s, label(s)])} />
+    case 'QUOTATION_STALE':
+    case 'INVOICE_OVERDUE':
+    case 'DEAL_STALE':
+      return (
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--text-secondary)' }}>
+          Trigger after
+          <input
+            className="input"
+            type="number"
+            min={1}
+            max={365}
+            style={{ width: 90 }}
+            value={typeof cfg.days === 'number' ? cfg.days : 3}
+            onChange={e => onChange({ ...cfg, days: Math.max(1, Number(e.target.value) || 3) })}
+          />
+          days
+        </label>
+      )
+    case 'PDC_MATURING_SOON':
+    case 'DOCUMENT_EXPIRING':
+      return (
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--text-secondary)' }}>
+          Trigger within
+          <input
+            className="input"
+            type="number"
+            min={1}
+            max={180}
+            style={{ width: 90 }}
+            value={typeof cfg.days === 'number' ? cfg.days : 30}
+            onChange={e => onChange({ ...cfg, days: Math.max(1, Number(e.target.value) || 30) })}
+          />
+          days of expiry / maturity
+        </label>
+      )
+    case 'SERVICE_TICKET_CREATED':
+      return <OptionSelect value={str(cfg.priority)} onChange={v => onChange({ ...cfg, priority: v })} any="Any priority" options={TICKET_PRIORITIES.map(s => [s, label(s)])} />
     default:
       return null
   }
@@ -344,7 +558,40 @@ function ActionConfig({ action, onChange }: { action: Action; onChange: (c: Conf
     case 'ADD_LABEL':
       return <OptionSelect value={str(cfg.labelId)} onChange={v => onChange({ labelId: v })} any={labels.length ? 'Choose a label' : 'Create labels in Settings first'} options={labels.map(l => [l.id, l.name])} />
     case 'ADD_TAG':
-      return <input className="input" placeholder="Tag name" maxLength={50} value={str(cfg.tag) || ''} onChange={e => onChange({ tag: e.target.value })} />
+    case 'REMOVE_TAG':
+      return <input className="input" placeholder="Tag name (e.g. Client, Overdue AR, VIP)" maxLength={50} value={str(cfg.tag) || ''} onChange={e => onChange({ tag: e.target.value })} />
+    case 'NOTIFY_TEAM':
+      return (
+        <div style={{ display: 'grid', gap: 8 }}>
+          <OptionSelect value={str(cfg.audience) || 'MANAGERS'} onChange={v => onChange({ ...cfg, audience: v || 'MANAGERS' })} any="Owners, Admins & Managers" options={AUDIENCES} />
+          <input className="input" placeholder="Notification title (supports {{event.reference}}, {{event.amount}})" maxLength={180} value={str(cfg.title) || ''} onChange={e => onChange({ ...cfg, title: e.target.value })} />
+          <textarea className="input" rows={2} maxLength={500} placeholder="Notification message body…" value={str(cfg.text) || ''} onChange={e => onChange({ ...cfg, text: e.target.value })} />
+        </div>
+      )
+    case 'CREATE_DEAL':
+      return (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
+          <input className="input" placeholder="Deal title (e.g. Quote {{event.reference}})" maxLength={160} value={str(cfg.title) || ''} onChange={e => onChange({ ...cfg, title: e.target.value })} />
+          <OptionSelect value={str(cfg.stage) || 'new'} onChange={v => onChange({ ...cfg, stage: v || 'new' })} any="Stage: New" options={DEAL_STAGES.map(s => [s, label(s)])} />
+        </div>
+      )
+    case 'UPDATE_CONTACT':
+      return (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
+          <input className="input" placeholder="Customer category (e.g. VIP, Active Client)" maxLength={60} value={str(cfg.customerCategory) || ''} onChange={e => onChange({ ...cfg, customerCategory: e.target.value || undefined })} />
+          <input className="input" placeholder="Payment terms (e.g. Net 30)" maxLength={80} value={str(cfg.paymentTerms) || ''} onChange={e => onChange({ ...cfg, paymentTerms: e.target.value || undefined })} />
+        </div>
+      )
+    case 'CREATE_SERVICE_TICKET':
+      return (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
+          <OptionSelect value={str(cfg.ticketType) || 'COMMISSIONING'} onChange={v => onChange({ ...cfg, ticketType: v || 'COMMISSIONING' })} any="Type: Commissioning" options={TICKET_TYPES.map(s => [s, label(s)])} />
+          <OptionSelect value={str(cfg.priority) || 'HIGH'} onChange={v => onChange({ ...cfg, priority: v || 'HIGH' })} any="Priority: High" options={TICKET_PRIORITIES.map(s => [s, label(s)])} />
+          <input className="input" placeholder="Ticket title (supports {{event.reference}})" maxLength={180} value={str(cfg.title) || ''} onChange={e => onChange({ ...cfg, title: e.target.value })} />
+        </div>
+      )
+    case 'ADD_INTERNAL_COMMENT':
+      return <textarea className="input" rows={2} maxLength={1000} placeholder="Internal comment logged onto the record timeline…" value={str(cfg.text) || ''} onChange={e => onChange({ ...cfg, text: e.target.value })} />
     case 'CREATE_TASK':
       return (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>

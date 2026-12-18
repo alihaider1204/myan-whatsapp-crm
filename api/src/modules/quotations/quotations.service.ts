@@ -1,5 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common'
+import { ModuleRef } from '@nestjs/core'
 import { Prisma } from '@prisma/client'
+import { AutomationEngineService } from '../automation/automation-engine.service'
 import { PrismaService } from '../../prisma/prisma.service'
 import { MediaService } from '../media/media.service'
 import { MessagesService } from '../messages/messages.service'
@@ -31,7 +33,17 @@ export class QuotationsService {
     @Optional() private notifications?: NotificationsService,
     @Optional() private email?: EmailService,
     @Optional() private mailbox?: MailboxService,
+    @Optional() private moduleRef?: ModuleRef,
   ) {}
+
+  private emitAutomation(event: Record<string, any>) {
+    try {
+      const engine = this.moduleRef?.get(AutomationEngineService, { strict: false })
+      if (engine) engine.evaluate(event as any).catch(() => undefined)
+    } catch {
+      // Optional hook — never block quotation lifecycle
+    }
+  }
 
   // ── Visibility sanitizers ────────────────────────────────────────
 
@@ -923,6 +935,21 @@ export class QuotationsService {
     if (approval.requiresApproval) {
       await this.notifyCeoForApproval(orgId, created, approval.maxDiscountPercent)
     }
+    this.emitAutomation({
+      type: 'QUOTATION_CREATED',
+      orgId,
+      eventId: `quote-created:${created.id}`,
+      quotationId: created.id,
+      contactId: created.contactId || undefined,
+      leadId: created.leadId || undefined,
+      conversationId: created.conversationId || undefined,
+      reference: created.quoteNumber,
+      amount: created.total,
+      currency: created.currency || 'AED',
+      status: created.status,
+      entityType: 'QUOTATION',
+      entityId: created.id,
+    })
     return this.sanitizeQuotation(created, showCost, showMargin)
   }
 
@@ -1060,6 +1087,21 @@ export class QuotationsService {
         contact: { select: { id: true, name: true, company: true, phone: true, email: true } },
         createdBy: { select: { id: true, firstName: true, lastName: true } },
       },
+    })
+    this.emitAutomation({
+      type: 'QUOTATION_STATUS_CHANGED',
+      orgId,
+      eventId: `quote-status:${updated.id}:${status}:${now.getTime()}`,
+      quotationId: updated.id,
+      contactId: updated.contactId || undefined,
+      leadId: updated.leadId || undefined,
+      conversationId: updated.conversationId || undefined,
+      reference: updated.quoteNumber,
+      amount: updated.total,
+      currency: updated.currency || 'AED',
+      status,
+      entityType: 'QUOTATION',
+      entityId: updated.id,
     })
     return this.sanitizeQuotation(updated, showCost, showMargin)
   }

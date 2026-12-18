@@ -16,7 +16,11 @@ export const CONDITION_FIELDS = [
   ['lead.status', 'Lead status', 'string'], ['lead.value', 'Lead value', 'number'],
   ['deal.stage', 'Deal stage', 'string'], ['deal.value', 'Deal value', 'number'],
   ['event.message', 'Incoming message', 'string'], ['event.orderType', 'Order event type', 'string'],
-  ['event.type', 'Event type', 'string'], ['business.isOpen', 'Within business hours', 'boolean'],
+  ['event.type', 'Event type', 'string'], ['event.reference', 'Record reference #', 'string'],
+  ['event.amount', 'Record amount', 'number'], ['event.currency', 'Record currency', 'string'],
+  ['event.status', 'Record status / stage', 'string'], ['event.priority', 'Ticket priority', 'string'],
+  ['event.daysOverdue', 'Days overdue / remaining', 'number'], ['event.entityTitle', 'Record / machine title', 'string'],
+  ['business.isOpen', 'Within business hours', 'boolean'],
 ].map(([key, label, type]) => ({ key, label, type: type as FieldType, operators: operators[type as FieldType] }))
 
 export type Condition = { field: string; operator: string; value?: string | number | boolean }
@@ -63,7 +67,11 @@ export function evaluateConditions(group: ConditionGroup, context: ConditionCont
   return { matched: results.length === 0 || (group.mode === 'all' ? results.every(r => r.matched) : results.some(r => r.matched)), results }
 }
 
-export const VARIABLE_FIELDS = ['contact.name', 'contact.email', 'contact.city', 'contact.country', 'contact.phone', 'event.message', 'event.orderType', 'event.orderId']
+export const VARIABLE_FIELDS = [
+  'contact.name', 'contact.email', 'contact.city', 'contact.country', 'contact.phone',
+  'event.message', 'event.orderType', 'event.orderId',
+  'event.reference', 'event.amount', 'event.currency', 'event.status', 'event.priority', 'event.daysOverdue', 'event.entityTitle',
+]
 
 export function validateVariables(value: unknown, depth = 0) {
   if (depth > 3) throw new BadRequestException('Automation variables are nested too deeply')
@@ -91,6 +99,6 @@ export function renderActionConfig(config: any, context: ConditionContext) {
     return value
   }
   const out = { ...config }
-  for (const key of ['text', 'title', 'variables']) if (out[key] !== undefined) out[key] = render(out[key])
+  for (const key of ['text', 'title', 'description', 'variables']) if (out[key] !== undefined) out[key] = render(out[key])
   return out
 }

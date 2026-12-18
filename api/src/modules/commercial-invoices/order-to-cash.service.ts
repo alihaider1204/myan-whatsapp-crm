@@ -1,6 +1,8 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common'
+import { Injectable, BadRequestException, NotFoundException, Optional } from '@nestjs/common'
+import { ModuleRef } from '@nestjs/core'
 import { randomBytes } from 'crypto'
 import { PrismaService } from '../../prisma/prisma.service'
+import { AutomationEngineService } from '../automation/automation-engine.service'
 import { NotificationsService } from '../notifications/notifications.service'
 import { DeliveryOrderPdfService } from './delivery-order-pdf.service'
 import { CommercialInvoicesService } from './commercial-invoices.service'
@@ -53,6 +55,7 @@ export class OrderToCashService {
     private notifications: NotificationsService,
     private doPdf: DeliveryOrderPdfService,
     private invoices: CommercialInvoicesService,
+    @Optional() private moduleRef?: ModuleRef,
   ) {}
 
   private async nextSoNumber(orgId: string): Promise<string> {
@@ -617,6 +620,18 @@ export class OrderToCashService {
         )
         .catch(() => undefined)
     }
+    try {
+      const engine = this.moduleRef?.get(AutomationEngineService, { strict: false })
+      engine?.evaluate({
+        type: 'DELIVERY_POD_SIGNED',
+        orgId: order.orgId,
+        eventId: `pod-signed:${order.id}`,
+        contactId: order.contactId || undefined,
+        reference: order.doNumber,
+        entityTitle: `Delivery ${order.doNumber} (SO ${order.salesOrder?.soNumber || ''})`.trim(),
+        status: 'DELIVERED',
+      }).catch(() => undefined)
+    } catch {}
     return updated
   }
 

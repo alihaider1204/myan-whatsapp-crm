@@ -107,7 +107,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
   const toggleCollapsed = (v: boolean) => setPref('chatflow-sidebar', v ? 'collapsed' : 'open')
 
-  const sidebarWidth = isMobile ? 0 : collapsed ? 66 : 254
+  const sidebarWidth = isMobile ? 0 : collapsed ? 54 : 276
   const sub = billing?.subscription
   const trialEnded = billing?.billingEnabled && sub?.status === 'TRIALING' && billing?.trialDaysLeft === 0
   const inactive = billing?.billingEnabled && !!sub && ['CANCELLED', 'INCOMPLETE', 'PAST_DUE'].includes(sub.status)

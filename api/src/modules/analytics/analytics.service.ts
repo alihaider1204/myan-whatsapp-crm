@@ -1,11 +1,14 @@
 import { BadRequestException, Injectable } from '@nestjs/common'
 import { PrismaService } from '../../prisma/prisma.service'
 import { localTimeParts, startOfLocalDay } from '../../common/utils/business-hours.util'
+import { BoundedTtlCache } from '../../common/utils/ttl-cache.util'
 
 const RANGES: Record<string, number> = { today: 1, '7d': 7, '30d': 30, '90d': 90 }
 
 @Injectable()
 export class AnalyticsService {
+  private readonly cache = new BoundedTtlCache<any>(30_000, 500)
+
   constructor(private prisma: PrismaService) {}
 
   private async timezone(orgId: string) {
@@ -21,65 +24,72 @@ export class AnalyticsService {
   }
 
   async getDashboard(orgId: string, rangeKey = '7d') {
-    const days = RANGES[rangeKey] || 7
-    const tz = await this.timezone(orgId)
-    const from = this.rangeStart(days, tz)
+    const normalizedRange = rangeKey in RANGES ? rangeKey : '7d'
+    return this.cache.getOrSet(`dash:${orgId}:${normalizedRange}`, async () => {
+      const days = RANGES[normalizedRange] || 7
+      const tz = await this.timezone(orgId)
+      const from = this.rangeStart(days, tz)
+      const now = new Date()
 
-    const [
-      openConversations, unassignedOpen, newConversations, resolvedInRange,
-      sent, received, newContacts, contactsTotal, campaignAgg, campaignsRunning, byChannel,
-    ] = await Promise.all([
-      this.prisma.conversation.count({ where: { orgId, status: { in: ['OPEN', 'PENDING'] } } }),
-      this.prisma.conversation.count({ where: { orgId, status: { in: ['OPEN', 'PENDING'] }, assigneeId: null } }),
-      this.prisma.conversation.count({ where: { orgId, createdAt: { gte: from } } }),
-      this.prisma.conversationResolution.count({ where: { orgId, resolvedAt: { gte: from } } }),
-      this.prisma.message.count({ where: { orgId, direction: 'OUTBOUND', createdAt: { gte: from } } }),
-      this.prisma.message.count({ where: { orgId, direction: 'INBOUND', createdAt: { gte: from } } }),
-      this.prisma.contact.count({ where: { orgId, createdAt: { gte: from } } }),
-      this.prisma.contact.count({ where: { orgId } }),
-      this.prisma.campaign.aggregate({
-        where: { orgId, startedAt: { gte: from } },
-        _sum: { sentCount: true, deliveredCount: true, readCount: true, repliedCount: true, failedCount: true },
-        _count: { _all: true },
-      }),
-      this.prisma.campaign.count({ where: { orgId, status: 'RUNNING' } }),
-      this.prisma.conversation.groupBy({ by: ['channel'], where: { orgId, createdAt: { gte: from } }, _count: { _all: true } }),
-    ])
+      // Single flattened parallel wave (eliminates 2-stage waterfall)
+      const [
+        openConversations, unassignedOpen, newConversations, resolvedInRange,
+        sent, received, newContacts, contactsTotal, campaignAgg, campaignsRunning, byChannel,
+        daily, topAgents, responseTime, docsExpiring30, incomingOnHold, activeAmcContracts,
+      ] = await Promise.all([
+        this.prisma.conversation.count({ where: { orgId, status: { in: ['OPEN', 'PENDING'] } } }),
+        this.prisma.conversation.count({ where: { orgId, status: { in: ['OPEN', 'PENDING'] }, assigneeId: null } }),
+        this.prisma.conversation.count({ where: { orgId, createdAt: { gte: from } } }),
+        this.prisma.conversationResolution.count({ where: { orgId, resolvedAt: { gte: from } } }),
+        this.prisma.message.count({ where: { orgId, direction: 'OUTBOUND', createdAt: { gte: from } } }),
+        this.prisma.message.count({ where: { orgId, direction: 'INBOUND', createdAt: { gte: from } } }),
+        this.prisma.contact.count({ where: { orgId, createdAt: { gte: from } } }),
+        this.prisma.contact.count({ where: { orgId } }),
+        this.prisma.campaign.aggregate({
+          where: { orgId, startedAt: { gte: from } },
+          _sum: { sentCount: true, deliveredCount: true, readCount: true, repliedCount: true, failedCount: true },
+          _count: { _all: true },
+        }),
+        this.prisma.campaign.count({ where: { orgId, status: 'RUNNING' } }),
+        this.prisma.conversation.groupBy({ by: ['channel'], where: { orgId, createdAt: { gte: from } }, _count: { _all: true } }),
+        this.getDailyMessages(orgId, from, tz),
+        this.getTopAgents(orgId, from),
+        this.getAvgFirstResponse(orgId, from),
+        this.countDocsExpiringWithinDays(orgId, 30),
+        this.prisma.incomingLead.count({ where: { orgId, status: 'ON_HOLD' } }).catch(() => 0),
+        this.prisma.amcContract?.count
+          ? this.prisma.amcContract.count({ where: { orgId, status: 'ACTIVE', endDate: { gte: now } } }).catch(() => 0)
+          : Promise.resolve(0),
+      ])
 
-    const [daily, topAgents, responseTime, docsExpiring30, incomingOnHold] = await Promise.all([
-      this.getDailyMessages(orgId, from, tz),
-      this.getTopAgents(orgId, from),
-      this.getAvgFirstResponse(orgId, from),
-      this.countDocsExpiringWithinDays(orgId, 30),
-      this.prisma.incomingLead.count({ where: { orgId, status: 'ON_HOLD' } }).catch(() => 0),
-    ])
-
-    return {
-      range: rangeKey in RANGES ? rangeKey : '7d',
-      timezone: tz,
-      kpis: {
-        openConversations,
-        unassignedOpen,
-        newConversations,
-        resolvedConversations: resolvedInRange,
-        messagesSent: sent,
-        messagesReceived: received,
-        newContacts,
-        contactsTotal,
-        campaignsRunning,
-        avgFirstResponseMinutes: responseTime,
-        documentsExpiring30: docsExpiring30,
-        incomingLeadsOnHold: incomingOnHold,
-        // Backwards-compatible names
-        totalConversations: newConversations,
-        messagesToday: sent + received,
-        campaignsTotal: campaignAgg._count._all,
-      },
-      campaigns: { count: campaignAgg._count._all, ...campaignAgg._sum },
-      channels: byChannel.map(c => ({ channel: c.channel, count: c._count._all })),
-      dailyMessages: daily,
-      topAgents,
-    }
+      return {
+        range: normalizedRange,
+        timezone: tz,
+        kpis: {
+          openConversations,
+          unassignedOpen,
+          newConversations,
+          resolvedConversations: resolvedInRange,
+          messagesSent: sent,
+          messagesReceived: received,
+          newContacts,
+          contactsTotal,
+          campaignsRunning,
+          avgFirstResponseMinutes: responseTime,
+          documentsExpiring30: docsExpiring30,
+          incomingLeadsOnHold: incomingOnHold,
+          activeAmcContracts,
+          // Backwards-compatible names
+          totalConversations: newConversations,
+          messagesToday: sent + received,
+          campaignsTotal: campaignAgg._count._all,
+        },
+        campaigns: { count: campaignAgg._count._all, ...campaignAgg._sum },
+        channels: byChannel.map(c => ({ channel: c.channel, count: c._count._all })),
+        dailyMessages: daily,
+        topAgents,
+      }
+    }, 30_000)
   }
 
   private async getDailyMessages(orgId: string, from: Date, tz: string) {
@@ -256,29 +266,57 @@ export class AnalyticsService {
       }),
     ])
 
-    const salesmen = await Promise.all(
-      salesmenMembers.map(async m => {
-        const [openChats, missedSlas, quotes, wonDeals] = await Promise.all([
-          this.prisma.conversation.count({ where: { orgId, assigneeId: m.userId, status: { in: ['OPEN', 'PENDING'] } } }),
-          this.prisma.slaTransferLog.count({ where: { orgId, fromAssigneeId: m.userId, transferredAt: { gte: from } } }),
-          this.prisma.quotation.count({ where: { orgId, createdById: m.userId, createdAt: { gte: from } } }),
-          this.prisma.deal.aggregate({
-            where: { orgId, stage: 'won', closedAt: { gte: from }, lead: { assigneeId: m.userId } },
+    // O(1) batched aggregation across all salesmen (eliminates 4xN N+1 loop queries)
+    const salesmanIds = salesmenMembers.map(m => m.userId)
+    const [openChatsByAgent, slaByAgent, quotesByAgent, wonDealsList] = salesmanIds.length
+      ? await Promise.all([
+          this.prisma.conversation.groupBy({
+            by: ['assigneeId'],
+            where: { orgId, assigneeId: { in: salesmanIds }, status: { in: ['OPEN', 'PENDING'] } },
             _count: { _all: true },
-            _sum: { value: true },
+          }),
+          this.prisma.slaTransferLog.groupBy({
+            by: ['fromAssigneeId'],
+            where: { orgId, fromAssigneeId: { in: salesmanIds }, transferredAt: { gte: from } },
+            _count: { _all: true },
+          }),
+          this.prisma.quotation.groupBy({
+            by: ['createdById'],
+            where: { orgId, createdById: { in: salesmanIds }, createdAt: { gte: from } },
+            _count: { _all: true },
+          }),
+          this.prisma.deal.findMany({
+            where: { orgId, stage: 'won', closedAt: { gte: from }, lead: { assigneeId: { in: salesmanIds } } },
+            select: { value: true, lead: { select: { assigneeId: true } } },
           }),
         ])
-        return {
-          userId: m.userId,
-          name: `${m.user.firstName} ${m.user.lastName}`.trim(),
-          openChats,
-          missedSlas,
-          quotations: quotes,
-          closedSalesCount: wonDeals._count._all,
-          closedSalesValue: Number((wonDeals._sum.value || 0).toFixed(2)),
-        }
-      }),
-    )
+      : [[], [], [], []]
+
+    const openMap = new Map(openChatsByAgent.map(r => [r.assigneeId, r._count._all]))
+    const slaMap = new Map(slaByAgent.map(r => [r.fromAssigneeId, r._count._all]))
+    const quoteMap = new Map(quotesByAgent.map(r => [r.createdById, r._count._all]))
+    const wonMap = new Map<string, { count: number; value: number }>()
+    for (const d of wonDealsList) {
+      const aid = d.lead?.assigneeId
+      if (!aid) continue
+      const cur = wonMap.get(aid) || { count: 0, value: 0 }
+      cur.count += 1
+      cur.value += Number(d.value || 0)
+      wonMap.set(aid, cur)
+    }
+
+    const salesmen = salesmenMembers.map(m => {
+      const won = wonMap.get(m.userId) || { count: 0, value: 0 }
+      return {
+        userId: m.userId,
+        name: `${m.user.firstName} ${m.user.lastName}`.trim(),
+        openChats: openMap.get(m.userId) || 0,
+        missedSlas: slaMap.get(m.userId) || 0,
+        quotations: quoteMap.get(m.userId) || 0,
+        closedSalesCount: won.count,
+        closedSalesValue: Number(won.value.toFixed(2)),
+      }
+    })
 
     return {
       orgId,
@@ -592,6 +630,11 @@ export class AnalyticsService {
    */
   async getExecutiveSummary(orgId: string, userId?: string, role?: string, requestedScope: 'current' | 'all' = 'current') {
     const scope: 'current' | 'all' = requestedScope === 'all' && role === 'OWNER' && userId ? 'all' : 'current'
+    const cacheKey = `exec:${orgId}:${userId || 'anon'}:${role || 'none'}:${scope}`
+    return this.cache.getOrSet(cacheKey, () => this.computeExecutiveSummary(orgId, userId, role, scope), 30_000)
+  }
+
+  private async computeExecutiveSummary(orgId: string, userId: string | undefined, role: string | undefined, scope: 'current' | 'all') {
     let orgs: Array<{ id: string; name: string; currency: string; exchangeRateToAed: number }> = []
 
     if (scope === 'all' && userId) {
@@ -626,7 +669,7 @@ export class AnalyticsService {
     const now = new Date()
     const sixMonthsAgo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1))
 
-    const [quotations, leadsCount, openTasks, overdueTasks, slaTransfers] = await Promise.all([
+    const [quotations, leadsCount, openTasks, overdueTasks, slaTransfers, recentAudit] = await Promise.all([
       this.prisma.quotation.findMany({
         where: { orgId: { in: orgIds } },
         select: {
@@ -645,6 +688,20 @@ export class AnalyticsService {
       this.prisma.task.count({ where: { orgId: { in: orgIds }, isDone: false } }),
       this.prisma.task.count({ where: { orgId: { in: orgIds }, isDone: false, dueAt: { lt: now } } }),
       this.prisma.slaTransferLog.count({ where: { orgId: { in: orgIds }, transferredAt: { gte: sixMonthsAgo } } }),
+      this.prisma.auditLog?.findMany
+        ? this.prisma.auditLog.findMany({
+            where: { orgId: { in: orgIds } },
+            select: {
+              id: true,
+              action: true,
+              entity: true,
+              createdAt: true,
+              user: { select: { firstName: true, lastName: true } },
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 6,
+          }).catch(() => [])
+        : Promise.resolve([]),
     ])
 
     // Convert any currency to AED when scope === 'all' (respects both q.currency and org.exchangeRateToAed)
@@ -687,6 +744,7 @@ export class AnalyticsService {
 
     let acceptedSales = 0
     let acceptedCount = 0
+    let draftCount = 0
     let declinedCount = 0
     let sentCount = 0
     let totalQuotationValue = 0
@@ -706,6 +764,7 @@ export class AnalyticsService {
         cStat.quotationValue += val
         cStat.quotationCount += 1
       }
+      if (q.status === 'DRAFT') draftCount += 1
       if (q.status === 'PENDING_APPROVAL') pendingApprovals += 1
       if (q.status === 'DRAFT' || q.status === 'APPROVED' || q.status === 'SENT' || q.status === 'PENDING_APPROVAL') {
         openQuotations += 1
@@ -733,6 +792,18 @@ export class AnalyticsService {
 
     const decidedBase = acceptedCount + declinedCount + sentCount
     const conversionRate = decidedBase > 0 ? Math.round((acceptedCount / decidedBase) * 100) : 0
+    const avgDealValue = acceptedCount > 0 ? Number((acceptedSales / acceptedCount).toFixed(2)) : 0
+    const totalCountSafe = Math.max(1, quotations.length)
+    const statusBreakdown = {
+      draft: draftCount,
+      sent: sentCount,
+      accepted: acceptedCount,
+      pending: pendingApprovals,
+      declined: declinedCount,
+      draftPct: Math.round((draftCount / totalCountSafe) * 100),
+      sentPct: Math.round((sentCount / totalCountSafe) * 100),
+      acceptedPct: Math.round((acceptedCount / totalCountSafe) * 100),
+    }
 
     const companies = orgs.map(o => {
       const st = perCompany.get(o.id)!
@@ -760,6 +831,15 @@ export class AnalyticsService {
       openQuotations,
       pendingApprovals,
       conversionRate,
+      avgDealValue,
+      statusBreakdown,
+      recentActivity: (recentAudit || []).map((a: any) => ({
+        id: a.id,
+        action: a.action,
+        entity: a.entity,
+        actor: a.user ? `${a.user.firstName} ${a.user.lastName}`.trim() : 'System',
+        createdAt: a.createdAt,
+      })),
       ...(canViewProfit ? { profitOnAccepted: Number(profitOnAccepted.toFixed(2)) } : {}),
       canViewProfit,
       totalLeads: leadsCount,

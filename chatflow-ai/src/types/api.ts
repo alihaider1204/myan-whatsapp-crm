@@ -655,6 +655,24 @@ export interface ExecutiveSummary {
   openQuotations: number
   pendingApprovals: number
   conversionRate: number
+  avgDealValue?: number
+  statusBreakdown?: {
+    draft: number
+    sent: number
+    accepted: number
+    pending: number
+    declined: number
+    draftPct: number
+    sentPct: number
+    acceptedPct: number
+  }
+  recentActivity?: Array<{
+    id: string
+    action: string
+    entity: string
+    actor: string
+    createdAt: string
+  }>
   profitOnAccepted?: number
   canViewProfit: boolean
   totalLeads: number

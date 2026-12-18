@@ -279,10 +279,8 @@ export default function Navbar({ sidebarWidth, darkMode, onDarkMode, onOpenMenu,
       </button>
 
       <div ref={quickRef} style={{ position: 'relative' }}>
-        <button type="button" onClick={() => setQuickOpen(!quickOpen)} className="btn btn-primary" aria-label="Quick create" aria-expanded={quickOpen} style={{ paddingRight: 10 }}>
-          <Plus size={15} />
-          {!isMobile && <span>Quick New</span>}
-          <ChevronDown size={13} style={{ opacity: 0.85 }} />
+        <button type="button" onClick={() => setQuickOpen(!quickOpen)} className="icon-btn icon-btn-bordered" title="Quick create" aria-label="Quick create" aria-expanded={quickOpen}>
+          <Plus size={16} />
         </button>
         {quickOpen && (
           <div className="dropdown" style={{ top: 'calc(100% + 6px)', right: 0, width: 244 }}>
